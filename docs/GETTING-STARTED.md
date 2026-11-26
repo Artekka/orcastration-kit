@@ -156,6 +156,10 @@ are harmless alone damage other sessions' work in a shared repo:
 | `git add -A` / `--all` / `.` / `-u` with no paths | Stages other sessions' uncommitted files | `git add <explicit paths>` |
 | `git commit -a` / `--all` | Same, at commit time | `git add <paths> && git commit` |
 | `git pull --rebase` | Races on the shared `.git/FETCH_HEAD` | `git fetch origin && git rebase origin/main` |
+| `git push -f` / `--force` / `--force-with-lease` / `--mirror` / `+branch` | Rewrites a branch other sessions pulled, reviewed or built on | add commits on top or `git merge origin/main`, so the push stays a fast-forward |
+| `<cmd>; git commit` | `;` commits even when the gate before it failed | `<cmd> && git commit` |
+| `git reset --soft origin/<branch>` | Once that branch moved, the next commit silently reverts its newer commits | `git reset --soft $(git merge-base HEAD origin/main)`, then read `git show --stat` |
+| `git rebase` of a branch already pushed (with commits not on main) | The next push needs a force-push or leaves two histories (`<branch>-r2`) | `git merge origin/main`, or cherry-pick new commits onto the pushed tip |
 
 It only reads Claude's Bash commands (quoted text and commit messages that merely *mention* these
 are fine); you can still run anything yourself in your own terminal. Change it with "turn on the
@@ -210,7 +214,7 @@ nobody gets pinged.
 | `/orcastration-kit:post-feature` · `/orcastration-kit:kit-init` · `/orcastration-kit:bootstrap-project` | Per-feature checklist · repo setup · new-project setup |
 | SessionStart hook (automatic) | Every fresh session in a repo with a board is told to orient and report to the seat. Silent in other repos |
 | Worktree guard (PreToolUse hook) | Only with `worktrees: enforced`: blocks edits in the main checkout except board/log/status files. Silent otherwise |
-| Git guard (PreToolUse hook on Bash) | Only with `git_guard: on`: refuses `git stash`, `git add -A` / `.`, `git commit -a`, `git pull --rebase` and tells Claude the safe command. Silent otherwise |
+| Git guard (PreToolUse hook on Bash) | Only with `git_guard: on`: refuses `git stash`, `git add -A` / `.`, `git commit -a`, `git pull --rebase`, a force-push, `<cmd>; git commit`, `git reset --soft origin/…`, a rebase of a pushed branch and tells Claude the safe command. Silent otherwise |
 | `docs/orchestration/AGENT_BOARD.md` | The shared board: who is doing what, and which files they own |
 | `docs/orchestration/ORCHESTRATION.md` | Your project's settings: gate, deploy, team names, doc paths |
 | `docs/AI_CONTEXT.md` · `docs/timeline/build-log.md` | Status doc (read first by every session) · append-only history |
