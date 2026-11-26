@@ -10,6 +10,11 @@
 #                            also a root pathspec: *, .., ../.., /, ./., $PWD, ${PWD}/, :(top).
 #   git commit -a | --all | -am ... - same, at commit time
 #   git pull --rebase | -r   - races on the shared .git/FETCH_HEAD
+#   git push -f | --force | --force-with-lease | --mirror | +<refspec>
+#                            - rewrites a shared branch; work another session built on it is lost
+#   <cmd> ; git commit ...   - `;` commits even when the command before it (a gate) failed
+#   git reset --soft origin/<b> | upstream/<b> | refs/remotes/...
+#                            - after main moves, squashing onto it silently reverts its newer commits
 #
 # NO-OP (exit 0, no output) unless ALL hold:
 #   - the session's repo carries the opt-in marker docs/orchestration/.kit-hooks;
@@ -21,7 +26,8 @@
 # double quotes, `bash -c '...'`), so `echo "never git stash"` or a commit message mentioning
 # `git add -A` is not blocked. It is a speed bump for an agent, not a sandbox: aliases, eval and
 # scripts are not inspected. Deliberately no set -e: a hook must never break a tool call.
-# Dependencies: bash, git, awk, grep, sed (POSIX awk; no Python, no jq).
+# Dependencies: bash, git, awk, grep, sed (POSIX awk; no Python, no jq). Any git lookup that fails
+# (no repo, no origin, an unknown folder such as `cd $X`) allows the command.
 #
 # Test mode: GIT_GUARD_CHECK_ONLY=1 skips the opt-in checks and prints the rule id (or nothing).
 
@@ -29,10 +35,11 @@ input="$(cat 2>/dev/null || true)"
 [ -n "$input" ] || exit 0
 case "$input" in *git*) ;; *) exit 0 ;; esac   # cheap exit: no 'git' anywhere
 
+cwd="$(printf '%s' "$input" | grep -o '"cwd"[[:space:]]*:[[:space:]]*"[^"]*"' 2>/dev/null | head -n1 \
+  | sed -e 's/^[^:]*:[[:space:]]*"//' -e 's/"$//' -e 's#\\/#/#g')"
+[ -n "$cwd" ] && [ -d "$cwd" ] || cwd=""
 if [ "${GIT_GUARD_CHECK_ONLY:-}" != 1 ]; then
-  cwd="$(printf '%s' "$input" | grep -o '"cwd"[[:space:]]*:[[:space:]]*"[^"]*"' 2>/dev/null | head -n1 \
-    | sed -e 's/^[^:]*:[[:space:]]*"//' -e 's/"$//' -e 's#\\/#/#g')"
-  [ -n "$cwd" ] && [ -d "$cwd" ] || cwd="${CLAUDE_PROJECT_DIR:-$PWD}"
+  [ -n "$cwd" ] || cwd="${CLAUDE_PROJECT_DIR:-$PWD}"
   [ -d "$cwd" ] || exit 0
   main="$(git -C "$cwd" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
   [ -n "$main" ] && [ -d "$main" ] || exit 0
@@ -42,7 +49,7 @@ if [ "${GIT_GUARD_CHECK_ONLY:-}" != 1 ]; then
   grep -Eq '^[[:space:]]*git_guard:[[:space:]]*(on|enforced|true|yes)([[:space:]]|#|$)' "$conf" 2>/dev/null || exit 0
 fi
 
-rule="$(printf '%s' "$input" | awk '
+found="$(printf '%s' "$input" | awk '
 function decode(s,   out, i, c, n) {   # JSON string body -> text
   out = ""; i = 1
   while (i <= length(s)) {
@@ -59,7 +66,7 @@ function decode(s,   out, i, c, n) {   # JSON string body -> text
   return out
 }
 function endword() { if (inword) { nw++; W[nw] = cur }; cur = ""; inword = 0 }
-function endseg() { endword(); if (nw > 0) check(); nw = 0 }
+function endseg() { endword(); if (nw > 0) { check(); hadprev = 1 }; nw = 0 }
 function isopt(x) { return substr(x, 1, 1) == "-" }
 function hit(r) { if (verdict == "") verdict = r }
 function rootspec(p,   j) {   # a git add pathspec that means the whole tree or the cwd (or above it)
@@ -71,7 +78,15 @@ function rootspec(p,   j) {   # a git add pathspec that means the whole tree or 
   return p == "" || p ~ /^\/+$/ || p ~ /^\*+$/ || p ~ /^(\.\.?\/*)+$/
 }
 function autostash_key(x) { x = tolower(x); return x ~ /^(rebase|merge)\.autostash(=(true|1|yes|on))?$/ }
-function check(   k, w, sub_, j, a, dd, upd, np, skip, m, ch, base, ast, cw, ncw) {
+function joindir(a, b) {   # folder <b> entered from <a> ("" = where the command starts; UNK = unknown)
+  if (a == UNK || b == "" || b == "-" || b ~ /[$`*?]/) return UNK
+  if (substr(b, 1, 1) == "/" || b == "~" || substr(b, 1, 2) == "~/") return b
+  if (substr(b, 1, 1) == "~") return UNK
+  if (a == "") return b
+  if (length(a) > 4000) return UNK
+  return a "/" b
+}
+function check(   k, w, sub_, j, a, dd, upd, np, skip, m, ch, base, ast, cw, ncw, soft, ref, gdir, pos, root, br) {
   k = 1
   while (k <= nw) {
     w = W[k]
@@ -81,15 +96,23 @@ function check(   k, w, sub_, j, a, dd, upd, np, skip, m, ch, base, ast, cw, ncw
   }
   if (k > nw) return
   base = W[k]; sub(/.*\//, "", base)
+  if (base == "cd" || base == "pushd") {   # later commands of this chain run in that folder
+    for (j = k + 1; j <= nw; j++) if (W[j] == "--" || !isopt(W[j]) || W[j] == "-") break
+    if (j <= nw && W[j] == "--") j++
+    cdir = (j <= nw ? joindir(cdir, W[j]) : "~")
+    return
+  }
   if (base == "bash" || base == "sh" || base == "zsh" || base == "dash" || base == "ksh") {
-    for (j = k + 1; j < nw; j++) if (W[j] ~ /^-[A-Za-z]*c[A-Za-z]*$/) { nq++; Q[nq] = W[j + 1]; break }
+    for (j = k + 1; j < nw; j++) if (W[j] ~ /^-[A-Za-z]*c[A-Za-z]*$/) { nq++; Q[nq] = W[j + 1]; QD[nq] = cdir; break }
     return
   }
   if (base != "git") return
-  k++; ast = 0
+  k++; ast = 0; gdir = cdir
   while (k <= nw && isopt(W[k])) {
     w = W[k]
     if (w == "-c" && k < nw && autostash_key(W[k + 1])) ast = 1
+    if (w == "-C") gdir = joindir(gdir, W[k + 1])
+    if (w == "--git-dir" || w == "--work-tree" || w ~ /^--(git-dir|work-tree)=/) gdir = UNK
     if (w == "-C" || w == "-c" || w == "--git-dir" || w == "--work-tree" || w == "--namespace" \
         || w == "--config-env" || w == "--super-prefix") k += 2; else k++
   }
@@ -139,6 +162,7 @@ function check(   k, w, sub_, j, a, dd, upd, np, skip, m, ch, base, ast, cw, ncw
     return
   }
   if (sub_ == "commit") {
+    if (before == ";" && hadprev) { hit("semicolon-commit"); return }
     skip = 0
     for (j = k + 1; j <= nw; j++) {
       a = W[j]
@@ -161,6 +185,17 @@ function check(   k, w, sub_, j, a, dd, upd, np, skip, m, ch, base, ast, cw, ncw
     }
     return
   }
+  if (sub_ == "reset") {
+    soft = 0; ref = ""
+    for (j = k + 1; j <= nw; j++) {
+      a = W[j]
+      if (a == "--") break
+      if (a == "--soft") soft = 1
+      else if (!isopt(a) && ref == "") ref = a
+    }
+    if (soft && ref ~ /^(origin|upstream)\// || soft && ref ~ /^refs\/remotes\//) hit("reset-soft-remote")
+    return
+  }
   if (sub_ == "pull") {
     for (j = k + 1; j <= nw; j++) {
       a = W[j]
@@ -174,16 +209,39 @@ function check(   k, w, sub_, j, a, dd, upd, np, skip, m, ch, base, ast, cw, ncw
         }
       }
     }
+    return
+  }
+  if (sub_ == "push") {
+    skip = 0; dd = 0
+    for (j = k + 1; j <= nw; j++) {
+      a = W[j]
+      if (skip) { skip = 0; continue }
+      if (!dd && a == "--") { dd = 1; continue }
+      if (!dd && substr(a, 1, 2) == "--") {
+        if (a == "--force" || a == "--mirror" || a ~ /^--force-with-lease(=|$)/) { hit("push-force"); return }
+        if (a == "--repo" || a == "--push-option" || a == "--receive-pack" || a == "--exec") skip = 1
+        continue
+      }
+      if (!dd && a ~ /^-./) {
+        for (m = 2; m <= length(a); m++) {
+          ch = substr(a, m, 1)
+          if (ch == "f") { hit("push-force"); return }
+          if (ch == "o") { if (m == length(a)) skip = 1; break }
+        }
+        continue
+      }
+      if (substr(a, 1, 1) == "+") { hit("push-force"); return }
+    }
   }
 }
-function tokenize(t,   i, L, c, n, nl, line, d, q, sp) {
-  i = 1; L = length(t); st = ""; sd = 0; cur = ""; inword = 0; nw = 0; nh = 0
+function tokenize(t, startdir,   i, L, c, n, nl, line, d, q, sp) {
+  i = 1; L = length(t); st = ""; sd = 0; cur = ""; inword = 0; nw = 0; nh = 0; before = ""; hadprev = 0; cdir = startdir
   while (i <= L) {
     c = substr(t, i, 1)
     if (st == "s") { if (c == "\047") st = ""; else cur = cur c; i++; continue }
     if (st == "d") {
       if (c == "\\") { n = substr(t, i + 1, 1); if (n != "\n") cur = cur n; i += 2; continue }
-      if (c == "$" && substr(t, i + 1, 1) == "(") { sd++; S[sd] = "d"; st = ""; endseg(); i += 2; continue }
+      if (c == "$" && substr(t, i + 1, 1) == "(") { sd++; S[sd] = "d"; CD[sd] = cdir; st = ""; endseg(); before = "("; hadprev = 0; i += 2; continue }
       if (c == "\"") st = ""; else cur = cur c
       i++; continue
     }
@@ -193,7 +251,7 @@ function tokenize(t,   i, L, c, n, nl, line, d, q, sp) {
     if (c == "#" && !inword) { while (i <= L && substr(t, i, 1) != "\n") i++; continue }
     if (c == " " || c == "\t") { endword(); i++; continue }
     if (c == "\n") {
-      endseg(); i++
+      endseg(); before = "\n"; i++
       for (q = 1; q <= nh; q++) {            # skip heredoc bodies queued on this line
         while (i <= L) {
           nl = index(substr(t, i), "\n"); line = (nl ? substr(t, i, nl - 1) : substr(t, i))
@@ -217,10 +275,10 @@ function tokenize(t,   i, L, c, n, nl, line, d, q, sp) {
       }
       nh++; HD[nh] = d; HS[nh] = sp; continue
     }
-    if (c == "$" && substr(t, i + 1, 1) == "(") { sd++; S[sd] = ""; endseg(); i += 2; continue }
-    if (c == "(") { sd++; S[sd] = ""; endseg(); i++; continue }
-    if (c == ")") { endseg(); if (sd > 0) { st = S[sd]; sd-- }; i++; continue }
-    if (c == ";" || c == "&" || c == "|" || c == "`") { endseg(); i++; continue }
+    if (c == "$" && substr(t, i + 1, 1) == "(") { sd++; S[sd] = ""; CD[sd] = cdir; endseg(); before = "("; hadprev = 0; i += 2; continue }
+    if (c == "(") { sd++; S[sd] = ""; CD[sd] = cdir; endseg(); before = "("; hadprev = 0; i++; continue }
+    if (c == ")") { endseg(); before = ")"; if (sd > 0) { st = S[sd]; cdir = CD[sd]; sd-- }; i++; continue }
+    if (c == ";" || c == "&" || c == "|" || c == "`") { endseg(); before = c; i++; continue }
     cur = cur c; inword = 1; i++
   }
   endseg()
@@ -235,11 +293,13 @@ END {
     if (c == "\"") break
     s = s c; i++
   }
-  verdict = ""; nq = 1; Q[1] = decode(s); qi = 0
-  while (qi < nq && qi < 20) { qi++; tokenize(Q[qi]) }
-  if (verdict != "") print verdict
+  verdict = ""; nq = 1; Q[1] = decode(s); QD[1] = ""; qi = 0; nr = 0; UNK = "\001"
+  while (qi < nq && qi < 20) { qi++; tokenize(Q[qi], QD[qi]) }
+  if (verdict != "") print "V " verdict
 }
 ')"
+
+rule="$(printf '%s\n' "$found" | sed -n 's/^V //p' | head -n1)"
 
 [ -n "$rule" ] || exit 0
 if [ "${GIT_GUARD_CHECK_ONLY:-}" = 1 ]; then printf '%s\n' "$rule"; exit 0; fi
@@ -248,6 +308,9 @@ case "$rule" in
   stash) why="git stash is blocked (and --autostash or an autostash setting, which run git stash for you): stash refs are shared by every worktree of this repo, so one session's stash or pop can take another session's work. Instead commit your WIP on your own branch (git commit -m wip, later git reset --soft HEAD~1) or copy the files to a scratch directory. git stash list and git stash show stay allowed." ;;
   add-all) why="Staging everything is blocked (git add -A / --all / . / :/ / -u without paths): in a repo shared by several sessions it stages other sessions' uncommitted files into your commit. Stage explicit paths instead: git add path/to/file another/file." ;;
   commit-all) why="git commit -a / --all is blocked: it commits every modified tracked file, including other sessions' work in progress. Stage explicit paths, then commit: git add path/to/file && git commit -m msg." ;;
+  push-force) why="A force-push is blocked (git push -f / --force / --force-with-lease / --mirror / a +branch refspec): it rewrites a branch other sessions may have pulled, reviewed or built on, and their work silently drops off it. Instead keep the pushed history: add your commits on top of the pushed branch, or merge main in (git merge origin/main), so the push stays a fast-forward; a second <branch>-r2 copy of rewritten work leaves two histories." ;;
+  semicolon-commit) why="git commit after a ; is blocked: ; runs the commit even when the command before it failed, so a red gate still commits. Join them with && instead: run-the-gate && git commit -m msg (or git add path && git commit -m msg)." ;;
+  reset-soft-remote) why="git reset --soft onto a remote branch (origin/..., upstream/...) is blocked: once that branch has moved, the one commit you make next silently reverts every newer commit on it, because your index still holds the older copies. Squash onto the merge base instead: git reset --soft \$(git merge-base HEAD origin/main), then read git show --stat before pushing; a file the branch never touched is a revert." ;;
   pull-rebase) why="git pull --rebase is blocked: sessions sharing one .git race on .git/FETCH_HEAD (Cannot rebase onto multiple branches). Use: git fetch origin && git rebase origin/main (retry the fetch once if it reports cannot lock ref)." ;;
   *) exit 0 ;;
 esac
