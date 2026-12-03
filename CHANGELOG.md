@@ -2,7 +2,37 @@
 
 Newest first.
 
-## Unreleased
+## 0.19.0 — 2026-12-03
+
+**Upgrade note:** a project scheduled with an older kit must run `bash scripts/nightly-schedule.sh install --apply` once more to get the never-fires warning.
+
+- **Changed: the kit now runs in fast path mode by default, and sets you up with a nightly full run.** Before: every merge ran
+  every configured check. Now a check whose name ends in ` [slow]` is skipped before a merge (with a warning), and the nightly
+  full run runs it on main instead; a check that runs and is RED still refuses. **A config with no `[slow]` mark skips
+  nothing**, so an upgrade changes no merge until you mark a check. Strict mode (everything before every merge): `bash scripts/fast-path.sh off`.
+  The trade is speed now against a morning-after answer for the slow suite; the kit says "no nightly full run is scheduled" at
+  every merge until you run `bash scripts/nightly-schedule.sh install --apply`. In the project that grew this, one night showed a
+  fix built and checked in 35 minutes (before, every change waited at least 2 hours on checks), a release that went out without
+  waiting for the 84-minute full check, and a green first nightly full run whose browser half found 3 stale checks of 74 and no
+  product bug; that is one night of data, not a measurement of your project.
+- **Added:** `scripts/fast-path.sh` (the toggle: `on`, `off`, `status`), `scripts/lib-fast-path.sh`, `scripts/nightly-main.sh`
+  (the nightly full run and its report), `scripts/nightly-schedule.sh` (the cron entry: `install`, `status`, `remove`),
+  `scripts/release-check.sh` (a `release:` block: `test_cmd`, `fast_cmd`, `full_cmd`; fast by default, `--full` or the strict mode
+  for the full check), `scripts/gate-priority.sh` (`show`, `set`, `drop`, `match` for the throttle's priority list).
+- **Added:** `scripts/worktree-discard.sh` (+ `lib-worktree-save.sh`): a safe, reversible discard of a session's own worktree. It saves
+  (working edits, staged edits, untracked files, each read back) before it discards, refuses the main checkout, a tree another
+  process is in, a git operation in progress, and a file changed in the last 30 minutes unless you pass `--mine`, and prints the undo command last.
+- **Nightly report safety:** a night that cannot run (fetch failed, dirty tree, a run already going, no checks) writes a `FAULT` report
+  to `latest.txt`, so an old GREEN never stands in for it; every merge adds one line when the newest nightly report is older than
+  36 hours or is not GREEN (`nightly-schedule.sh latest` shows it). `nightly-schedule.sh` matches its cron tag as the exact end of a
+  line (a project path that is a prefix of another's no longer collides), refuses to write when `crontab -l` fails for any reason
+  but "no crontab" (a stderr warning on a good read is no longer taken for a crontab line), refuses a project path with `%`, and handles a
+  path with a backslash. `install` stamps the schedule time, so a merge also warns when a schedule is over 36 h old and no report exists. A toggle path that is a dangling symlink reads INVALID (strict).
+- **Changed:** `gate-throttle.sh` reads priority lines of the form `<path><TAB><epoch>` and ignores a line older than 2 hours
+  (`GATE_PRIO_TTL_S`), with one stderr note; a bare `<path>` line still works and takes the file's age.
+- **Upgrading a project that already has copies of the scripts:** kit-init never overwrites. Re-run kit-init to get the new
+  scripts, and replace your project's `scripts/seat-merge.sh` and `scripts/gate-throttle.sh` with the kit's if you have not edited
+  them (`diff` them first), or the `[slow]` mark has no effect there.
 
 ## 0.18.0 — 2026-11-25
 

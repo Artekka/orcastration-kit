@@ -42,7 +42,7 @@ sm() {
   local envs=(); while [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
   RC=0
   env HOME="$SB/home" PATH="$SB/bin:$PATH" SEAT_MERGE_REPO="$SB/merge" SEAT_MERGE_RUNTIME_DIR="$SB/rt" SEAT_MERGE_ALLOW_SHARED_CHECKOUT=1 \
-    SEAT_MERGE_FORMAT_CMD=true "${envs[@]}" bash "$SM" "$@" >"$SB/out" 2>"$SB/err" </dev/null || RC=$?
+    SEAT_MERGE_FORMAT_CMD=true SEAT_MERGE_NIGHTLY_CMD=true "${envs[@]}" bash "$SM" "$@" >"$SB/out" 2>"$SB/err" </dev/null || RC=$?
   OUT="$(cat "$SB/out")"; ERR="$(cat "$SB/err")"
 }
 omain() { git -C "$SB/origin.git" rev-parse main; }

@@ -64,10 +64,10 @@ else
 fi
 
 # ── 2b. Session scripts (context measurement + sibling recycling) ────────────
-for f in lib-launch.sh lib-kit-home.sh start-team.sh recycle-sibling.sh ctx-fill.py statusline-ctx.sh gate-throttle.sh quiet-mode.sh seat-merge.sh lib-waiting-tickets.sh lib-builder-worktree.sh pending-work.sh tmux-session.sh tmux/agents.tmux.conf sibling-shell.sh retro-worktrees.sh docker-cache-cap.sh gate-disk-guard.sh bottleneck-watch.sh lib-prompt-dialog.sh main-checkout-sync.sh sync-main-checkout.sh launched_window.py lib-model-tag.sh lib-git-retry.sh lib-conflict-markers.sh lib-mono-clock.sh; do
+for f in lib-launch.sh lib-kit-home.sh start-team.sh recycle-sibling.sh ctx-fill.py statusline-ctx.sh gate-throttle.sh quiet-mode.sh seat-merge.sh lib-waiting-tickets.sh lib-builder-worktree.sh pending-work.sh tmux-session.sh tmux/agents.tmux.conf sibling-shell.sh retro-worktrees.sh docker-cache-cap.sh gate-disk-guard.sh bottleneck-watch.sh lib-prompt-dialog.sh main-checkout-sync.sh sync-main-checkout.sh launched_window.py lib-model-tag.sh lib-git-retry.sh lib-conflict-markers.sh lib-mono-clock.sh fast-path.sh lib-fast-path.sh nightly-main.sh nightly-schedule.sh release-check.sh gate-priority.sh worktree-discard.sh lib-worktree-save.sh; do
   install_if_missing "scripts/$f" "scripts/$f"
 done
-[ "$DRY" -eq 1 ] || chmod +x "$TARGET"/scripts/{start-team.sh,recycle-sibling.sh,ctx-fill.py,statusline-ctx.sh,gate-throttle.sh,quiet-mode.sh,seat-merge.sh,pending-work.sh,tmux-session.sh,sibling-shell.sh,retro-worktrees.sh,docker-cache-cap.sh,gate-disk-guard.sh,bottleneck-watch.sh,main-checkout-sync.sh,sync-main-checkout.sh,launched_window.py}
+[ "$DRY" -eq 1 ] || chmod +x "$TARGET"/scripts/{start-team.sh,recycle-sibling.sh,ctx-fill.py,statusline-ctx.sh,gate-throttle.sh,quiet-mode.sh,seat-merge.sh,pending-work.sh,tmux-session.sh,sibling-shell.sh,retro-worktrees.sh,docker-cache-cap.sh,gate-disk-guard.sh,bottleneck-watch.sh,main-checkout-sync.sh,sync-main-checkout.sh,launched_window.py,fast-path.sh,nightly-main.sh,nightly-schedule.sh,release-check.sh,gate-priority.sh,worktree-discard.sh}
 
 # ── 2c. Institutional-memory docs (status doc + append-only log) ─────────────
 install_if_missing templates/AI_CONTEXT.md docs/AI_CONTEXT.md
@@ -119,4 +119,5 @@ fi
 
 # ── 6. Close ────────────────────────────────────────────────────────────────
 say "DONE. Not installed by design: the autoCompact setting (templates/settings-snippets.md — approval-gated), plugins (user-level), extras/ (opt-in)."
+say "Fast path is ON by default: mark your full gate check '[slow]' in the seat_merge: block, then schedule the nightly full run: bash scripts/nightly-schedule.sh install --apply (README: Fast path and the nightly full run; strict mode: bash scripts/fast-path.sh off)."
 say "Next: fill docs/orchestration/ORCHESTRATION.md (gate, classes, deploy, locked) WITH the human — never guess a gate."
