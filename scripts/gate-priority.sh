@@ -6,7 +6,7 @@
 # written by an older kit or by hand is still read, with the file's mtime as its time.
 #   bash scripts/gate-priority.sh show            every line with its age and live / EXPIRED
 #   bash scripts/gate-priority.sh set <path>      add or renew one line (a surge or a release tree; renew within 2 h)
-#   bash scripts/gate-priority.sh clear [<path>]  drop that line, or every line
+#   bash scripts/gate-priority.sh drop [<path>]   drop that line, or every line
 #   bash scripts/gate-priority.sh match <path>    exit 0 and print the line when a LIVE line covers <path> (the throttle's own rule:
 #                                                 a prefix of "<path>/", unexpired); exit 1 otherwise. A tool that queues its own
 #                                                 work (a remote or browser lane) can ask this to order its queue by the same list.
@@ -18,7 +18,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$HERE/lib-kit-home.sh"
 if [ -n "${KIT_RUNTIME_DIR:-}" ]; then RT="$KIT_RUNTIME_DIR"; else RT="$(kit_home)" || exit 2; RT="$RT/runtime"; fi
 f="$RT/gate-priority.txt"
-usage="usage: bash scripts/gate-priority.sh show | set <path> | clear [<path>] | match <path>"
+usage="usage: bash scripts/gate-priority.sh show | set <path> | drop [<path>] | match <path>"
 ttl="${GATE_PRIO_TTL_S:-7200}"; [[ "$ttl" =~ ^[0-9]{1,9}$ ]] || ttl=7200
 
 canon() { realpath -m -P -- "$1" 2>/dev/null || printf '%s' "$1"; }
@@ -68,12 +68,12 @@ case "${1:-}" in
     { others "$p"; printf '%s\t%s\n' "$p" "$(date +%s)"; } | put
     echo "gate-priority: set $p (expires in $(( ttl / 60 ))m)"
     ;;
-  clear)
+  drop)
     [ $# -le 2 ] || { echo "$usage" >&2; exit 64; }
     if [ $# = 2 ]; then
-      p="$(canon "$2")"; others "$p" | put; echo "gate-priority: cleared $p"
+      p="$(canon "$2")"; others "$p" | put; echo "gate-priority: dropped $p"
     else
-      [ ! -e "$f" ] || : | put; echo "gate-priority: cleared every line"
+      [ ! -e "$f" ] || : | put; echo "gate-priority: dropped every line"
     fi
     ;;
   match)

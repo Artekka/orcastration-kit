@@ -282,7 +282,7 @@ Also new: `scripts/worktree-discard.sh [--mine] <tree> [-- <path>...]`, a safe d
 checkout, a tree another process is in, a tree mid-merge/rebase/bisect, and (without `--mine`) a tree with a file changed in the
 last 30 minutes; it saves the working edits, the staged edits and the untracked files (read back) under
 `~/.orcastration-kit/worktree-discards/` first, discards only then, and prints the undo command as its last line.
-Also new: `scripts/gate-priority.sh show | set <path> | clear [<path>] | match <path>`, the writer for the throttle's priority list.
+Also new: `scripts/gate-priority.sh show | set <path> | drop [<path>] | match <path>`, the writer for the throttle's priority list.
 Its lines now carry a time and expire after 2 hours (`GATE_PRIO_TTL_S`), so a surge line left overnight cannot hold the priority
 slot over a release. Old bare lines still work.
 

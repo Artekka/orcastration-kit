@@ -15,7 +15,7 @@ Newest first.
 - **Added:** `scripts/fast-path.sh` (the toggle: `on`, `off`, `status`), `scripts/lib-fast-path.sh`, `scripts/nightly-main.sh`
   (the nightly full run and its report), `scripts/nightly-schedule.sh` (the cron entry: `install`, `status`, `remove`),
   `scripts/release-check.sh` (a `release:` block: `test_cmd`, `fast_cmd`, `full_cmd`; fast by default, `--full` or the strict mode
-  for the full check), `scripts/gate-priority.sh` (`show`, `set`, `clear`, `match` for the throttle's priority list).
+  for the full check), `scripts/gate-priority.sh` (`show`, `set`, `drop`, `match` for the throttle's priority list).
 - **Added:** `scripts/worktree-discard.sh` (+ `lib-worktree-save.sh`): a safe, reversible discard of a session's own worktree. It saves
   (working edits, staged edits, untracked files, each read back) before it discards, refuses the main checkout, a tree another
   process is in, a git operation in progress, and a file changed in the last 30 minutes unless you pass `--mine`, and prints the undo command last.
