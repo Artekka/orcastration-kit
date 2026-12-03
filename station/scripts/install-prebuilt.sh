@@ -120,13 +120,20 @@ fi
 # Build provenance: the check that a copied-in or swapped release file cannot pass.
 step "2b. build provenance"
 if [ "$DRY" = 1 ]; then
-  echo "[dry-run] $GH attestation verify <each program> --repo $KIT_REPO (stops with nothing installed on a failed verify; without gh it says so and goes on on the checksums alone)"
+  echo "[dry-run] $GH attestation verify <each program> --repo $KIT_REPO --signer-workflow .../station-release.yml${VERSION:+ --source-ref refs/tags/v$VERSION} (stops with nothing installed on a failed verify; without gh it says so and goes on on the checksums alone)"
 elif command -v "$GH" >/dev/null 2>&1; then
+  # Pin WHO signed (this kit's release workflow, not any run in the repo) and, when the version is known, WHICH ref (its tag).
+  vargs=(--repo "$KIT_REPO" --signer-workflow "$KIT_REPO/.github/workflows/station-release.yml")
+  [ -n "$VERSION" ] && vargs+=(--source-ref "refs/tags/v$VERSION")
   for f in "$EXE" "$BRIDGE_ASSET"; do
-    echo "+ $GH attestation verify $f --repo $KIT_REPO"
-    vout="$("$GH" attestation verify "$WORK/$f" --repo "$KIT_REPO" 2>&1)" || { echo "$vout" >&2; die "the build provenance (attestation) of $f could not be verified against $KIT_REPO: it may not come from this kit's release workflow. Nothing was installed"; }
+    echo "+ $GH attestation verify $f ${vargs[*]}"
+    vout="$("$GH" attestation verify "$WORK/$f" "${vargs[@]}" 2>&1)" || {
+      echo "$vout" >&2
+      echo "hint: gh gives this same failure when it is not logged in or is too old to know \`attestation\`: run \`gh auth login\` or update gh, then run this again." >&2
+      die "the build provenance (attestation) of $f could not be verified: it may not come from $KIT_REPO's release workflow${VERSION:+ on tag v$VERSION}. Nothing was installed"
+    }
   done
-  echo "ok: both programs were built by $KIT_REPO's release workflow (build provenance verified)"
+  echo "ok: both programs were built by $KIT_REPO's station-release.yml workflow${VERSION:+ from tag v$VERSION} (build provenance verified)"
 else
   echo "WARNING: gh is not installed: the programs were checked against SHA256SUMS only, which catches a damaged download but not a tampered release. Install gh (https://cli.github.com), then run this again to verify the build provenance."
 fi

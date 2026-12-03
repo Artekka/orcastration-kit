@@ -86,7 +86,7 @@ run only keeps the files as a workflow artifact).
 release: whoever could swap a program could swap its checksum too. The check that holds is the build provenance: the release
 workflow signs a record of which repository, workflow and commit built each program, and
 `gh attestation verify <file> --repo Artekka/orcastration-kit` checks it. The installer runs that for both programs when `gh` is
-installed and refuses to install if it fails. With no `gh` it installs on the checksums alone and prints one `WARNING` line;
+installed and refuses to install if it fails. The bridge start check runs the downloaded bridge from a temporary folder, so a `/tmp` mounted `noexec` makes it fail; set `TMPDIR` to a folder that allows running programs and run the installer again. With no `gh` it installs on the checksums alone and prints one `WARNING` line;
 install `gh` and run it again for the full check. Building from source needs no trust in a release.
 
 ## Build and run (from source, an equal option)
