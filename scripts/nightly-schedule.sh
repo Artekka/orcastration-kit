@@ -86,7 +86,8 @@ case "$cmd" in
     echo "nightly: removed the schedule for $main"
     exit 0 ;;
   latest)
-    if [ -n "${KIT_NIGHTLY_DIR:-}" ]; then ND="$KIT_NIGHTLY_DIR"; else KH=$(kit_home) || exit 2; ND="$KH/nightly"; fi
+    # Read-only: this runs at every merge, so it must never create the kit folder (kit_home does).
+    if [ -n "${KIT_NIGHTLY_DIR:-}" ]; then ND="$KIT_NIGHTLY_DIR"; else ND="$HOME/.orcastration-kit/nightly"; fi
     lf="$ND/$(basename "$main")-$(printf %s "$main" | sha256sum | cut -c1-8)/latest.txt"   # the same key nightly-main.sh uses
     if [ "$pathonly" = 1 ]; then echo "$lf"; [ -f "$lf" ]; exit $?; fi
     [ -f "$lf" ] || exit 1
