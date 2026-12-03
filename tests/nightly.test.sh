@@ -31,7 +31,7 @@ sandbox() {
   cat > "$SB/bin/crontab" <<'FAKE'
 #!/usr/bin/env bash
 t="${FAKE_CRONTAB_FILE:?}"
-case "${1:-}" in -l) [ -f "$t" ] && { cat "$t"; exit 0; }; echo "no crontab for test" >&2; exit 1 ;; -) cat > "$t" ;; *) exit 2 ;; esac
+case "${1:-}" in -l) [ -n "${FAKE_CRONTAB_FAIL:-}" ] && { echo "crontab: error reading the spool" >&2; exit 1; }; [ -f "$t" ] && { cat "$t"; exit 0; }; echo "no crontab for test" >&2; exit 1 ;; -) cat > "$t" ;; *) exit 2 ;; esac
 FAKE
   chmod +x "$SB/bin/crontab"
 }
@@ -113,6 +113,45 @@ ns status --repo "$SB/repo"; eq "C6 status exit 1 after remove" 1 "$RC"
 ns install --repo "$SB/repo" --hour 25; eq "C7 bad hour = exit 2" 2 "$RC"
 KIT_CRONTAB_CMD=/nonexistent/crontab ns install --repo "$SB/repo" --apply; eq "C8 no crontab binary + --apply = exit 2" 2 "$RC"; has "C8 says so" "crontab" "$ERR"
 KIT_CRONTAB_CMD=/nonexistent/crontab ns status --repo "$SB/repo"; eq "C8 status without crontab = exit 1" 1 "$RC"
+
+# ---- review round: the tag is matched as the EXACT end of a line (a project whose path is a prefix of another's)
+sandbox '  check: unit | * | true'
+git clone -q "$SB/origin.git" "$SB/repo2" 2>/dev/null
+ns install --repo "$SB/repo2" --apply; eq "C9 install the longer path" 0 "$RC"
+ns status --repo "$SB/repo"; eq "C9 the shorter path is NOT scheduled by its longer sibling" 1 "$RC"
+ns install --repo "$SB/repo" --apply; eq "C10 install the shorter path" 0 "$RC"
+eq "C10 install kept the other project's line (two lines)" 2 "$(grep -c 'orcastration-kit-nightly' "$SB/cron.tab")"
+ns remove --repo "$SB/repo"; eq "C11 remove the shorter path" 0 "$RC"
+eq "C11 the longer path's line stays" 1 "$(grep -c "orcastration-kit-nightly $SB/repo2\$" "$SB/cron.tab")"
+ns status --repo "$SB/repo2"; eq "C11 the longer path is still scheduled" 0 "$RC"
+ns status --repo "$SB/repo"; eq "C11 the shorter path is not" 1 "$RC"
+# a failed crontab read is NOT an empty table: nothing is written
+sandbox '  check: unit | * | true'
+printf '%s\n' '0 1 * * * echo mine' > "$SB/cron.tab"; cp "$SB/cron.tab" "$SB/cron.before"
+FAKE_CRONTAB_FAIL=1 ns install --repo "$SB/repo" --apply; eq "C12 a failed read refuses install" 2 "$RC"; has "C12 says why" "could not read" "$ERR"
+eq "C12 the table is untouched" "$(cat "$SB/cron.before")" "$(cat "$SB/cron.tab")"
+FAKE_CRONTAB_FAIL=1 ns remove --repo "$SB/repo"; eq "C13 a failed read refuses remove" 2 "$RC"; eq "C13 the table is untouched" "$(cat "$SB/cron.before")" "$(cat "$SB/cron.tab")"
+FAKE_CRONTAB_FAIL=1 ns status --repo "$SB/repo"; eq "C14 status on a failed read = exit 1" 1 "$RC"
+# cron reads % as a newline: a project path with % is refused
+sandbox '  check: unit | * | true'
+git clone -q "$SB/origin.git" "$SB/p%q" 2>/dev/null
+ns install --repo "$SB/p%q" --apply; eq "C15 a % in the path = exit 2" 2 "$RC"; has "C15 says %" "%" "$ERR"; [ ! -f "$SB/cron.tab" ] && ok || bad "C15 wrote the crontab"
+
+# ---- review round: a harness fault writes a FAULT report to latest.txt (an old GREEN must not stay)
+sandbox '  check: unit | * | true'
+nm --; eq "X1 green first" 0 "$RC"; has "X1 latest GREEN" "verdict: GREEN" "$(cat "$SB"/nl/*/latest.txt)"
+tree=$(ls -d "$SB"/nl/*/tree); echo dirty >> "$tree/f.txt"; nm --; eq "X2 dirty tree = exit 2" 2 "$RC"
+has "X2 latest is now a FAULT" "verdict: FAULT" "$(cat "$SB"/nl/*/latest.txt)"; has "X2 names the cause" "not clean" "$(cat "$SB"/nl/*/latest.txt)"
+git -C "$tree" checkout -q -- f.txt; git -C "$SB/repo" remote set-url origin "$SB/gone.git"; nm --; eq "X3 fetch failure = exit 2" 2 "$RC"
+has "X3 latest is a FAULT" "verdict: FAULT" "$(cat "$SB"/nl/*/latest.txt)"
+sandbox '  format_cmd: true'; nm --; eq "X4 no checks = exit 2" 2 "$RC"; has "X4 latest is a FAULT" "verdict: FAULT" "$(cat "$SB"/nl/*/latest.txt)"
+# blank-only check lines are no checks
+sandbox '  check: unit | * | true'; nm SEAT_MERGE_CHECKS=$'\n   \n' --; eq "X5 only blank check lines = exit 2" 2 "$RC"
+# the latest subcommand: path, age, verdict
+sandbox '  check: unit | * | true'
+ns latest --repo "$SB/repo"; eq "X6 no report yet = exit 1" 1 "$RC"
+nm --; ns latest --repo "$SB/repo"; eq "X7 latest exit 0" 0 "$RC"; has "X7 verdict" "GREEN" "$OUT"
+ns latest --repo "$SB/repo" --path; has "X7 --path prints the file" "latest.txt" "$OUT"
 
 echo "nightly.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

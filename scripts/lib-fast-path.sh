@@ -9,7 +9,7 @@
 # fast_path_state <file>  prints FAST, STRICT or INVALID. Builtins only (no fork), so a merge loop may call it.
 fast_path_state() {
   local f="$1" l=""
-  [ -e "$f" ] || { echo FAST; return 0; }
+  [ -e "$f" ] || [ -L "$f" ] || { echo FAST; return 0; }   # a dangling symlink is "there", so INVALID, not the default
   [ -f "$f" ] && { IFS= read -r l <"$f" 2>/dev/null || true; }
   if [[ "$l" =~ ^fast\ since\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}$ ]]; then echo FAST
   elif [[ "$l" =~ ^strict\ since\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}$ ]]; then echo STRICT

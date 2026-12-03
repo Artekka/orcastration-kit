@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # worktree-discard.sh (orcastration-kit): a safe, reversible discard of a session's OWN worktree.
 # Usage: bash scripts/worktree-discard.sh [--mine] <tree> [-- <path>...]
-#   <tree>   the root of a linked worktree of this repo (e.g. .worktrees/s2e1035)
+#   <tree>   the root of a linked worktree of this repo (e.g. .worktrees/my-row)
 #   <path>   discard only these pathspecs (relative to the tree); with none, the whole tree (tracked edits and untracked files)
 #   --mine   the caller says the tree is its own: waives the recent-file check below (a session discarding its own fresh edits)
 # Why: a discard written by hand (`git checkout -- <file>`, `git reset --hard`) can hit edits another session made in the same tree.
@@ -89,7 +89,8 @@ done
 # What the discard takes: "T<TAB>file" per tracked edit, "E<TAB>file" per untracked file. Files one by one, never a collapsed folder,
 # so an ignored file inside an untracked folder is never listed.
 list=$(
-  git -C "$tree" diff --name-only HEAD -- "${paths[@]}" | sed 's/^/T\t/'
+  { git -C "$tree" -c core.quotePath=false diff --name-only HEAD -- "${paths[@]}"
+    git -C "$tree" -c core.quotePath=false diff --cached --name-only -- "${paths[@]}"; } | awk '!seen[$0]++' | sed 's/^/T\t/'   # a staged change whose working copy equals HEAD counts too
   git -C "$tree" ls-files -z --others --exclude-standard -- "${paths[@]}" | while IFS= read -r -d '' e; do
     _bw_nm_link "$tree" "?? ${e%/}" && continue
     printf 'E\t%s\n' "$e"
@@ -133,13 +134,15 @@ done <<<"$list"
 # the undo is known once the save is read back, and it prints on EVERY exit from here on (stdout, the last line).
 q() { printf '%q' "$1"; }
 undo=""
-[ ${#tracked[@]} -gt 0 ] && undo="git -C $(q "$tree") apply --binary $(q "$dest/tracked.patch")"
+[ -f "$dest/tracked.patch" ] && undo="git -C $(q "$tree") apply --binary $(q "$dest/tracked.patch")"
 [ -f "$dest/staged.patch" ] && undo="${undo:+$undo && }git -C $(q "$tree") apply --cached --binary $(q "$dest/staged.patch")"
 [ ${#untracked[@]} -gt 0 ] && undo="${undo:+$undo && }cp -a $(q "$dest/files")/. $(q "$tree")/"
 trap 'say "undo: $undo"' EXIT
 if [ ${#tracked[@]} -gt 0 ]; then
-  git -C "$tree" apply -R --binary "$dest/tracked.patch" \
-    || { echo "worktree-discard: the reverse patch did not apply; the tree is as it was; the save is in $dest" >&2; exit 1; }
+  if [ -f "$dest/tracked.patch" ]; then
+    git -C "$tree" apply -R --binary "$dest/tracked.patch" \
+      || { echo "worktree-discard: the reverse patch did not apply; the tree is as it was; the save is in $dest" >&2; exit 1; }
+  fi
   git -C "$tree" reset -q -- "${tracked[@]}" 2>/dev/null \
     || { echo "worktree-discard: the index could not be reset for the tracked paths; the save is in $dest" >&2; exit 1; }
 fi
@@ -150,7 +153,8 @@ for e in "${untracked[@]+"${untracked[@]}"}"; do
 done
 
 left=$( {
-  git -C "$tree" diff --name-only HEAD -- "${paths[@]}"
+  git -C "$tree" -c core.quotePath=false diff --name-only HEAD -- "${paths[@]}"
+  git -C "$tree" -c core.quotePath=false diff --cached --name-only -- "${paths[@]}"
   git -C "$tree" ls-files -z --others --exclude-standard -- "${paths[@]}" | while IFS= read -r -d '' e; do
     _bw_nm_link "$tree" "?? ${e%/}" || printf '%s\n' "$e"
   done

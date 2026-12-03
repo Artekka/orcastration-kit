@@ -34,26 +34,31 @@ if [ -n "${KIT_NIGHTLY_DIR:-}" ]; then ND="$KIT_NIGHTLY_DIR"; else KH=$(kit_home
 key="$(basename "$main")-$(printf %s "$main" | sha256sum | cut -c1-8)"
 dir="$ND/$key"; tree="$dir/tree"; reports="$dir/reports"
 mkdir -p "$reports" || die "cannot make $dir"
+# From here on a harness fault (exit 2) also writes a FAULT report to latest.txt, so an old GREEN never stands in for a night that did not run.
+fault() {
+  { echo "nightly full run · $branch · FAULT · $(date '+%Y-%m-%d %H:%M:%S')"; echo "project: $main"; echo "verdict: FAULT: $*"; } >"$dir/latest.txt" 2>/dev/null
+  die "$*"
+}
 
 # One run per project at a time (the kernel holds the flock; a lock file left by a dead run blocks nobody).
 if command -v flock >/dev/null 2>&1; then
-  exec 9>"$dir/lock" || die "cannot open the lock file"
-  flock -n 9 || die "another nightly run for $main is going; nothing started"
+  exec 9>"$dir/lock" || fault "cannot open the lock file"
+  flock -n 9 || fault "another nightly run for $main is going; nothing started"
 fi
 
-git -C "$main" fetch -q origin 2>/dev/null || { sleep 2; git -C "$main" fetch -q origin 2>/dev/null; } || die "git fetch origin failed in $main"
-git -C "$main" rev-parse -q --verify "origin/$branch" >/dev/null || die "origin/$branch does not exist"
+git -C "$main" fetch -q origin 2>/dev/null || { sleep 2; git -C "$main" fetch -q origin 2>/dev/null; } || fault "git fetch origin failed in $main"
+git -C "$main" rev-parse -q --verify "origin/$branch" >/dev/null || fault "origin/$branch does not exist"
 if [ ! -e "$tree/.git" ]; then
-  git -C "$main" worktree add -q --detach "$tree" "origin/$branch" || die "cannot make the nightly tree $tree"
+  git -C "$main" worktree add -q --detach "$tree" "origin/$branch" || fault "cannot make the nightly tree $tree"
 else
-  [ -z "$(git -C "$tree" status --porcelain --untracked-files=no)" ] || die "the nightly tree $tree is not clean (tracked edits); look at them, or remove it with: git -C '$main' worktree remove --force '$tree'"
+  [ -z "$(git -C "$tree" status --porcelain --untracked-files=no)" ] || fault "the nightly tree $tree is not clean (tracked edits); look at them, or remove it with: git -C '$main' worktree remove --force '$tree'"
   git -C "$tree" clean -fdq   # untracked leftovers of last night's install: the tree is the nightly's own
-  git -C "$tree" checkout -q --detach "origin/$branch" || die "cannot move the nightly tree to origin/$branch"
+  git -C "$tree" checkout -q --detach "origin/$branch" || fault "cannot move the nightly tree to origin/$branch"
 fi
 sha=$(git -C "$tree" rev-parse HEAD); sha10=$(git -C "$tree" rev-parse --short=10 HEAD)
 day=$(date +%Y-%m-%d); started=$(date '+%Y-%m-%d %H:%M:%S')
 name="$day-$sha10"; evid="$reports/$name"; report="$reports/$name.txt"
-rm -rf "$evid"; mkdir -p "$evid" || die "cannot make $evid"
+rm -rf "$evid"; mkdir -p "$evid" || fault "cannot make $evid"
 
 # ---- config, read from the tree
 conf="$tree/docs/orchestration/ORCHESTRATION.md"
@@ -68,8 +73,9 @@ conf_get() {
     on { on=0 }' "$conf"
 }
 CHECKS="${SEAT_MERGE_CHECKS:-$(conf_get check)}"
+CHECKS=$(grep -v '^[[:space:]]*$' <<<"$CHECKS" || true)   # blank lines are no checks
 INSTALL_CMD="${SEAT_MERGE_INSTALL_CMD:-$(conf_get install_cmd | tail -n1)}"
-[ -n "$CHECKS" ] || die "no check: line in the seat_merge: block of docs/orchestration/ORCHESTRATION.md on origin/$branch; add your full gate there and mark it [slow]"
+[ -n "$CHECKS" ] || fault "no check: line in the seat_merge: block of docs/orchestration/ORCHESTRATION.md on origin/$branch; add your full gate there and mark it [slow]"
 timeout_s="${NIGHTLY_CHECK_TIMEOUT_S:-7200}"; [[ "$timeout_s" =~ ^[1-9][0-9]{0,6}$ ]] || timeout_s=7200
 tmo=(); command -v timeout >/dev/null 2>&1 && tmo=(timeout -k 10 "$timeout_s")
 

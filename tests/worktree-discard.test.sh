@@ -73,5 +73,22 @@ sandbox; old "$WT"; wd "$WT"; eq "D14 clean tree exit 0" 0 "$RC"; has "D14 says 
 sandbox; echo x >> "$WT/a.txt"; old "$WT"; : > "$SB/blocker"; SAVE="$SB/blocker/sub" wd "$WT"; unset SAVE
 eq "D15 save failed = exit 1" 1 "$RC"; has "D15 says nothing discarded" "nothing was discarded" "$ERR"; eq "D15 edit kept" 4 "$(wc -l < "$WT/a.txt")"
 
+# the read-back is real: a corrupted save discards nothing (the hook corrupts the save between the write and the read-back)
+HK="$(mktemp -d)"; SANDBOXES+=("$HK")
+printf '#!/usr/bin/env bash\n[ "$2" = patch ] && : > "$1/tracked.patch" && echo garbage > "$1/tracked.patch"\nexit 0\n' > "$HK/corrupt-patch.sh"
+printf '#!/usr/bin/env bash\nif [ "$2" = copy ]; then f=$(find "$1/files" -type f | head -n1); echo CORRUPT >> "$f"; fi\nexit 0\n' > "$HK/corrupt-copy.sh"
+chmod +x "$HK"/*.sh
+sandbox; echo x >> "$WT/a.txt"; old "$WT"; WORKTREE_SAVE_HOOK="$HK/corrupt-patch.sh" wd "$WT"
+eq "D16 a patch that does not read back = exit 1" 1 "$RC"; has "D16 says so" "did not read back" "$ERR"; eq "D16 edit kept" 4 "$(wc -l < "$WT/a.txt")"; eq "D16 no partial save left" 0 "$(nsaves)"
+sandbox; echo u > "$WT/new.txt"; old "$WT"; WORKTREE_SAVE_HOOK="$HK/corrupt-copy.sh" wd "$WT"
+eq "D17 a copy that does not read back = exit 1" 1 "$RC"; has "D17 says so" "did not read back" "$ERR"; [ -e "$WT/new.txt" ] && ok || bad "D17 the untracked file was deleted although its save was corrupt"
+# a staged change on a file whose working copy equals HEAD is discarded too, and the undo works
+sandbox; cp "$WT/b.txt" "$SB/b.orig"; echo staged >> "$WT/b.txt"; G -C "$WT" add b.txt; cp "$SB/b.orig" "$WT/b.txt"; old "$WT"
+wd "$WT"; eq "D18 exit 0" 0 "$RC"; eq "D18 the index is clean" "" "$(git -C "$WT" diff --cached --name-only)"
+undo=$(tail -n1 "$SB/out" | sed 's/^worktree-discard: undo: //'); bash -c "$undo" >/dev/null 2>&1; eq "D18 undo exit" 0 "$?"; eq "D18 the staged change is back" "b.txt" "$(git -C "$WT" diff --cached --name-only)"
+# non-ASCII tracked names
+sandbox; echo e > "$WT/é.txt"; G -C "$WT" add é.txt; G -C "$WT" commit -q -m e; echo more >> "$WT/é.txt"; old "$WT"
+wd "$WT"; eq "D19 exit 0 with a non-ASCII name" 0 "$RC"; eq "D19 file reverted" 1 "$(wc -l < "$WT/é.txt")"; eq "D19 clean" "" "$(git -C "$WT" status --porcelain)"
+
 echo "worktree-discard.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

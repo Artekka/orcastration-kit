@@ -3,6 +3,7 @@
 #   bash scripts/nightly-schedule.sh install [--repo DIR] [--hour H] [--minute M] [--apply]
 #   bash scripts/nightly-schedule.sh status  [--repo DIR] [--quiet]     exit 0 = scheduled, 1 = not
 #   bash scripts/nightly-schedule.sh remove  [--repo DIR]
+#   bash scripts/nightly-schedule.sh latest  [--repo DIR] [--path]      the newest report: "<age in seconds><TAB><verdict line><TAB><path>" (exit 1 = none yet); --path prints only the path
 # install without --apply only PRINTS the line it would add (nothing changes); with --apply it adds it to your crontab, once:
 # running it again replaces the entry (a new time), never doubles it. Default 03:15 local time. Other crontab lines are never
 # touched. The entry is tagged "# orcastration-kit-nightly <project path>", which is how status and remove find it.
@@ -15,10 +16,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=lib-kit-home.sh
 . "$HERE/lib-kit-home.sh"
 CRON="${KIT_CRONTAB_CMD:-crontab}"
-usage() { echo "usage: bash scripts/nightly-schedule.sh install [--repo DIR] [--hour H] [--minute M] [--apply] | status [--repo DIR] [--quiet] | remove [--repo DIR]" >&2; exit 2; }
+usage() { echo "usage: bash scripts/nightly-schedule.sh install [--repo DIR] [--hour H] [--minute M] [--apply] | status [--repo DIR] [--quiet] | remove [--repo DIR] | latest [--repo DIR] [--path]" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 cmd=$1; shift
-repo="."; hour=3; minute=15; apply=0; quiet=0
+repo="."; hour=3; minute=15; apply=0; quiet=0; pathonly=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) [ $# -ge 2 ] || usage; repo=$2; shift 2 ;;
@@ -26,6 +27,7 @@ while [ $# -gt 0 ]; do
     --minute) [ $# -ge 2 ] || usage; minute=$2; shift 2 ;;
     --apply) apply=1; shift ;;
     --quiet) quiet=1; shift ;;
+    --path) pathonly=1; shift ;;
     *) usage ;;
   esac
 done
@@ -33,16 +35,30 @@ done
 [[ "$minute" =~ ^([0-9]|[1-5][0-9])$ ]] || { echo "nightly-schedule: --minute must be 0 to 59 (got: $minute)" >&2; exit 2; }
 common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "nightly-schedule: $repo is not a git repository" >&2; exit 2; }
 main=$(dirname "$common")
-case "$main" in *"'"*|*$'\n'*) echo "nightly-schedule: the project path contains a quote or a newline; move the project" >&2; exit 2 ;; esac
+case "$main" in *"'"*|*$'\n'*|*%*) echo "nightly-schedule: the project path contains a quote, a newline or a % (cron reads % as a newline); move the project" >&2; exit 2 ;; esac
 tag="# orcastration-kit-nightly $main"
 have_cron() { command -v "$CRON" >/dev/null 2>&1 || [ -x "$CRON" ]; }
-table() { "$CRON" -l 2>/dev/null || true; }   # "no crontab for <user>" is an empty table
-others() { table | grep -vF -- "$tag" || true; }
+# table: prints the crontab. Only "no crontab for <user>" means an empty table; any other failure of `crontab -l` (a spool that cannot
+# be read, a permission error) returns 1 with nothing printed, because writing a new table after a failed read would wipe the user's.
+table() {
+  local out rc=0
+  out=$("$CRON" -l 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case "$out" in *"no crontab for"*) return 0 ;; esac
+    TABLE_ERR="$out"; return 1
+  fi
+  printf '%s\n' "$out"
+}
+# The tag is matched as the EXACT end of a line preceded by a space: a project whose path is a prefix of another's must not match it.
+tagged() { awk -v tag="$tag" '{ n=length($0); t=length(tag); if (n >= t && substr($0, n-t+1) == tag && (n == t || substr($0, n-t, 1) == " ")) found=1 } END { exit found ? 0 : 1 }'; }
+others() { awk -v tag="$tag" '{ n=length($0); t=length(tag); if (n >= t && substr($0, n-t+1) == tag && (n == t || substr($0, n-t, 1) == " ")) next; print }'; }
+read_table() { tbl=$(table) || { echo "nightly-schedule: could not read your crontab ($CRON -l failed: ${TABLE_ERR:-no output}); nothing was changed" >&2; return 1; }; }
 case "$cmd" in
   status)
     if ! have_cron; then [ "$quiet" = 1 ] || echo "nightly: not scheduled (no crontab on this machine)"; exit 1; fi
-    if table | grep -qF -- "$tag"; then
-      [ "$quiet" = 1 ] || echo "nightly: scheduled for $main: $(table | grep -F -- "$tag" | awk '{print $2 ":" $1}' | head -n1) (hour:minute, daily)"
+    tbl=$(table) || { [ "$quiet" = 1 ] || echo "nightly: not scheduled (could not read your crontab: ${TABLE_ERR:-no output})"; exit 1; }
+    if printf '%s\n' "$tbl" | tagged; then
+      [ "$quiet" = 1 ] || echo "nightly: scheduled for $main: $(printf '%s\n' "$tbl" | grep -F -- "$tag" | awk '{print $2 ":" $1}' | head -n1) (hour:minute, daily)"
       exit 0
     fi
     [ "$quiet" = 1 ] || echo "nightly: not scheduled for $main; set it up with: bash scripts/nightly-schedule.sh install --apply"
@@ -57,15 +73,24 @@ case "$cmd" in
     fi
     have_cron || { echo "nightly-schedule: no crontab command on this machine ($CRON); run this line from any scheduler instead: $line" >&2; exit 2; }
     mkdir -p "${KIT_NIGHTLY_DIR:-$KH/nightly}" || exit 2
-    new=$(others; echo "$line")   # the whole new table is read BEFORE crontab replaces the old one
+    read_table || exit 2
+    new=$( { printf '%s\n' "$tbl" | others; echo "$line"; } )   # the whole new table is read BEFORE crontab replaces the old one
     printf '%s\n' "$new" | "$CRON" - || { echo "nightly-schedule: crontab refused the new table" >&2; exit 2; }
     echo "nightly: scheduled for $main at $(printf '%02d:%02d' "$hour" "$minute") every day; the report lands in $KH/nightly (bash scripts/nightly-schedule.sh remove undoes it)"
     exit 0 ;;
   remove)
     have_cron || { echo "nightly: nothing to remove (no crontab on this machine)"; exit 0; }
-    new=$(others)
+    read_table || exit 2
+    new=$(printf '%s\n' "$tbl" | others)
     printf '%s\n' "$new" | "$CRON" - || { echo "nightly-schedule: crontab refused the new table" >&2; exit 2; }
     echo "nightly: removed the schedule for $main"
+    exit 0 ;;
+  latest)
+    if [ -n "${KIT_NIGHTLY_DIR:-}" ]; then ND="$KIT_NIGHTLY_DIR"; else KH=$(kit_home) || exit 2; ND="$KH/nightly"; fi
+    lf="$ND/$(basename "$main")-$(printf %s "$main" | sha256sum | cut -c1-8)/latest.txt"   # the same key nightly-main.sh uses
+    if [ "$pathonly" = 1 ]; then echo "$lf"; [ -f "$lf" ]; exit $?; fi
+    [ -f "$lf" ] || exit 1
+    printf '%s\t%s\t%s\n' "$(( $(date +%s) - $(stat -c %Y -- "$lf" 2>/dev/null || date +%s) ))" "$(grep -m1 '^verdict:' "$lf" || echo 'verdict: ?')" "$lf"
     exit 0 ;;
   *) usage ;;
 esac

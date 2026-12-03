@@ -59,6 +59,8 @@ done
 rm -f "$SB/rt/fast-path"; mkdir "$SB/rt/fast-path"; fp status; has "F6 a folder reads INVALID" "INVALID" "$FOUT"; rmdir "$SB/rt/fast-path"
 printf 'strict since 2026-12-03 00:00:00\n' > "$SB/rt/fast-path"; fp status; has "F7 a hand-written strict line is valid" "fast-path: OFF" "$FOUT"; hasnt "F7 not INVALID" "INVALID" "$FOUT"
 
+rm -f "$SB/rt/fast-path"; ln -s /nonexistent/target "$SB/rt/fast-path"; fp status; has "F8 a dangling symlink reads INVALID" "INVALID" "$FOUT"; has "F8 runs strict" "strict mode" "$FOUT"; rm -f "$SB/rt/fast-path"
+
 # ---- seat-merge: the default (no file) = ON: the slow check is skipped, the fast one runs, the merge lands
 sandbox "$TWO"; sm --
 eq "S1 exit 0" 0 "$RC"; has "S1 fast check ran" "check 'unit' green" "$OUT"; hasnt "S1 slow check did not run" "check 'full gate' green" "$OUT"
@@ -101,6 +103,20 @@ sandbox "$TWO"; sm SEAT_MERGE_NIGHTLY_CMD=true --
 hasnt "N2 scheduled = silent" "no nightly full run" "$OUT"
 sandbox "$TWO"; printf 'strict since 2026-12-03 00:00:00\n' > "$SB/rt/fast-path"; sm SEAT_MERGE_NIGHTLY_CMD=false --
 hasnt "N3 strict = silent" "no nightly full run" "$OUT"
+
+# the nightly report: stale (older than 36 h) or not GREEN = one warning at the merge
+lp() { bash "$ROOT/scripts/nightly-schedule.sh" latest --repo "$SB/merge" --path; }
+sandbox "$TWO"; export KIT_NIGHTLY_DIR="$SB/nl"; f=$(HOME="$SB/home" lp); mkdir -p "$(dirname "$f")"
+printf 'nightly full run · main @ aaaaaaaaaa · started x · ended y\nproject: p\nverdict: GREEN (2 checks)\nevidence: e\n' > "$f"; touch -d '40 hours ago' "$f"
+sm KIT_NIGHTLY_DIR="$SB/nl" --; has "N4 a 40 h old report warns" "older than 36 h" "$OUT"
+touch "$f"; sm KIT_NIGHTLY_DIR="$SB/nl" --; hasnt "N5 a fresh GREEN report is silent" "nightly" "$(grep -v 'skipped slow check' <<<"$OUT")"
+sandbox "$TWO"; export KIT_NIGHTLY_DIR="$SB/nl"; f=$(HOME="$SB/home" lp); mkdir -p "$(dirname "$f")"
+printf 'nightly full run · main @ aaaaaaaaaa · started x · ended y\nproject: p\nverdict: FAULT: the nightly tree is not clean\n' > "$f"
+sm KIT_NIGHTLY_DIR="$SB/nl" --; has "N6 a FAULT report warns" "FAULT" "$OUT"
+sandbox "$TWO"; export KIT_NIGHTLY_DIR="$SB/nl"; f=$(HOME="$SB/home" lp); mkdir -p "$(dirname "$f")"
+printf 'nightly full run · main @ aaaaaaaaaa · started x · ended y\nproject: p\nverdict: RED (1 of 2 checks red)\nRED full gate (exit 1): FAIL x\n' > "$f"
+sm KIT_NIGHTLY_DIR="$SB/nl" --; has "N7 a RED report warns" "RED (1 of 2" "$OUT"
+unset KIT_NIGHTLY_DIR
 
 echo "fast-path.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -19,6 +19,11 @@ Newest first.
 - **Added:** `scripts/worktree-discard.sh` (+ `lib-worktree-save.sh`): a safe, reversible discard of a session's own worktree. It saves
   (working edits, staged edits, untracked files, each read back) before it discards, refuses the main checkout, a tree another
   process is in, a git operation in progress, and a file changed in the last 30 minutes unless you pass `--mine`, and prints the undo command last.
+- **Nightly report safety:** a night that cannot run (fetch failed, dirty tree, a run already going, no checks) writes a `FAULT` report
+  to `latest.txt`, so an old GREEN never stands in for it; every merge adds one line when the newest nightly report is older than
+  36 hours or is not GREEN (`nightly-schedule.sh latest` shows it). `nightly-schedule.sh` matches its cron tag as the exact end of a
+  line (a project path that is a prefix of another's no longer collides), refuses to write when `crontab -l` fails for any reason
+  but "no crontab", and refuses a project path with `%`. A toggle path that is a dangling symlink reads INVALID (strict).
 - **Changed:** `gate-throttle.sh` reads priority lines of the form `<path><TAB><epoch>` and ignores a line older than 2 hours
   (`GATE_PRIO_TTL_S`), with one stderr note; a bare `<path>` line still works and takes the file's age.
 - **Upgrading a project that already has copies of the scripts:** kit-init never overwrites. Re-run kit-init to get the new

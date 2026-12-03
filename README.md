@@ -250,7 +250,7 @@ Try them without changing anything: `bash scripts/retro-worktrees.sh --prefix s5
 
 ## Fast path and the nightly full run
 
-Since the next release the kit works in **fast path** mode by default. It is a trade, stated plainly:
+From 0.19.0 on the kit works in **fast path** mode by default. It is a trade, stated plainly:
 
 - **What you get:** a branch merges after the checks you marked fast (guards, the files it touched), not after your slowest
   suite. A release runs the fast release check. Iteration is quicker through the day.
@@ -274,6 +274,15 @@ How to use it:
    No `crontab` on your machine: the install prints the line to run from any scheduler.
 3. **Release:** `bash scripts/release-check.sh` reads a `release:` block (`test_cmd`, `fast_cmd`, `full_cmd`) and runs
    `test_cmd` then `fast_cmd`; `--full` runs `full_cmd` instead.
+   **Before you trust the first cron install, prove these three** (a cron job runs in a bare environment, not your shell):
+   - *Its PATH is short.* Cron's PATH has no nvm node, no pnpm, no tools your shell profile adds. Run your check commands the way cron
+     would: `env -i HOME="$HOME" PATH=/usr/bin:/bin bash -c '<your check>'`; if it fails, put the full path or a `PATH=...` in the check or the cron line.
+   - *git fetch has no ssh agent.* The nightly run starts with `git fetch origin`; cron has no ssh agent or keychain. Test with
+     `env -i HOME="$HOME" PATH=/usr/bin:/bin git -C <project> fetch origin`; an HTTPS remote with a stored token, or a key without a passphrase, works.
+   - *WSL does not start cron by default.* On WSL the cron service is off until you start it (`sudo service cron start`, or enable
+     systemd in `/etc/wsl.conf`), and it does not run while WSL itself is stopped. Check `status` the next morning:
+     `nightly-schedule.sh latest` shows the newest report's age, and every merge says so when it is older than 36 hours.
+   Run `bash scripts/nightly-main.sh` once by hand first; the report it writes shows what a night will do.
 4. **Want the stricter, slower setting?** `bash scripts/fast-path.sh off`: every check, `[slow]` ones included, runs before every
    merge, and `release-check.sh` runs the full check by default. `fast-path.sh on` returns; `fast-path.sh status` shows which.
    The setting is per machine.
