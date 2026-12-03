@@ -74,6 +74,7 @@ workflow; upgrade it, get the newly distilled lessons.
 | `scripts/sibling-shell.sh` | the respawn loop every tab the kit opens runs: starts `claude` as a child and, when `recycle-sibling.sh` leaves it a hand-off file, starts the next one in the same tab (crash-loop guard: two instant exits in a row stop it) |
 | `scripts/tmux-session.sh` | one command to start (or reach) the tmux session that holds the team: `--seat Orca --model 'opus[1m]'` opens the seat as the session's first window under `sibling-shell.sh`, then attaches; `--install-command orca` writes a launcher so a reboot costs one word (`--install-windows` adds a Windows `orca.cmd` and a Windows Terminal profile on WSL). Loads `scripts/tmux/agents.tmux.conf` (mouse, extended keys so Shift+Enter works, stable window names). No tmux installed: the seat runs in the current terminal. |
 | `scripts/seat-merge.sh` | the seat's merge path: `seat-merge.sh <branch> <READ-sha> "<message>"` merges **origin/<branch>** (never a local branch of that name) onto a fresh origin/main with `--no-ff`, runs your format check and checks on the MERGED tree, and pushes the checked sha only when all are green. Refuses a moved branch tip, a dirty tree, the shared checkout, a missing formatter, a second run in the same worktree; yields (bounded) to a waiting pusher's ticket; redoes the merge when only board/log commits landed meanwhile; removes the builder's worktree when provably idle. Config: a `seat_merge:` block in `docs/orchestration/ORCHESTRATION.md` (`format_cmd`, `install_cmd`, repeatable `check: name \| globs \| command`, `allowed_paths`) or `SEAT_MERGE_*` env vars; see the script header. Needs `scripts/lib-builder-worktree.sh` and `scripts/lib-waiting-tickets.sh` beside it; `bootstrap.sh` and kit-init copy all three. |
+| `scripts/fast-path.sh` · `nightly-main.sh` · `nightly-schedule.sh` · `release-check.sh` · `gate-priority.sh` | the fast path (on by default; `[slow]` checks run at night instead of before each merge), the nightly full run on main and its cron entry, the release check, and the priority-list writer: see "Fast path and the nightly full run" below. Need `lib-fast-path.sh` and `lib-kit-home.sh` beside them. |
 | `scripts/pending-work.sh` | the seat's poll for built work that never reached main (`bash scripts/pending-work.sh [--json]`, exit 0 clean / 3 listed): rows whose board text says READ PASS / GREEN-FINAL (or your approval word) but whose branch is not on origin/main (cherry-picked and superseded branches are skipped), stalled branches, a GREEN-FINAL commit that is on no remote, and recent branches cut from a stale main. Read-only. Hooks (`pending_work:` block in ORCHESTRATION.md, or `PENDING_*` env): board and archive paths, the row-id regex, which commit prefixes are docs-only |
 | `scripts/lib-launch.sh` | the shared launcher both scripts source: detects the terminal backend — `tmux` (already inside tmux), `wsl-wt` / `wsl-conhost` (Windows + WSL), `macos-iterm` / `macos-terminal`, `gitbash-cmd`, `linux-<emulator>` (gnome-terminal, konsole, xfce4-terminal, kitty, alacritty, wezterm, foot, xterm, `$TERMINAL`, x-terminal-emulator), `tmux-detached` (SSH / headless), else `manual` (prints the commands, exits 2). Override: `--terminal` flag > `terminal:` in the team block > auto |
 | `scripts/ctx-fill.py` | measure a session's REAL context fill from its transcript; `--window 1m\|200k` picks the marks (350K/400K on 1M, 120K/150K on 200K); a Haiku transcript implies 200K. `--line` prints one measured paste line for a report; `--check "<line>"` verifies it (exact fill at the claimed time, zone-aware, 30-minute limit, any account); `--host <ssh-target>` runs it on another machine (`KIT_REMOTE_REPO` names the checkout there) |
@@ -246,6 +247,44 @@ A team that builds, tests and deploys all day fills a disk: worktrees nobody rem
 | `scripts/gate-disk-guard.sh` (`gate-throttle.sh` runs it before it queues) | nothing: it REFUSES to start a gate when free space is under the minimum | the disk as it was. The minimum is `KIT_GATE_MIN_FREE_GB`, or `gate_min_free_gb:` in the team block, default 20 GB; `0` turns it off; `KIT_GATE_DISK_PATH` picks the disk (default `/`). |
 
 Try them without changing anything: `bash scripts/retro-worktrees.sh --prefix s5e307/ --dry-run` prints `would remove N, kept M` with the reason for every tree it keeps, and `bash scripts/docker-cache-cap.sh --dry-run` prints the command it would run. `bootstrap.sh` and the `kit-init` skill copy all three scripts (and the worktree safety check that `retro-worktrees.sh` and `seat-merge.sh` share).
+
+## Fast path and the nightly full run
+
+Since the next release the kit works in **fast path** mode by default. It is a trade, stated plainly:
+
+- **What you get:** a branch merges after the checks you marked fast (guards, the files it touched), not after your slowest
+  suite. A release runs the fast release check. Iteration is quicker through the day.
+- **What it costs:** the slow suite (usually your full gate) no longer runs before each merge. A change that breaks only
+  that suite reaches main, and you learn it the next morning from the **nightly full run**. So the fast path needs the nightly
+  run: the kit says so in one line at every merge until one is scheduled.
+- **What never changes:** a check that runs and is RED always refuses the merge or release. A toggle file the kit cannot read
+  runs as the strict mode.
+- **Numbers, from ONE night in the project that grew these scripts, not a measurement of yours:** a fix was ready to merge 35
+  minutes after the ask, against 2 hours or more before; a release check took 6 minutes against 84; the first nightly full run
+  was green. One night of data is not proof; look at your own morning reports before you trust it.
+
+How to use it:
+
+1. **Mark your slow checks.** In the `seat_merge:` block add ` [slow]` to the check's name:
+   `check: full gate [slow] | * | npm test`. A config with no `[slow]` mark skips nothing, so upgrading changes no merge until you mark one.
+2. **Schedule the nightly run:** `bash scripts/nightly-schedule.sh install --apply` (prints the cron line first without
+   `--apply`; default 03:15; `status` and `remove` undo it). `scripts/nightly-main.sh` runs EVERY check on a fresh checkout of
+   origin/main, keeps going past a red, and writes one report with one `RED <check> (exit N): <first failing line>` line per red to
+   `~/.orcastration-kit/nightly/<project>/latest.txt` (evidence logs beside it). Exit 0 = no red, 1 = reds to fix, 2 = harness fault.
+   No `crontab` on your machine: the install prints the line to run from any scheduler.
+3. **Release:** `bash scripts/release-check.sh` reads a `release:` block (`test_cmd`, `fast_cmd`, `full_cmd`) and runs
+   `test_cmd` then `fast_cmd`; `--full` runs `full_cmd` instead.
+4. **Want the stricter, slower setting?** `bash scripts/fast-path.sh off`: every check, `[slow]` ones included, runs before every
+   merge, and `release-check.sh` runs the full check by default. `fast-path.sh on` returns; `fast-path.sh status` shows which.
+   The setting is per machine.
+
+Also new: `scripts/worktree-discard.sh [--mine] <tree> [-- <path>...]`, a safe discard of a session's OWN worktree: it refuses the main
+checkout, a tree another process is in, a tree mid-merge/rebase/bisect, and (without `--mine`) a tree with a file changed in the
+last 30 minutes; it saves the working edits, the staged edits and the untracked files (read back) under
+`~/.orcastration-kit/worktree-discards/` first, discards only then, and prints the undo command as its last line.
+Also new: `scripts/gate-priority.sh show | set <path> | clear [<path>] | match <path>`, the writer for the throttle's priority list.
+Its lines now carry a time and expire after 2 hours (`GATE_PRIO_TTL_S`), so a surge line left overnight cannot hold the priority
+slot over a release. Old bare lines still work.
 
 ## Disk sweep
 

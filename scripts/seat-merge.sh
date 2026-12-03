@@ -45,6 +45,9 @@
 #                   merge sha) and SEAT_MERGE_CHECK (the name). A red check is rerun ONCE alone (load flakes); red twice
 #                   refuses. Env SEAT_MERGE_CHECKS: the same lines, newline-separated, replaces the file's.
 #                   Use it for the test guards, for tests that read generated pages, for a stale-build check.
+#                   A name ending in ` [slow]` (`full gate [slow] | * | npm test`) is skipped with a warning while the fast path is ON
+#                   (the default; scripts/fast-path.sh): the nightly full run (nightly-main.sh) runs it on main. The strict mode
+#                   (`fast-path.sh off`) and an unreadable toggle file run it. A check that runs and is RED always refuses.
 #     allowed_paths: space-separated path prefixes (default `docs/orchestration/ docs/timeline/build-log.md docs/AI_CONTEXT.md`).
 #                   When the push loses a race to commits that touch ONLY these paths, the SAME merge is redone onto the
 #                   new origin/main and pushed without re-running the checks (at most 3 times). Env SEAT_MERGE_ALLOWED_PATHS.
@@ -75,6 +78,8 @@ SEAT_MERGE_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 if [ -n "${SEAT_MERGE_RUNTIME_DIR:-}" ]; then RT="$SEAT_MERGE_RUNTIME_DIR"
 elif [ -n "${KIT_RUNTIME_DIR:-}" ]; then RT="$KIT_RUNTIME_DIR"
 else RT="$(kit_home)" || exit 2; RT="$RT/runtime"; fi
+# shellcheck source=lib-fast-path.sh
+. "$SEAT_MERGE_LIB/lib-fast-path.sh"
 # shellcheck source=lib-builder-worktree.sh
 . "$SEAT_MERGE_LIB/lib-builder-worktree.sh"
 # shellcheck source=lib-waiting-tickets.sh
@@ -319,7 +324,7 @@ touched_matches() {  # <globs>: does any changed path match any pattern? (a patt
   set +f
   return $rc
 }
-names=(); globs=(); cmds=()
+names=(); globs=(); cmds=(); slows=()
 while IFS= read -r line; do
   [ -n "$line" ] || continue
   IFS='|' read -r cname cglobs ccmd <<<"$line"
@@ -330,11 +335,24 @@ while IFS= read -r line; do
   if [ -z "$cname" ] || [ -z "$cglobs" ] || [ -z "$ccmd" ]; then
     guard_refuse "a check line is malformed ('$line'); it must be: name | globs | command."
   fi
-  names+=("$cname"); globs+=("$cglobs"); cmds+=("$ccmd")
+  # A check named "<name> [slow]" is one the fast path may skip before a merge (the nightly full run runs it on main).
+  cslow=0; if [[ "$cname" == *" [slow]" ]]; then cslow=1; cname="${cname% \[slow\]}"; fi
+  names+=("$cname"); globs+=("$cglobs"); cmds+=("$ccmd"); slows+=("$cslow")
 done <<<"$CHECKS"
+# Fast path (the default; scripts/fast-path.sh): a [slow] check that applies to this merge is skipped with a warning, and the
+# nightly full run runs it on main. The strict mode, and a toggle file nobody can read (INVALID), run every check. A check that
+# runs and is RED always refuses; nothing below is softened by the fast path.
+fp_state=$(fast_path_state "$RT/fast-path")
+[ "$fp_state" != INVALID ] || echo "seat-merge: fast-path toggle $RT/fast-path is INVALID (not a line scripts/fast-path.sh wrote): running the strict mode, every check"
 selected=()
 for i in "${!names[@]}"; do
-  if touched_matches "${globs[$i]}"; then selected+=("$i"); fi
+  if touched_matches "${globs[$i]}"; then
+    if [ "${slows[$i]}" = 1 ] && [ "$fp_state" = FAST ]; then
+      echo "seat-merge: WARN (fast-path ON): skipped slow check '${names[$i]}'; the nightly full run checks it on main (strict mode: bash scripts/fast-path.sh off)"
+    else
+      selected+=("$i")
+    fi
+  fi
 done
 if [ "${#selected[@]}" -gt 0 ]; then
   checks_started=1
@@ -360,6 +378,17 @@ elif [ "${#names[@]}" -eq 0 ]; then
   echo "seat-merge: no checks configured (add check: lines to the seat_merge: block); only the format check ran"
 else
   echo "seat-merge: ${#names[@]} check(s) configured, none apply to the paths this merge changes"
+fi
+
+# Fast path ON means full checks happen at night, so a project with no nightly schedule is told at every merge, in one line.
+# SEAT_MERGE_NIGHTLY_CMD is a test seam (a command that exits 0 when a nightly run is scheduled). A copy of the kit without
+# nightly-schedule.sh stays silent: there is nothing to point at.
+if [ "$fp_state" = FAST ]; then
+  nightly_cmd="${SEAT_MERGE_NIGHTLY_CMD:-}"
+  if [ -z "$nightly_cmd" ] && [ -f "$SEAT_MERGE_LIB/nightly-schedule.sh" ]; then nightly_cmd="bash '$SEAT_MERGE_LIB/nightly-schedule.sh' status --repo '$wt' --quiet"; fi
+  if [ -n "$nightly_cmd" ] && ! bash -c "$nightly_cmd" >/dev/null 2>&1; then
+    echo "seat-merge: NOTE: the fast path is ON but no nightly full run is scheduled for this project; set it up with: bash scripts/nightly-schedule.sh install --apply (or turn the strict mode on: bash scripts/fast-path.sh off)"
+  fi
 fi
 
 # ---- a push lost to a board/log-only commit is redone, not refused. Cause: the checks can take many minutes; a board or build-log

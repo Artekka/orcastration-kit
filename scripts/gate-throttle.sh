@@ -126,20 +126,41 @@ fi
 prio=0
 here="$(pwd -P)"
 prio_seen=""   # last prio value; empty until the first read, so the start-up read stays silent
+prio_expired_seen=""   # the last expiry note, so it prints once per change
 refresh_prio() {
-  local p slash
+  local p slash now mtime ttl ts age expired_note=""
   prio=0
   if [ -f "$RT/gate-priority.txt" ]; then
+    # A line is "<path><TAB><epoch>" (scripts/gate-priority.sh writes it) or a bare "<path>", whose time is the file's mtime.
+    # A line older than GATE_PRIO_TTL_S (default 2 h) is ignored: a surge line left overnight once gave an ordinary gate the
+    # priority slot, and with it deploy mode, over a release.
+    now="$(date +%s)"; mtime="$(stat -c %Y -- "$RT/gate-priority.txt" 2>/dev/null || echo "$now")"
+    ttl="${GATE_PRIO_TTL_S:-7200}"; [[ "$ttl" =~ ^[0-9]{1,9}$ ]] || ttl=7200
     while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      ts="$mtime"
+      if [[ "$p" == *$'\t'* ]]; then ts="${p##*$'\t'}"; p="${p%%$'\t'*}"; [[ "$ts" =~ ^[0-9]{1,12}$ ]] || ts="$mtime"; fi
       [ -n "$p" ] || continue
       # One canonical form: $here is `pwd -P`; a list line written through a symlink never matched it. A trailing "/"
       # (inside this directory) is kept, which realpath would drop.
       slash=""; case "$p" in */) slash="/" ;; esac
       p="$(realpath -m -P -- "$p" 2>/dev/null || printf '%s' "$p")${slash}"
       # Compare "$here/": pwd -P has no trailing slash, so a line ending in "/" would otherwise never name the tree itself.
-      case "$here/" in "$p"*) prio=1 ;; esac
+      case "$here/" in
+        "$p"*)
+          age=$(( now > ts ? now - ts : 0 ))
+          if [ "$age" -gt "$ttl" ]; then
+            expired_note="priority line '${p%/}' expired (age $(( age / 60 ))m, limit $(( ttl / 60 ))m): a normal slot; renew it with scripts/gate-priority.sh set"
+          else
+            prio=1
+          fi ;;
+      esac
     done < "$RT/gate-priority.txt"
   fi
+  if [ "$prio" = 0 ] && [ -n "$expired_note" ] && [ "$expired_note" != "$prio_expired_seen" ]; then
+    echo "gate-throttle: $expired_note" >&2
+  fi
+  prio_expired_seen="$expired_note"
   # One line per CHANGE (never per poll): tests and operators can wait on it instead of guessing poll timing.
   if [ -n "$prio_seen" ] && [ "$prio_seen" != "$prio" ]; then
     echo "gate-throttle: priority list now $([ "$prio" = 1 ] && echo on || echo off) for this tree" >&2
