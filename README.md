@@ -259,9 +259,10 @@ From 0.19.0 on the kit works in **fast path** mode by default. It is a trade, st
   run: the kit says so in one line at every merge until one is scheduled.
 - **What never changes:** a check that runs and is RED always refuses the merge or release. A toggle file the kit cannot read
   runs as the strict mode.
-- **Numbers, from ONE night in the project that grew these scripts, not a measurement of yours:** a fix was ready to merge 35
-  minutes after the ask, against 2 hours or more before; a release check took 6 minutes against 84; the first nightly full run
-  was green. One night of data is not proof; look at your own morning reports before you trust it.
+- **Numbers, from ONE night in the project that grew these scripts, not a measurement of yours:** a fix was built and checked in 35
+  minutes (before, every change waited at least 2 hours on checks); a release went out without waiting for the 84-minute full
+  check; the first nightly full run was green, and its browser half found 3 stale checks of 74 and no product bug. One night of
+  data is not proof; look at your own morning reports before you trust it.
 
 How to use it:
 

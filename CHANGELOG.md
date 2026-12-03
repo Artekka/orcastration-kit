@@ -10,8 +10,9 @@ Newest first.
   nothing**, so an upgrade changes no merge until you mark a check. Strict mode (everything before every merge): `bash scripts/fast-path.sh off`.
   The trade is speed now against a morning-after answer for the slow suite; the kit says "no nightly full run is scheduled" at
   every merge until you run `bash scripts/nightly-schedule.sh install --apply`. In the project that grew this, one night showed a
-  fix ready to merge 35 minutes after the ask against 2 hours or more before, a release check of 6 minutes against 84, and a
-  green first nightly run; that is one night of data, not a measurement of your project.
+  fix built and checked in 35 minutes (before, every change waited at least 2 hours on checks), a release that went out without
+  waiting for the 84-minute full check, and a green first nightly full run whose browser half found 3 stale checks of 74 and no
+  product bug; that is one night of data, not a measurement of your project.
 - **Added:** `scripts/fast-path.sh` (the toggle: `on`, `off`, `status`), `scripts/lib-fast-path.sh`, `scripts/nightly-main.sh`
   (the nightly full run and its report), `scripts/nightly-schedule.sh` (the cron entry: `install`, `status`, `remove`),
   `scripts/release-check.sh` (a `release:` block: `test_cmd`, `fast_cmd`, `full_cmd`; fast by default, `--full` or the strict mode
