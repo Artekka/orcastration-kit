@@ -196,6 +196,8 @@ Every rule traces to a paid-for incident — see `docs/LESSONS.md`.
 
 ## What's new
 
+v0.19.0: the kit runs in fast path mode by default (a check marked `[slow]` waits for the nightly full run); see Fast path below, and `bash scripts/fast-path.sh off` for strict mode.
+
 v0.18.0: the kit now removes idle merged worktrees and old build output by itself, dry run first; see Disk sweep below to turn it off.
 
 v0.17.0: the plugin id is `orcastration-kit`, spelled like the product; see Upgrading from 0.16 above for the one install step.

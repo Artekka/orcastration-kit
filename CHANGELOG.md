@@ -2,7 +2,9 @@
 
 Newest first.
 
-## Unreleased
+## 0.19.0 — 2026-12-03
+
+**Upgrade note:** a project scheduled with an older kit must run `bash scripts/nightly-schedule.sh install --apply` once more to get the never-fires warning.
 
 - **Changed: the kit now runs in fast path mode by default, and sets you up with a nightly full run.** Before: every merge ran
   every configured check. Now a check whose name ends in ` [slow]` is skipped before a merge (with a warning), and the nightly
