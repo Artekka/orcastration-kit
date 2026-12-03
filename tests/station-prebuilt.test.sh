@@ -106,7 +106,7 @@ run --from https://example.invalid/rel --version 9.9.9 --no-shortcut --bridge-di
 for f in observatory.exe observatory-bridge-linux-x86_64 SHA256SUMS; do
   grep -q "$f" "$ROOT/.github/workflows/station-release.yml" && grep -q "$f" "$SCRIPT" && ok || bad "13 $f is not named by both the workflow and the installer"
 done
-grep -q 'GITHUB_REF_NAME' "$ROOT/.github/workflows/station-release.yml" && grep -q 'plugin.json' "$ROOT/.github/workflows/station-release.yml" && ok || bad "13 a tag build does not check the kit version"
+grep -qF '[ "${GITHUB_REF_NAME}" = "v$want" ]' "$ROOT/.github/workflows/station-release.yml" && grep -q 'plugin.json' "$ROOT/.github/workflows/station-release.yml" && ok || bad "13 a tag build does not compare its tag with the kit version"
 awk '/^  publish:/{p=1} p&&/contents: write/{f=1} END{exit !f}' "$ROOT/.github/workflows/station-release.yml" && ok || bad "13 the publish job has no write permission"
 [ "$(grep -c 'contents: write' "$ROOT/.github/workflows/station-release.yml")" -eq 1 ] && ok || bad "13 more than one place holds a write token"
 
