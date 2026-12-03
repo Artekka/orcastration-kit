@@ -25,7 +25,7 @@
 # Usage:
 #   scripts/recycle-sibling.sh [--dry-run] [--mode normal|accept-edits|auto] [--account N|DIR]
 #                              [--model M] [--effort E] [--new-tab] [--force|--force-children]
-#                              [--terminal BACKEND|auto|list] [--repo DIR] <Name> [prompt]
+#                              [--terminal BACKEND|auto|list] [--repo DIR] [--brief-current] <Name> [prompt]
 #     prompt defaults to /orcastration-kit:orient, or /orcastration-kit:orchestrate for the seat.
 #     mode / terminal default to the team block (ORCHESTRATION.md), else normal / auto-detect.
 #     account: the fresh session INHERITS the old one's Claude Code account (its CLAUDE_CONFIG_DIR);
@@ -35,6 +35,13 @@
 #     team block's `model:`, else opus[1m]. --effort low|medium|high|xhigh|max is passed only when
 #     given. Bad values exit 64. The lane -> model table is in skills/orchestrate ("Model per lane").
 #     --new-tab: skip the in-place path and open a new window, as before v0.7.0.
+#     Stale brief: with a prompt of `orient-brief <ROW>`, the fresh session starts from that row's brief
+#     (docs/orchestration/briefs/<ROW>.md). When the old session was started on that SAME row and the brief has
+#     had no commit since then, the brief still holds the steps the old session began with, and the fresh one
+#     restarts the row from them. So the script REFUSES (exit 3) until the brief has a newer commit: a resume note
+#     at its top (what is done, where to pick up, who owns what). A restart onto a different row, or from a
+#     session whose start prompt named no row, is never checked. --brief-current recycles anyway (the brief
+#     already says where to resume). --dry-run says which applies.
 #     Live work: the old session's live shells (background gate runs, loops) die or run on orphaned when
 #     it is SIGTERMed, so the script REFUSES (exit 3) and lists them while any are running. Wait for them,
 #     or have the session stop them; --force (alias --force-children) recycles anyway. Subagents are invisible to this check: the
@@ -56,7 +63,7 @@ orig_args=("$@")   # the detached copy of a self-recycle re-runs with exactly th
 
 usage() { sed -n '/^# Usage:/,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
-DRY=0; [ -z "${DRY_RUN:-}" ] || DRY=1; FORCE_NEW_TAB=0; FORCE=0; REPO=""; MODE=""; TERM_OPT=""; ACCOUNT=""; MODEL=""; EFFORT=""; MODEL_SET=0; EFFORT_SET=0; args=()
+DRY=0; [ -z "${DRY_RUN:-}" ] || DRY=1; FORCE_NEW_TAB=0; FORCE=0; BRIEF_CURRENT=0; REPO=""; MODE=""; TERM_OPT=""; ACCOUNT=""; MODEL=""; EFFORT=""; MODEL_SET=0; EFFORT_SET=0; args=()
 # A flag whose value is missing is exit 64 like a bad value (`${1:?}` would exit 1).
 need_value() { [ "$1" -ge 2 ] || { echo "$2 needs a value: $3" >&2; exit 64; }; }
 while [ $# -gt 0 ]; do
@@ -64,6 +71,7 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY=1 ;;
     --new-tab) FORCE_NEW_TAB=1 ;;
     --force|--force-children) FORCE=1 ;;
+    --brief-current) BRIEF_CURRENT=1 ;;
     --repo) shift; REPO="${1:?--repo needs a directory}" ;;
     --mode) shift; MODE="${1:?--mode needs normal|accept-edits|auto}" ;;
     --account) shift; ACCOUNT="${1:?--account needs a number (1, 2, 3...) or a config directory}" ;;
@@ -157,6 +165,42 @@ if [ -n "$old" ] && [ -z "${RECYCLE_DETACHED:-}" ] && [ "${LAUNCH_CAN_VERIFY:-0}
   live="$(launch_live_shells $old)"
 fi
 
+# Stale brief (see Usage). The detached copy of a self-recycle skips it, like the live-work check.
+brief_stale_since() {  # <repo> <row> <pid>: "<brief time>|<session start>" when the brief's newest commit is older
+  local repo="$1" row="$2" pid="$3" path ct=0 c ref branch et secs start   # than the session; else nothing
+  path="docs/orchestration/briefs/$row.md"
+  branch="$(git -C "$repo" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
+  for ref in ${branch:+"origin/$branch"} HEAD; do
+    c="$(git -C "$repo" log -1 --format=%ct "$ref" -- "$path" 2>/dev/null || true)"
+    if [ -n "$c" ] && [ "$c" -gt "$ct" ]; then ct=$c; fi
+  done
+  [ "$ct" -gt 0 ] || return 0                       # no brief in git: orient-brief says NO BRIEF itself
+  et="$(ps -o etime= -p "$pid" 2>/dev/null | tr -d ' ' || true)"   # [[dd-]hh:]mm:ss, Linux and macOS alike
+  [ -n "$et" ] || return 0
+  secs="$(printf '%s\n' "$et" | awk -F'[-:]' '{ n = NF; s = $n + 60 * $(n-1); if (n >= 3) s += 3600 * $(n-2); if (n == 4) s += 86400 * $1; print s }')"
+  start=$(( $(date +%s) - secs ))
+  [ "$ct" -lt "$start" ] || return 0
+  printf '%s|%s' "$(date -d "@$ct" '+%Y-%m-%d %H:%M' 2>/dev/null || date -r "$ct" '+%Y-%m-%d %H:%M')" \
+                 "$(date -d "@$start" '+%Y-%m-%d %H:%M' 2>/dev/null || date -r "$start" '+%Y-%m-%d %H:%M')"
+  return 0
+}
+brief_row_of() {  # <text>: the row an `orient-brief <ROW>` prompt names, else nothing
+  printf '%s\n' "$1" | sed -n 's/.*orient-brief[[:space:]][[:space:]]*\([A-Za-z0-9][A-Za-z0-9_.-]*\).*/\1/p' | head -n1
+}
+old_args() {  # <pid>: the old claude's command line (`claude --name <Name> ... <prompt>`, sibling-shell.sh run_claude)
+  { tr '\0' ' ' < "/proc/$1/cmdline"; } 2>/dev/null || ps -o args= -p "$1" 2>/dev/null || true
+}
+brief_row="$(brief_row_of "$prompt")"
+brief_stale=""; brief_old_row=""
+if [ -n "$brief_row" ] && [ -n "$old" ] && [ -z "${RECYCLE_DETACHED:-}" ]; then
+  brief_old_pid="$(printf '%s\n' "$old" | head -n1)"
+  brief_old_row="$(brief_row_of "$(old_args "$brief_old_pid")")"
+  # Only a restart on the SAME row can resume from a stale brief; a new row's brief is new to the session anyway.
+  if [ "$brief_old_row" = "$brief_row" ] && [ "$BRIEF_CURRENT" = 0 ]; then
+    brief_stale="$(brief_stale_since "$REPO" "$brief_row" "$brief_old_pid")"
+  fi
+fi
+
 if [ "$DRY" -eq 1 ]; then
   echo "[dry-run] nothing will be launched or killed"
   launch_describe_env
@@ -168,6 +212,19 @@ if [ "$DRY" -eq 1 ]; then
     if [ "$FORCE" = 1 ]; then echo "           --force: a real run recycles anyway"; else echo "           a real run refuses (exit 3) without --force"; fi
   else
     echo "live work  none"
+  fi
+  if [ -n "$brief_stale" ]; then
+    echo "brief      ${brief_row}: no commit since '${name}' started (brief ${brief_stale%%|*}, session ${brief_stale#*|}); a real run refuses (exit 3) without --brief-current"
+  elif [ -n "$brief_row" ] && [ -z "$old" ]; then
+    echo "brief      ${brief_row}: first start, not checked"
+  elif [ -n "$brief_row" ] && [ -z "$brief_old_row" ]; then
+    echo "brief      ${brief_row}: not checked ('${name}' was not started on a row)"
+  elif [ -n "$brief_row" ] && [ "$brief_old_row" != "$brief_row" ]; then
+    echo "brief      ${brief_row}: a new row for '${name}' (was ${brief_old_row}), not checked"
+  elif [ -n "$brief_row" ] && [ "$BRIEF_CURRENT" = 1 ]; then
+    echo "brief      ${brief_row}: --brief-current, not checked"
+  elif [ -n "$brief_row" ]; then
+    echo "brief      ${brief_row}: current"
   fi
   if [ "$LAUNCH_CAN_VERIFY" = 1 ]; then
     echo "old pids   ${old:-none} (matched: pgrep -f '$(launch_pattern "$name")') -> SIGTERM after the fresh one appears"
@@ -182,6 +239,14 @@ if [ -n "$live" ] && [ "$FORCE" = 0 ]; then
     echo "refusing to recycle '${name}': its session still has live shells, which a SIGTERM would kill or orphan:"
     printf '%s\n' "$live" | sed 's/^/  pid /'
     echo "Wait for them to finish (or have '${name}' stop them), then run this again. --force recycles anyway."
+  } >&2
+  exit 3
+fi
+
+if [ -n "$brief_stale" ]; then
+  {
+    echo "refusing to recycle '${name}': docs/orchestration/briefs/${brief_row}.md has had no commit since its session started (brief ${brief_stale%%|*}, session ${brief_stale#*|}), so the fresh session would restart the row from the brief's old steps."
+    echo "Put a resume note at the top of the brief (what is done and must not be redone; where to pick up: status file, branch, worktree; who owns what), commit and push it, then run this again. --brief-current recycles anyway (the brief already says where to resume)."
   } >&2
   exit 3
 fi
