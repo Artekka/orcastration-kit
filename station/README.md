@@ -56,19 +56,42 @@ sessions. The kit's own scripts keep doing that.
 | `crates/app` | the egui app; `tests/` has UI tests with snapshot images |
 | `scripts/gate.sh` | the full check: privacy checks, fmt, clippy, tests, Windows cross-build check |
 | `scripts/deploy.sh` | release build + install of both programs |
+| `scripts/install-prebuilt.sh` | download, verify and install the prebuilt programs (no Rust) |
 | `scripts/env.sh` | points cargo at the Station's own toolchain and a target dir per checkout |
 
 ## Requirements
 
 - Windows 10/11 with WSL2 (developed on Ubuntu). The app runs on Windows. The bridge and every build step
   run in WSL.
-- In WSL: a Rust toolchain via rustup with the `x86_64-pc-windows-gnu` target, the MinGW cross compiler
-  (`gcc-mingw-w64-x86-64` on Ubuntu), `python3`, and `git`. `tmux` is needed only for typing.
+- In WSL: `python3` and `git`; `tmux` is needed only for typing. The prebuilt install also uses `curl`, and `gh` (the GitHub CLI)
+  for the provenance check. A Rust toolchain via rustup with the `x86_64-pc-windows-gnu` target and the MinGW cross compiler
+  (`gcc-mingw-w64-x86-64` on Ubuntu) are needed only to build from source.
 - Claude Code sessions started the kit's way (`claude --name <Name>`), in tmux if you want to type to them.
 
-## Build and run
+## Install without Rust (prebuilt, the default)
 
-All commands run in WSL, from this folder (`station/` in the kit repository). Until 0.17.0 the programs,
+```bash
+bash scripts/install-prebuilt.sh --dry-run --install-root /mnt/<drive>/Apps/OrcastrationStation   # every step, nothing downloaded
+bash scripts/install-prebuilt.sh --install-root /mnt/<drive>/Apps/OrcastrationStation
+```
+
+Downloads `observatory.exe`, the bridge (`observatory-bridge-linux-x86_64`) and `SHA256SUMS` from the kit's GitHub release for the
+same version, verifies both programs **before** installing, then installs them like `deploy.sh` (copy to `.new`, prove by sha256,
+rename) and makes the shortcut. With no `--install-root` it asks in a terminal; it never assumes a drive. `--version X.Y.Z` picks
+another release, `--from DIR|https://URL` reads the files from a folder or a mirror. Prebuilt files exist for a Windows x86_64 window
+and a Linux x86_64 bridge only. The release is built by `.github/workflows/station-release.yml` (a version tag publishes; a manual
+run only keeps the files as a workflow artifact).
+
+**Trust.** `SHA256SUMS` comes from the same release as the programs, so it catches a damaged download but **not** a tampered
+release: whoever could swap a program could swap its checksum too. The check that holds is the build provenance: the release
+workflow signs a record of which repository, workflow and commit built each program, and
+`gh attestation verify <file> --repo Artekka/orcastration-kit` checks it. The installer runs that for both programs when `gh` is
+installed and refuses to install if it fails. The bridge start check runs the downloaded bridge from a temporary folder, so a `/tmp` mounted `noexec` makes it fail; set `TMPDIR` to a folder that allows running programs and run the installer again. With no `gh` it installs on the checksums alone and prints one `WARNING` line;
+install `gh` and run it again for the full check. Building from source needs no trust in a release.
+
+## Build and run (from source, an equal option)
+
+All commands run in WSL, from this folder (`station/` in the kit repository). The programs,
 the config folders and the environment variables keep the working name `observatory`; the commands below
 use those names as they are.
 
@@ -90,12 +113,12 @@ bash scripts/gate.sh             # last line: GATE PASS (<N> tests)
 # Install: builds both programs in release mode, runs the gate first, then copies
 #   observatory.exe + VERSION.txt into the folder you choose, and the bridge into
 #   ~/.local/share/observatory/bin (the app looks for it there), plus a desktop shortcut.
-bash scripts/deploy.sh --dry-run --install-root /mnt/c/Apps/OrcastrationStation   # see every step first
-bash scripts/deploy.sh --install-root /mnt/c/Apps/OrcastrationStation
+bash scripts/deploy.sh --dry-run --install-root /mnt/<drive>/Apps/OrcastrationStation   # see every step first
+bash scripts/deploy.sh --install-root /mnt/<drive>/Apps/OrcastrationStation
 ```
 
-`deploy.sh` has no default install folder: pass `--install-root`, set `OBSERVATORY_INSTALL_ROOT`, or put
-`install_root=<dir>` in `~/.config/observatory/deploy.conf`. It refuses a dirty `station/` folder (the rest of the repository is not checked), a commit whose `station/` folder isn't
+`deploy.sh` has no default install folder: pass `--install-root`, set `OBSERVATORY_INSTALL_ROOT`, put
+`install_root=<dir>` in `~/.config/observatory/deploy.conf`, or let it ask in a terminal. It refuses a dirty `station/` folder (the rest of the repository is not checked), a commit whose `station/` folder isn't
 on `origin/main` (`--allow-unlanded` overrides), and any gate run whose last line isn't
 `GATE PASS (<N> tests)`. It runs the gate through the kit's `scripts/gate-throttle.sh` when it finds one,
 either in this folder or at the repository root.

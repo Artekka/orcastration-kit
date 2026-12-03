@@ -417,8 +417,8 @@ out="$(cd "$SB/work" && env HOME="$SB/home" KIT_DF_BIN="$FDF" KIT_SWEEP_DF="$FDF
 eq "the guard in a repo that did not opt in starts nothing" "" "$(cat "$SB/launch.log")"
 
 # ── N. docs and version pins ───────────────────────────────────────────────────────────────────────────────────────────────────
-grep -q '"version": "0.19.0"' "$ROOT/.claude-plugin/plugin.json" && ok || bad "plugin.json is not 0.19.0"
-first="$(grep -m1 -A3 '^## 0\.18\.0' "$ROOT/CHANGELOG.md")"
+grep -q '"version": "0.20.0"' "$ROOT/.claude-plugin/plugin.json" && ok || bad "plugin.json is not 0.20.0"
+first="$(grep -m1 -A3 '^## 0\.18\.0' "$ROOT/CHANGELOG.md")"   # the 0.18.0 entry itself, not whatever release is newest (newer releases sit above it)
 has "the CHANGELOG has a 0.18.0 entry" "0.18.0" "$first"
 has "the CHANGELOG's first line says what the kit removes by itself" "removes idle merged worktrees" "$first"
 has "the CHANGELOG's first line says dry run first" "dry run" "$first"; has "the CHANGELOG's first line says how to turn it off" "--off" "$first"

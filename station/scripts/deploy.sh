@@ -6,12 +6,13 @@
 #
 #   --dry-run          print every step (and whether the guards would refuse); build and copy nothing.
 #   --allow-unlanded   deploy a commit that is not on origin/main (the seat's own smoke tests only).
-#   --install-root     where observatory.exe + VERSION.txt go (a WSL path, e.g. /mnt/c/Apps/OrcastrationStation).
+#   --install-root     where observatory.exe + VERSION.txt go (a WSL path on the drive you choose, e.g. /mnt/<drive>/Apps/OrcastrationStation).
 #                      No built-in default: the flag, else $OBSERVATORY_INSTALL_ROOT, else `install_root=<dir>`
-#                      in $OBSERVATORY_DEPLOY_CONF (default ~/.config/observatory/deploy.conf). None set = refused.
+#                      in $OBSERVATORY_DEPLOY_CONF (default ~/.config/observatory/deploy.conf), else it ASKS in a terminal.
+#                      None set and no terminal = refused.
 #   --bridge-dir       where the WSL bridge binary goes         (default ~/.local/share/observatory/bin)
 #   --shortcut-dir     where 'Orcastration Station.lnk' goes (default: the Windows Desktop when the install root came
-#                      from the env or the config file, else the install root itself, so test runs that
+#                      from the env, the config file or the prompt, else the install root itself, so test runs that
 #                      pass --install-root never touch the real Desktop)
 #
 # Installed paths (the app hard-wires the bridge path; change both together):
@@ -31,6 +32,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib-shortcut.sh"
+. "$HERE/lib-install.sh"
 cd "$HERE/.."
 REPO="$(pwd)"
 
@@ -61,7 +63,7 @@ while [ $# -gt 0 ]; do
     --bridge-dir) BRIDGE_DIR="${2:?--bridge-dir needs a dir}"; shift ;;
     --shortcut-dir) SHORTCUT_DIR="${2:?--shortcut-dir needs a dir}"; shift ;;
     --no-shortcut) SHORTCUT=0 ;;
-    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 64 ;;
   esac
   shift
@@ -76,7 +78,11 @@ if [ -z "$ROOT_FROM" ] && [ -f "$DEPLOY_CONF" ]; then
   INSTALL_ROOT="$(sed -n 's/^[[:space:]]*install_root[[:space:]]*=[[:space:]]*//p' "$DEPLOY_CONF" | tail -n1 | tr -d '\r')"
   [ -n "$INSTALL_ROOT" ] && ROOT_FROM=config
 fi
-[ -n "$INSTALL_ROOT" ] || die "no install root: pass --install-root DIR, set OBSERVATORY_INSTALL_ROOT, or put install_root=DIR in $DEPLOY_CONF"
+# Still none: ASK (a terminal is needed; --dry-run asks too, so the printed plan names the real folder).
+if [ -z "$INSTALL_ROOT" ] && ans="$(ask_install_root)" && [ -n "$ans" ]; then
+  INSTALL_ROOT="$ans" ROOT_FROM=prompt
+fi
+[ -n "$INSTALL_ROOT" ] || die "no install root: pass --install-root DIR, set OBSERVATORY_INSTALL_ROOT, or put install_root=DIR in $DEPLOY_CONF (or run this in a terminal and it asks)"
 echo "install root: $INSTALL_ROOT (from ${ROOT_FROM/flag/--install-root})"
 
 . scripts/env.sh

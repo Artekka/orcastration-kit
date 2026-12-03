@@ -1,0 +1,130 @@
+# Builds the Orcastration Station's two programs and attaches them to a GitHub release, so a user installs without a Rust
+# toolchain (station/scripts/install-prebuilt.sh downloads exactly these files). Built here and nowhere else.
+#   observatory.exe                      the window (Windows x86_64, cross-built with MinGW)
+#   observatory-bridge-linux-x86_64      the WSL bridge (Linux x86_64)
+#   VERSION.txt, SHA256SUMS              what was built, and the checksums the installer verifies
+# Scope: Windows window + Linux x86_64 bridge only (no Linux desktop window, no arm64).
+# Triggers: a version tag (v*) builds AND publishes; a manual run (workflow_dispatch) builds and keeps the files as a workflow
+# artifact only, so the workflow can be proven without a release. Actions are pinned by commit SHA (the tag is in the comment).
+# Trust: the build job signs a build provenance attestation for the two programs (GitHub's Sigstore-backed record of which
+# workflow, repo and commit built them). The installer checks it with `gh attestation verify`; SHA256SUMS alone only catches a
+# damaged download, because it comes from the same release as the files. The release build restores no cache, so what it
+# ships is built from the pinned toolchain and the locked crates only.
+name: station-release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: station-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # ubuntu-22.04, not latest: the bridge links the runner's glibc, so an older runner keeps it runnable on older WSL distros.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    # The only job that can sign: the attestation needs an OIDC token and the right to store it. No write to repo contents.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      # The same pinned toolchain as test.yml's station job: a release must build with what the gate checked.
+      RUST_VERSION: "1.100.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Paths under the runner's temp dir
+        shell: bash
+        run: |
+          echo "OBSERVATORY_RUST_DIR=$RUNNER_TEMP/station-rust" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/station-target" >> "$GITHUB_ENV"
+      - name: Toolchain, Windows target and the MinGW linker
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-pc-windows-gnu
+          rustup default "$RUST_VERSION"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-mingw-w64-x86-64
+      - name: A tag build must match the kit version (the installer asks the release for its own version)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          want="$(python3 -c 'import json; print(json.load(open(".claude-plugin/plugin.json"))["version"])')"
+          [ "${GITHUB_REF_NAME}" = "v$want" ] || { echo "tag ${GITHUB_REF_NAME} does not match plugin.json version $want" >&2; exit 1; }
+      - name: Release builds
+        shell: bash
+        working-directory: station
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target x86_64-pc-windows-gnu -p observatory-app
+          cargo build --release --locked -p observatory-bridge --bin observatory-bridge
+      - name: Stage the files and their checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/dist"
+          mkdir -p "$out"
+          cp "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/observatory.exe" "$out/observatory.exe"
+          cp "$CARGO_TARGET_DIR/release/observatory-bridge" "$out/observatory-bridge-linux-x86_64"
+          ver="$(python3 -c 'import json; print(json.load(open(".claude-plugin/plugin.json"))["version"])')"
+          printf 'Orcastration Station (kit %s, commit %s)\nbuilt %s by GitHub Actions\n' "$ver" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/VERSION.txt"
+          (cd "$out" && sha256sum observatory.exe observatory-bridge-linux-x86_64 VERSION.txt > SHA256SUMS && cat SHA256SUMS)
+          echo "DIST_DIR=$out" >> "$GITHUB_ENV"
+      - name: Attest the build provenance of the two programs
+        # Tag builds only: a manual run must not sign files the installer would accept as a release.
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ env.DIST_DIR }}/observatory.exe
+            ${{ env.DIST_DIR }}/observatory-bridge-linux-x86_64
+      - name: Keep the files as a workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: station-dist
+          path: ${{ env.DIST_DIR }}/*
+          if-no-files-found: error
+          retention-days: 14
+
+  # Only a version tag publishes. This job alone holds a write token; it runs no third-party build code (it downloads the
+  # files the build job made and uploads them).
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: station-dist
+          path: dist
+      - name: Verify the checksums, then attach the files to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # A release that already holds files is never overwritten: a rerun must not swap assets a user may have installed.
+            held="$(gh release view "$TAG" --json assets --jq '.assets | length')"
+            [ "$held" = 0 ] || { echo "release $TAG already holds $held files; refusing to replace them (delete the release first if you mean to rebuild it)" >&2; exit 1; }
+            gh release upload "$TAG" dist/*
+          else
+            gh release create "$TAG" dist/* --verify-tag --title "Orcastration Kit $TAG" \
+              --notes "Prebuilt Orcastration Station for $TAG: observatory.exe (Windows x86_64), observatory-bridge-linux-x86_64 (WSL or Linux x86_64), SHA256SUMS. Install with station/scripts/install-prebuilt.sh (README, section Orcastration Station)."
+          fi

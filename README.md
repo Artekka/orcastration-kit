@@ -196,6 +196,8 @@ Every rule traces to a paid-for incident — see `docs/LESSONS.md`.
 
 ## What's new
 
+v0.20.0: the Orcastration Station installs without Rust: a release workflow builds `observatory.exe` and the Linux bridge, and `station/scripts/install-prebuilt.sh` downloads, verifies and installs them; both installers ask for the install folder; build from source stays an equal option. See Orcastration Station below.
+
 v0.19.0: the kit runs in fast path mode by default (a check marked `[slow]` waits for the nightly full run); see Fast path below, and `bash scripts/fast-path.sh off` for strict mode.
 
 v0.18.0: the kit now removes idle merged worktrees and old build output by itself, dry run first; see Disk sweep below to turn it off.
@@ -383,17 +385,30 @@ Orcastration Station, adapted from Omar's Observatory. It is a desktop window fo
 - **`observatory.exe`** is a native Rust window (eframe/egui, no web view) for Windows.
 - **`observatory-bridge`** is a small program inside WSL. The window starts it over `wsl.exe`; the two talk in JSON lines on stdin and stdout, with no network port. The bridge reads Claude Code's session logs (`~/.claude/projects/**.jsonl`) and session registry (`~/.claude/sessions/*.json`) locally, follows them with inotify, and sends parsed messages to the window.
 
-Until 0.17.0 the programs, the config folders (`~/.config/observatory/`, `~/.local/share/observatory/`) and the `OBSERVATORY_*` environment variables keep the working name `observatory`. The commands below use those names as they are.
+The programs, the config folders (`~/.config/observatory/`, `~/.local/share/observatory/`) and the `OBSERVATORY_*` environment variables keep the working name `observatory`. The commands below use those names as they are.
 
 **What you get.** One sidebar group per project (seats first, then siblings, each with a status dot: working, idle, needs you, gone). The selected agent's chat, with your messages as bubbles, replies as Markdown, tool calls folded to one line, thinking behind a toggle, and a restarted agent continuing the same thread after a divider. Images agents save appear as thumbnails, and each project can show a **Visuals** gallery of folders you list. A list of the claude.ai pages agents published. Typing to an agent that runs in tmux (rules below). Out of scope on purpose: approve and deny buttons, diffs, editing code, starting or stopping sessions.
 
 **Requirements.**
 
 - Windows 10/11 with WSL2 (developed on Ubuntu). The window runs on Windows; the bridge and every build step run in WSL.
-- In WSL: a Rust toolchain via rustup with the `x86_64-pc-windows-gnu` target, the MinGW cross compiler (`gcc-mingw-w64-x86-64` on Ubuntu), `python3` and `git`. `tmux` only for typing.
+- In WSL: `python3` and `git`; `tmux` only for typing. The prebuilt install also uses `curl`, and `gh` (the GitHub CLI) for the provenance check below. A Rust toolchain via rustup with the `x86_64-pc-windows-gnu` target and the MinGW cross compiler (`gcc-mingw-w64-x86-64` on Ubuntu) are needed only to build from source.
 - Claude Code sessions started the kit's way (`claude --name <Name>`), in tmux if you want to type to them.
 
-**Install.** Prebuilt binaries arrive in 0.17.0; until then the one path is to build from source, in WSL, from a checkout of this repository (a plugin cache copy is not one):
+**Install.** There are two ways, and they are equal; the first is the default because it needs no Rust. Both put the same files in the same places, and both ask for the install folder (a WSL path on the Windows drive you choose, for example `/mnt/<drive>/Apps/OrcastrationStation`) when you do not give one. Neither assumes a drive.
+
+*Prebuilt (default, no Rust).* Run, in WSL, from the kit (a checkout or the plugin's folder):
+
+```bash
+bash station/scripts/install-prebuilt.sh --dry-run --install-root /mnt/<drive>/Apps/OrcastrationStation   # every step, nothing downloaded
+bash station/scripts/install-prebuilt.sh --install-root /mnt/<drive>/Apps/OrcastrationStation
+```
+
+It downloads `observatory.exe`, the bridge and `SHA256SUMS` from this kit's GitHub release for the same version, checks both programs against the sums **before** installing anything, then installs them the same careful way `deploy.sh` does (copy, prove by sha256, rename) and makes the desktop shortcut. The release files are built by `.github/workflows/station-release.yml` on a version tag, nowhere else. The prebuilt files are a **Windows x86_64** window and a **Linux x86_64** bridge (WSL); there is no Linux desktop window and no arm64 build yet, so those platforms build from source.
+
+**Trust.** `SHA256SUMS` comes from the same release as the two programs, so it catches a damaged or half-finished download but **not** a tampered release: whoever could swap a program could swap its checksum too. The check that holds is the build provenance: the release workflow signs, for each program, a record of which repository, workflow and commit built it, and `gh attestation verify <file> --repo Artekka/orcastration-kit` checks that record. The installer runs it for both programs when the GitHub CLI (`gh`) is installed and refuses to install if it fails. The bridge start check runs the downloaded bridge from a temporary folder, so a `/tmp` mounted `noexec` makes it fail; set `TMPDIR` to a folder that allows running programs and run the installer again. With no `gh` it still installs on the checksums alone and prints one `WARNING` line saying so; install `gh` and run the installer again to get the full check. Building from source needs no trust in a release at all.
+
+*Build from source.* In WSL, from a checkout of this repository (a plugin cache copy is not one):
 
 The rustup line downloads an installer script from sh.rustup.rs and runs it (`curl | sh`). To avoid that, install rustup by hand ([the manual install page](https://rust-lang.github.io/rustup/installation/other.html)) with `RUSTUP_HOME` and `CARGO_HOME` set to the same two folders, then continue at the `rustup target add` line.
 
@@ -403,11 +418,11 @@ export OBSERVATORY_RUST_DIR=~/observatory-rust   # rustup, cargo and a target di
 RUSTUP_HOME=$OBSERVATORY_RUST_DIR/rustup CARGO_HOME=$OBSERVATORY_RUST_DIR/cargo \
   sh -c 'curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path'
 . scripts/env.sh && rustup target add x86_64-pc-windows-gnu
-bash scripts/deploy.sh --dry-run --install-root /mnt/c/Apps/OrcastrationStation   # every step, nothing built
-bash scripts/deploy.sh --install-root /mnt/c/Apps/OrcastrationStation
+bash scripts/deploy.sh --dry-run --install-root /mnt/<drive>/Apps/OrcastrationStation   # every step, nothing built
+bash scripts/deploy.sh --install-root /mnt/<drive>/Apps/OrcastrationStation
 ```
 
-`deploy.sh` runs the gate first, builds both programs, copies `observatory.exe` and `VERSION.txt` into the folder you chose and the bridge into `~/.local/share/observatory/bin` (the window looks for it there), proves each copy by sha256, and makes a desktop shortcut named "Orcastration Station". It has no default install folder. It refuses a dirty `station/` folder, a `station/` folder that is not on `origin/main` (`--allow-unlanded` overrides), and a gate whose last line is not `GATE PASS (<N> tests)`. To try the window with built-in sample sessions and no bridge: `. scripts/env.sh && cargo run -p observatory-app -- --demo` (WSLg). `station/README.md` has the details, and `station/docs/BRIEF.md` is the product spec.
+`deploy.sh` runs the gate first, builds both programs, copies `observatory.exe` and `VERSION.txt` into the folder you chose and the bridge into `~/.local/share/observatory/bin` (the window looks for it there), proves each copy by sha256, and makes a desktop shortcut named "Orcastration Station". It has no default install folder (it asks in a terminal when you give none). It refuses a dirty `station/` folder, a `station/` folder that is not on `origin/main` (`--allow-unlanded` overrides), and a gate whose last line is not `GATE PASS (<N> tests)`. To try the window with built-in sample sessions and no bridge: `. scripts/env.sh && cargo run -p observatory-app -- --demo` (WSLg). `station/README.md` has the details, and `station/docs/BRIEF.md` is the product spec.
 
 **Config.** The bridge reads one JSON file, outside the repository: `--config <path>`, else `$OBSERVATORY_BRIDGE_CONFIG`, else `$XDG_CONFIG_HOME/observatory/bridge.json`, else `~/.config/observatory/bridge.json`. Every field is optional; an unknown field is an error the bridge reports, then it starts with defaults. Without a file only sessions started in the home folder appear, with a sidebar note saying where the file goes. The window reads it once at startup.
 
@@ -436,7 +451,7 @@ bash scripts/deploy.sh --install-root /mnt/c/Apps/OrcastrationStation
 - **What `shell` means is inferred, not documented.** Claude Code's registry reports `shell` for some live sessions. On one machine with ten live sessions (each registry file checked against its process's start time in `/proc`), every `shell` entry had a running shell child process and no idle entry did, so `shell` reads as "a shell command runs beside the open prompt". Sending is allowed for it. If a future Claude Code uses `shell` for something else, this rule needs checking again. Any status the bridge does not know is refused.
 - **The privacy checks are heuristics.** `real-data-check.py` does not yet catch timestamps rounded to the second or with zeroed milliseconds, epoch-millisecond numbers, or ids with changed case or dashes. `clean-tree.py` does not catch a term split across lines, a term inside base64, `%xx` or HTML entities, or a term spelled only with hex letters inside a long hex run.
 - **The log format is undocumented.** The parser follows Claude Code's local files as they are today and skips unknown record types. A new Claude Code version can still change what shows.
-- **Windows with WSL only, for now.** The window expects the bridge at `~/.local/share/observatory/bin/observatory-bridge` in the default WSL distro. The bridge itself starts directly on Linux, but there is no native Linux window build or installer yet (planned for 0.17.0).
+- **Windows with WSL only, for now.** The window expects the bridge at `~/.local/share/observatory/bin/observatory-bridge` in the default WSL distro. The bridge itself starts directly on Linux, but there is no native Linux window build or installer yet.
 - Pages older than `cutoff_days` do not appear in the pages list. Raise it to see older ones, at some cost in startup time.
 
 **Choosing it in setup.** `/orcastration-kit:kit-init` asks once: interface = CLI (the default; nothing changes) or the Station. The answer is stored as `interface: cli | station` in the team block of `ORCHESTRATION.md`. Choosing the Station prints the install steps above and runs nothing.

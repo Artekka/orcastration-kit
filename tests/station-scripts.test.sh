@@ -20,7 +20,7 @@ GIT="git -c user.name=t -c user.email=t@example.com"
 git init -q --bare -b main "$SB/origin.git"
 git clone -q "$SB/origin.git" "$SB/main" 2>/dev/null
 mkdir -p "$SB/main/station/scripts"
-cp "$ROOT/station/scripts/deploy.sh" "$ROOT/station/scripts/env.sh" "$ROOT/station/scripts/lib-shortcut.sh" "$SB/main/station/scripts/"
+cp "$ROOT/station/scripts/deploy.sh" "$ROOT/station/scripts/env.sh" "$ROOT/station/scripts/lib-shortcut.sh" "$ROOT/station/scripts/lib-install.sh" "$SB/main/station/scripts/"
 printf '[workspace.package]\nversion = "9.9.9"\n' > "$SB/main/station/Cargo.toml"
 echo kit > "$SB/main/README.md"
 ( cd "$SB/main" && git add -A && $GIT commit -qm init && git push -q origin HEAD:main && git fetch -q origin ) 2>/dev/null
@@ -129,6 +129,16 @@ grep -qE '^ +RUST_VERSION: "1\.[0-9]+\.[0-9]+"' "$W" && ok || bad "11 test.yml h
 grep -qE 'rustup (toolchain install|default) +stable' "$W" && bad "11 test.yml installs the floating 'stable'" || ok
 grep -q 'cargo install cargo-audit --version 0.23.0 --locked --force' "$W" && ok || bad "11 test.yml's cargo-audit install is not pinned and forced"
 grep -q "cargo audit --version.*grep -qF '0.23.0' ||" "$W" && ok || bad "11 the cargo-audit install is not skipped on a version match"
+
+# 12. the install folder is ASKED: with none given and no terminal, deploy.sh refuses as before; with an answer on
+#     stdin (the test seam) it uses it and says "from prompt"; a relative answer is refused. It never falls back to a drive.
+reset_main
+OUT="$(cd "$SB/main/station" && bash scripts/deploy.sh --dry-run --no-shortcut --bridge-dir "$HOME/bin" 2>&1 </dev/null)"; RC=$?
+[ "$RC" -ne 0 ] && echo "$OUT" | grep -q 'no install root' && ok || bad "12 no root + no tty was not refused (rc=$RC): $OUT"
+OUT="$(cd "$SB/main/station" && printf '%s\n' "$HOME/asked" | OBSERVATORY_PROMPT_NO_TTY_OK=1 bash scripts/deploy.sh --dry-run --no-shortcut --bridge-dir "$HOME/bin" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && echo "$OUT" | grep -q "install root: $HOME/asked (from prompt)" && ok || bad "12 the prompted folder was not used (rc=$RC): $OUT"
+OUT="$(cd "$SB/main/station" && printf 'rel/dir\n' | OBSERVATORY_PROMPT_NO_TTY_OK=1 bash scripts/deploy.sh --dry-run --no-shortcut --bridge-dir "$HOME/bin" 2>&1)"; RC=$?
+[ "$RC" -ne 0 ] && echo "$OUT" | grep -q 'no install root' && ok || bad "12 a relative answer was accepted (rc=$RC): $OUT"
 
 echo "station-scripts: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
