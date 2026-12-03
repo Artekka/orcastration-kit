@@ -20,7 +20,7 @@ mkdir -p "$SB/bin"
 printf '#!/bin/sh\necho "curl $*" >> "%s/called"\nexit 99\n' "$SB" > "$SB/bin/curl"
 printf '#!/bin/sh\ncase "$1" in -s) echo Linux;; -m) echo "${FAKE_ARCH:-x86_64}";; *) echo Linux;; esac\n' > "$SB/bin/uname"
 # gh stand-in: records its call; FAKE_GH_RC makes a verify fail. OBSERVATORY_GH names it (an absent name = "no gh installed").
-printf '#!/bin/sh\necho "gh $*" >> "%s/gh.called"\nexit "${FAKE_GH_RC:-0}"\n' "$SB" > "$SB/bin/gh"
+printf '#!/bin/sh\necho "gh $*" >> "%s/gh.called"\n[ "${FAKE_GH_RC:-0}" = 0 ] || echo "GHSTUBERR: no matching attestation" >&2\nexit "${FAKE_GH_RC:-0}"\n' "$SB" > "$SB/bin/gh"
 chmod +x "$SB/bin/curl" "$SB/bin/uname" "$SB/bin/gh"
 # the installer reads /proc/version for the WSL check; the test points it at a file
 printf 'Linux version 5.15.0 (root@host) microsoft-standard-WSL2\n' > "$SB/procversion"
@@ -121,10 +121,21 @@ rm -f "$SB/gh.called"; rm -rf "$SB/i14" "$SB/b14"
 run --from "$REL" --version 9.9.9 --no-shortcut --bridge-dir "$SB/b14" --install-root "$SB/i14"
 [ "$RC" -eq 0 ] && [ "$(grep -c 'attestation verify' "$SB/gh.called")" -eq 2 ] && grep -q -- '--repo Artekka/orcastration-kit' "$SB/gh.called" && ok || bad "14 gh did not verify both programs against the kit repo ($RC): $OUT"
 grep 'attestation verify' "$SB/gh.called" | grep -q 'observatory.exe' && grep 'attestation verify' "$SB/gh.called" | grep -q 'observatory-bridge-linux-x86_64' && ok || bad "14 a program was not verified"
+# 14b. only THIS kit's release workflow, on the release's own tag, counts; the ok line claims only that
+grep 'attestation verify' "$SB/gh.called" | grep -q -- '--signer-workflow Artekka/orcastration-kit/.github/workflows/station-release.yml' && ok || bad "14b the verify does not pin the signer workflow"
+[ "$(grep 'attestation verify' "$SB/gh.called" | grep -c -- '--source-ref refs/tags/v9.9.9')" -eq 2 ] && ok || bad "14b the verify does not pin the tag ref for both programs"
+echo "$OUT" | grep -q "built by Artekka/orcastration-kit's station-release.yml workflow from tag v9.9.9" && ok || bad "14b the ok line does not say what was proven: $OUT"
+# 14c. no version known (no plugin.json beside the script, none given): no --source-ref, the signer pin stays
+mkdir -p "$SB/nover/station/scripts"; cp "$ROOT"/station/scripts/*.sh "$SB/nover/station/scripts/"; rm -f "$SB/gh.called"
+OUT="$(PATH="$SB/bin:$PATH" bash "$SB/nover/station/scripts/install-prebuilt.sh" --from "$REL" --no-shortcut --bridge-dir "$SB/b14c" --install-root "$SB/i14c" 2>&1 </dev/null)"; RC=$?
+[ "$RC" -eq 0 ] && grep -q -- '--signer-workflow' "$SB/gh.called" && ! grep -q -- '--source-ref' "$SB/gh.called" && ok || bad "14c without a version the verify must pin the signer only ($RC): $OUT"
 # 15. a failed verify refuses; nothing installs (the checksums alone would have passed)
 rm -rf "$SB/i15" "$SB/b15"
 OUT="$(FAKE_GH_RC=1 PATH="$SB/bin:$PATH" bash "$SCRIPT" --from "$REL" --version 9.9.9 --no-shortcut --bridge-dir "$SB/b15" --install-root "$SB/i15" 2>&1 </dev/null)"; RC=$?
 [ "$RC" -ne 0 ] && echo "$OUT" | grep -qi 'attestation' && [ ! -e "$SB/i15/observatory.exe" ] && [ ! -e "$SB/b15/observatory-bridge" ] && ok || bad "15 a failed attestation was not refused ($RC): $OUT"
+# 15b. gh's own words come first, then ONE hint line (not logged in / too old gives the same failure)
+g="$(echo "$OUT" | grep -n 'GHSTUBERR' | head -1 | cut -d: -f1)"; h="$(echo "$OUT" | grep -n 'gh auth login' | head -1 | cut -d: -f1)"
+[ -n "$g" ] && [ -n "$h" ] && [ "$g" -lt "$h" ] && [ "$(echo "$OUT" | grep -c 'gh auth login')" -eq 1 ] && ok || bad "15b gh's output does not come first, then one hint line: $OUT"
 # 16. no gh: the install goes on on the checksums alone and says so in one loud line
 rm -rf "$SB/i16" "$SB/b16"
 OUT="$(OBSERVATORY_GH="$SB/no-such-gh" PATH="$SB/bin:$PATH" bash "$SCRIPT" --from "$REL" --version 9.9.9 --no-shortcut --bridge-dir "$SB/b16" --install-root "$SB/i16" 2>&1 </dev/null)"; RC=$?
@@ -154,6 +165,8 @@ echo "$buildjob" | grep -q 'runs-on: ubuntu-22.04' && ok || bad "20 the build jo
 grep -q -- '--clobber' "$WF" && bad "20 the upload may overwrite assets (--clobber)" || ok
 echo "$pubjob" | grep -q -- '--json assets' && ok || bad "20 the publish job does not look at the release's assets before uploading"
 grep -q 'actions/cache' "$WF" && bad "20 the release build restores a cache" || ok
+echo "$pubjob" | grep -qF '[ "$held" = 0 ] || {' && echo "$pubjob" | grep -q 'refusing to replace them' && ok || bad "20 the publish guard against a release that already holds files is gone"
+echo "$buildjob" | awk '/Attest the build provenance/{p=1} p&&/^      - name:/&&!/Attest/{exit} p' | grep -qF "if: startsWith(github.ref, 'refs/tags/v')" && ok || bad "20 the attest step is not gated on a tag (a manual run would sign too)"
 echo "$pubjob" | grep -q 'sha256sum -c SHA256SUMS' && ok || bad "20 the publish job does not run sha256sum -c"
 echo "$pubjob" | grep -q -- '--verify-tag' && ok || bad "20 the release is not created with --verify-tag"
 # 21. the kit-init step-10 block runs for BOTH answers (a cli answer has no folder)
@@ -167,6 +180,7 @@ OUT="$(cd "$PROJ" && IFACE=station FOLDER="/mnt/d/Apps/OS" CLAUDE_PLUGIN_ROOT="$
 # 22. docs: Rust and MinGW only for a source build; the trust model in plain words
 for f in "$ROOT/README.md" "$ROOT/station/README.md"; do
   grep -i -A2 'rust toolchain via rustup' "$f" | grep -qi 'only to build from source' && ok || bad "22 $f: the Requirements list does not say Rust is needed only to build from source"
+  grep -qi 'noexec' "$f" && ok || bad "22 $f does not warn that a noexec /tmp fails the bridge start check"
   grep -qi 'tampered' "$f" && grep -q 'gh attestation verify' "$f" && grep -qi 'build provenance' "$f" && ok || bad "22 $f does not state the trust model (checksums vs build provenance)"
 done
 
