@@ -2,6 +2,15 @@
 
 Newest first.
 
+## 0.20.0 — 2026-12-03
+
+- **The Orcastration Station installs without Rust.** New `.github/workflows/station-release.yml`: on a version tag (`v*`) it builds `observatory.exe` (Windows x86_64, MinGW cross-build, the same pinned Rust as CI) and the bridge (Linux x86_64), writes `VERSION.txt` and `SHA256SUMS`, and attaches the four files to the GitHub release. The tag must equal the kit version in `plugin.json`, or the build stops. Only the publish job holds a write token, and it runs no third-party build code. A manual run (`workflow_dispatch`) builds and keeps the files as a workflow artifact, with no release.
+- **`station/scripts/install-prebuilt.sh`:** downloads those files for the kit's own version (`--version`, or `--from DIR|https://URL` for a mirror), checks both programs against `SHA256SUMS` **before** installing anything, then installs them the way `deploy.sh` does (copy to `.new`, prove by sha256, rename; a failure leaves the old copy) and makes the desktop shortcut. No Rust, cargo or MinGW. Linux x86_64 only for the bridge; other platforms build from source.
+- **Both installers ask for the install folder.** `deploy.sh` and `install-prebuilt.sh` take `--install-root`, then `OBSERVATORY_INSTALL_ROOT`, then `install_root=` in the deploy config, and now ASK in a terminal instead of refusing. There is still no default and no suggested drive; with no terminal they refuse as before. Shared helper: `station/scripts/lib-install.sh`.
+- **kit-init asks the folder too** (step 10, after a Station answer, never suggesting a drive) and `station-interface.sh station --install-root DIR` prints the two install commands, prebuilt (the default) and build from source, with that folder filled in.
+- **Docs:** the README and `station/README.md` no longer say prebuilt binaries "arrive in 0.17.0"; the install section names both equal options and the platform limit. Examples use `/mnt/<drive>/...`, not a drive letter.
+- **Tests:** new `tests/station-prebuilt.test.sh` (32 checks: verify-before-install, tampered files, missing sums line, the prompt, relative or empty answers, dry run, https only, platform refusal, workflow and installer file names agree, one write token); `station-interface.test.sh` and `station-scripts.test.sh` extended.
+
 ## 0.19.0 — 2026-12-03
 
 **Upgrade note:** a project scheduled with an older kit must run `bash scripts/nightly-schedule.sh install --apply` once more to get the never-fires warning.

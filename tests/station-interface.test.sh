@@ -38,7 +38,10 @@ run station --overlay "$SB/o.md"
 [ "$RC" -eq 0 ] && ok || bad "4 station exited $RC: $OUT"
 grep -qE '^[[:space:]]+interface:[[:space:]]+station' "$SB/o.md" && ok || bad "4 the overlay does not say 'interface: station'"
 [ "$(diff "$SB/before.md" "$SB/o.md" | grep -c '^[<>]')" -eq 2 ] && ok || bad "4 more than the interface line changed"
-echo "$OUT" | grep -q 'Prebuilt binaries: arrive in 0.17.0' && ok || bad "4 the prebuilt path is not stated"
+echo "$OUT" | grep -q 'Prebuilt binaries (the default' && ok || bad "4 the prebuilt path is not stated as the default"
+echo "$OUT" | grep -q 'install-prebuilt.sh' && ok || bad "4 the prebuilt installer is not named"
+echo "$OUT" | grep -q 'arrive in 0.17.0' && bad "4 the stale '0.17.0' promise is still printed" || ok
+echo "$OUT" | grep -q '/mnt/c' && bad "4 a drive is assumed in the printed commands" || ok
 echo "$OUT" | grep -q 'Build from source' && ok || bad "4 the build-from-source path is not printed"
 echo "$OUT" | grep -q "adapted from Omar's Observatory" && ok || bad "4 the credit line is missing"
 
@@ -77,5 +80,20 @@ printf 'team:\n  terminal:  auto\n  interface: Station\n' > "$SB/e.md"
 run cli --overlay "$SB/e.md"
 echo "$OUT" | grep -q 'said Station' && ok || bad "10 an odd value is not named: $OUT"
 
+
+# 12. the folder the human gave is printed in BOTH commands, quoted as one shell word; with none, a placeholder, never a drive
+fresh
+run station --overlay "$SB/o.md" --install-root "/mnt/d/My Apps/Station"
+[ "$(echo "$OUT" | grep -c -F -- '--install-root /mnt/d/My\ Apps/Station')" -eq 2 ] && ok || bad "12 the folder is not in both commands, quoted: $OUT"
+fresh
+run station --overlay "$SB/o.md"
+echo "$OUT" | grep -q 'the Windows folder you choose' && ok || bad "12 no placeholder when no folder was given"
+run station --overlay "$SB/o.md" --install-root
+[ "$RC" -ne 0 ] && ok || bad "12 --install-root without a value was accepted"
+
+# 13. kit-init asks the folder, never suggesting a drive, and passes it on
+grep -q 'Where should the Station be installed' "$K" && ok || bad "13 kit-init does not ask for the install folder"
+grep -q -- '--install-root "\$FOLDER"' "$K" && ok || bad "13 kit-init does not pass the folder on"
+grep -q 'Never suggest or assume a drive' "$K" && ok || bad "13 kit-init does not forbid assuming a drive"
 echo "station-interface: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
