@@ -63,8 +63,9 @@ sessions. The kit's own scripts keep doing that.
 
 - Windows 10/11 with WSL2 (developed on Ubuntu). The app runs on Windows. The bridge and every build step
   run in WSL.
-- In WSL: a Rust toolchain via rustup with the `x86_64-pc-windows-gnu` target, the MinGW cross compiler
-  (`gcc-mingw-w64-x86-64` on Ubuntu), `python3`, and `git`. `tmux` is needed only for typing.
+- In WSL: `python3` and `git`; `tmux` is needed only for typing. The prebuilt install also uses `curl`, and `gh` (the GitHub CLI)
+  for the provenance check. A Rust toolchain via rustup with the `x86_64-pc-windows-gnu` target and the MinGW cross compiler
+  (`gcc-mingw-w64-x86-64` on Ubuntu) are needed only to build from source.
 - Claude Code sessions started the kit's way (`claude --name <Name>`), in tmux if you want to type to them.
 
 ## Install without Rust (prebuilt, the default)
@@ -80,6 +81,13 @@ rename) and makes the shortcut. With no `--install-root` it asks in a terminal; 
 another release, `--from DIR|https://URL` reads the files from a folder or a mirror. Prebuilt files exist for a Windows x86_64 window
 and a Linux x86_64 bridge only. The release is built by `.github/workflows/station-release.yml` (a version tag publishes; a manual
 run only keeps the files as a workflow artifact).
+
+**Trust.** `SHA256SUMS` comes from the same release as the programs, so it catches a damaged download but **not** a tampered
+release: whoever could swap a program could swap its checksum too. The check that holds is the build provenance: the release
+workflow signs a record of which repository, workflow and commit built each program, and
+`gh attestation verify <file> --repo Artekka/orcastration-kit` checks it. The installer runs that for both programs when `gh` is
+installed and refuses to install if it fails. With no `gh` it installs on the checksums alone and prints one `WARNING` line;
+install `gh` and run it again for the full check. Building from source needs no trust in a release.
 
 ## Build and run (from source, an equal option)
 

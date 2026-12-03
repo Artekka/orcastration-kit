@@ -166,7 +166,7 @@ OUT="$(cd "$PROJ" && IFACE=station FOLDER="/mnt/d/Apps/OS" CLAUDE_PLUGIN_ROOT="$
 [ "$RC" -eq 0 ] && echo "$OUT" | grep -q '/mnt/d/Apps/OS' && ok || bad "21 the step-10 block loses the station folder ($RC): $OUT"
 # 22. docs: Rust and MinGW only for a source build; the trust model in plain words
 for f in "$ROOT/README.md" "$ROOT/station/README.md"; do
-  grep -i 'rustup' "$f" | grep -qi 'only to build from source\|only when you build from source' && ok || bad "22 $f: the Requirements list does not say Rust is needed only to build from source"
+  grep -i -A2 'rust toolchain via rustup' "$f" | grep -qi 'only to build from source' && ok || bad "22 $f: the Requirements list does not say Rust is needed only to build from source"
   grep -qi 'tampered' "$f" && grep -q 'gh attestation verify' "$f" && grep -qi 'build provenance' "$f" && ok || bad "22 $f does not state the trust model (checksums vs build provenance)"
 done
 

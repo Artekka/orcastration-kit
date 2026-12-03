@@ -17,6 +17,10 @@
 #                    (default: https://github.com/Artekka/orcastration-kit/releases/download/v<version>)
 #   --dry-run        print every step; download and copy nothing.
 #
+# Trust: SHA256SUMS comes from the same release as the files, so it catches a damaged download, NOT a tampered release. The
+# real check is the build provenance: with `gh` installed, each program is verified with `gh attestation verify --repo <the
+# kit repo>` (it must come from this kit's release workflow) and a failed verify stops with nothing touched. Without gh the
+# install goes on on the checksums alone and says so in one loud WARNING line.
 # Safety: every file is checked against SHA256SUMS BEFORE anything is installed (a mismatch stops with nothing touched); each
 # install copies to <name>.new, proves the copy by sha256 and only then renames over the old file, so a failure leaves the old
 # copy intact. Scope of the prebuilt files: the window is Windows x86_64, the bridge is Linux x86_64 (WSL); anything else builds
@@ -28,7 +32,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 DRY=0 SHORTCUT=1 VERSION="" FROM="" INSTALL_ROOT="" ROOT_FROM="" SHORTCUT_DIR=""
 BRIDGE_DIR="$HOME/.local/share/observatory/bin"
-BASE_URL="https://github.com/Artekka/orcastration-kit/releases/download"
+KIT_REPO="Artekka/orcastration-kit"   # the repo whose release workflow must have built the files (the attestation is checked against it)
+BASE_URL="https://github.com/$KIT_REPO/releases/download"
+GH="${OBSERVATORY_GH:-gh}"             # test seam: a stand-in, or a name that does not exist for "no gh"
+PROC_VERSION="${OBSERVATORY_PROC_VERSION:-/proc/version}"
 EXE=observatory.exe
 BRIDGE_ASSET=observatory-bridge-linux-x86_64
 
@@ -43,7 +50,7 @@ while [ $# -gt 0 ]; do
     --no-shortcut) SHORTCUT=0 ;;
     --version) VERSION="${2:?--version needs X.Y.Z}"; shift ;;
     --from) FROM="${2:?--from needs a folder or URL}"; shift ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 64 ;;
   esac
   shift
@@ -76,6 +83,10 @@ echo "release: ${VERSION:-(from --from)}   files from: $FROM"
 
 [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || die "the prebuilt bridge is Linux x86_64 only (this is $(uname -s) $(uname -m)); build from source with scripts/deploy.sh instead"
 
+# The Station is a Windows window plus a WSL bridge, and the install folder is a Windows drive seen from WSL: on plain Linux
+# there is nothing to run the window with. Checked before anything is downloaded or installed.
+grep -qi 'microsoft\|wsl' "$PROC_VERSION" 2>/dev/null || die "this is not WSL (the Station is a Windows window with a bridge inside WSL). Run this in your WSL shell; nothing was downloaded or installed"
+
 # ---------------------------------------------------------------- 2. download, verify BEFORE installing
 step "2. download and verify"
 WORK="$(mktemp -d)" || die "could not make a temp folder"
@@ -104,6 +115,29 @@ else
     [ "$want" = "$have" ] || die "$f does not match SHA256SUMS ($have != $want); nothing was installed"
   done
   echo "ok: both programs match SHA256SUMS"
+fi
+
+# Build provenance: the check that a copied-in or swapped release file cannot pass.
+step "2b. build provenance"
+if [ "$DRY" = 1 ]; then
+  echo "[dry-run] $GH attestation verify <each program> --repo $KIT_REPO (stops with nothing installed on a failed verify; without gh it says so and goes on on the checksums alone)"
+elif command -v "$GH" >/dev/null 2>&1; then
+  for f in "$EXE" "$BRIDGE_ASSET"; do
+    echo "+ $GH attestation verify $f --repo $KIT_REPO"
+    vout="$("$GH" attestation verify "$WORK/$f" --repo "$KIT_REPO" 2>&1)" || { echo "$vout" >&2; die "the build provenance (attestation) of $f could not be verified against $KIT_REPO: it may not come from this kit's release workflow. Nothing was installed"; }
+  done
+  echo "ok: both programs were built by $KIT_REPO's release workflow (build provenance verified)"
+else
+  echo "WARNING: gh is not installed: the programs were checked against SHA256SUMS only, which catches a damaged download but not a tampered release. Install gh (https://cli.github.com), then run this again to verify the build provenance."
+fi
+
+# The bridge must be able to start here (a wrong glibc or a blocked binary shows now, with nothing installed yet).
+if [ "$DRY" = 1 ]; then
+  echo "[dry-run] run the downloaded bridge once with --help; it must start"
+else
+  chmod +x "$WORK/$BRIDGE_ASSET" || die "could not mark the bridge executable"
+  timeout 20 "$WORK/$BRIDGE_ASSET" --help >/dev/null 2>&1 || die "the bridge cannot start on this machine (it needs Linux x86_64 with a recent glibc); nothing was installed. Build from source with scripts/deploy.sh instead"
+  echo "ok: the bridge starts"
 fi
 
 # ---------------------------------------------------------------- 3. install (copy, prove, rename)

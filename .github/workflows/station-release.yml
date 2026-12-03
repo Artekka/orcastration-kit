@@ -6,6 +6,10 @@
 # Scope: Windows window + Linux x86_64 bridge only (no Linux desktop window, no arm64).
 # Triggers: a version tag (v*) builds AND publishes; a manual run (workflow_dispatch) builds and keeps the files as a workflow
 # artifact only, so the workflow can be proven without a release. Actions are pinned by commit SHA (the tag is in the comment).
+# Trust: the build job signs a build provenance attestation for the two programs (GitHub's Sigstore-backed record of which
+# workflow, repo and commit built them). The installer checks it with `gh attestation verify`; SHA256SUMS alone only catches a
+# damaged download, because it comes from the same release as the files. The release build restores no cache, so what it
+# ships is built from the pinned toolchain and the locked crates only.
 name: station-release
 
 on:
@@ -22,8 +26,14 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # ubuntu-22.04, not latest: the bridge links the runner's glibc, so an older runner keeps it runnable on older WSL distros.
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
+    # The only job that can sign: the attestation needs an OIDC token and the right to store it. No write to repo contents.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     env:
       # The same pinned toolchain as test.yml's station job: a release must build with what the gate checked.
       RUST_VERSION: "1.100.0"
@@ -44,15 +54,6 @@ jobs:
           rustup default "$RUST_VERSION"
           sudo apt-get update -qq
           sudo apt-get install -y -qq gcc-mingw-w64-x86-64
-      - name: Cache cargo registry and the build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ runner.temp }}/station-target
-          key: station-release-${{ runner.os }}-${{ hashFiles('station/Cargo.lock') }}
-          restore-keys: station-release-${{ runner.os }}-
       - name: A tag build must match the kit version (the installer asks the release for its own version)
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
@@ -79,6 +80,12 @@ jobs:
           printf 'Orcastration Station (kit %s, commit %s)\nbuilt %s by GitHub Actions\n' "$ver" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/VERSION.txt"
           (cd "$out" && sha256sum observatory.exe observatory-bridge-linux-x86_64 VERSION.txt > SHA256SUMS && cat SHA256SUMS)
           echo "DIST_DIR=$out" >> "$GITHUB_ENV"
+      - name: Attest the build provenance of the two programs
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ env.DIST_DIR }}/observatory.exe
+            ${{ env.DIST_DIR }}/observatory-bridge-linux-x86_64
       - name: Keep the files as a workflow artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -111,7 +118,10 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+            # A release that already holds files is never overwritten: a rerun must not swap assets a user may have installed.
+            held="$(gh release view "$TAG" --json assets --jq '.assets | length')"
+            [ "$held" = 0 ] || { echo "release $TAG already holds $held files; refusing to replace them (delete the release first if you mean to rebuild it)" >&2; exit 1; }
+            gh release upload "$TAG" dist/*
           else
             gh release create "$TAG" dist/* --verify-tag --title "Orcastration Kit $TAG" \
               --notes "Prebuilt Orcastration Station for $TAG: observatory.exe (Windows x86_64), observatory-bridge-linux-x86_64 (WSL or Linux x86_64), SHA256SUMS. Install with station/scripts/install-prebuilt.sh (README, section Orcastration Station)."

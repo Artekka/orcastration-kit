@@ -392,7 +392,7 @@ The programs, the config folders (`~/.config/observatory/`, `~/.local/share/obse
 **Requirements.**
 
 - Windows 10/11 with WSL2 (developed on Ubuntu). The window runs on Windows; the bridge and every build step run in WSL.
-- In WSL: a Rust toolchain via rustup with the `x86_64-pc-windows-gnu` target, the MinGW cross compiler (`gcc-mingw-w64-x86-64` on Ubuntu), `python3` and `git`. `tmux` only for typing.
+- In WSL: `python3` and `git`; `tmux` only for typing. The prebuilt install also uses `curl`, and `gh` (the GitHub CLI) for the provenance check below. A Rust toolchain via rustup with the `x86_64-pc-windows-gnu` target and the MinGW cross compiler (`gcc-mingw-w64-x86-64` on Ubuntu) are needed only to build from source.
 - Claude Code sessions started the kit's way (`claude --name <Name>`), in tmux if you want to type to them.
 
 **Install.** There are two ways, and they are equal; the first is the default because it needs no Rust. Both put the same files in the same places, and both ask for the install folder (a WSL path on the Windows drive you choose, for example `/mnt/<drive>/Apps/OrcastrationStation`) when you do not give one. Neither assumes a drive.
@@ -405,6 +405,8 @@ bash station/scripts/install-prebuilt.sh --install-root /mnt/<drive>/Apps/Orcast
 ```
 
 It downloads `observatory.exe`, the bridge and `SHA256SUMS` from this kit's GitHub release for the same version, checks both programs against the sums **before** installing anything, then installs them the same careful way `deploy.sh` does (copy, prove by sha256, rename) and makes the desktop shortcut. The release files are built by `.github/workflows/station-release.yml` on a version tag, nowhere else. The prebuilt files are a **Windows x86_64** window and a **Linux x86_64** bridge (WSL); there is no Linux desktop window and no arm64 build yet, so those platforms build from source.
+
+**Trust.** `SHA256SUMS` comes from the same release as the two programs, so it catches a damaged or half-finished download but **not** a tampered release: whoever could swap a program could swap its checksum too. The check that holds is the build provenance: the release workflow signs, for each program, a record of which repository, workflow and commit built it, and `gh attestation verify <file> --repo Artekka/orcastration-kit` checks that record. The installer runs it for both programs when the GitHub CLI (`gh`) is installed and refuses to install if it fails. With no `gh` it still installs on the checksums alone and prints one `WARNING` line saying so; install `gh` and run the installer again to get the full check. Building from source needs no trust in a release at all.
 
 *Build from source.* In WSL, from a checkout of this repository (a plugin cache copy is not one):
 
