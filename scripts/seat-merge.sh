@@ -393,10 +393,15 @@ if [ "$fp_state" = FAST ]; then
   if [ -f "$SEAT_MERGE_LIB/nightly-schedule.sh" ]; then
     IFS=$'\t' read -r n_age n_verdict n_path < <(bash "$SEAT_MERGE_LIB/nightly-schedule.sh" latest --repo "$wt" 2>/dev/null) || n_age=""
     if [[ "${n_age:-}" =~ ^[0-9]+$ ]]; then
-      if [ "$n_age" -gt 129600 ]; then
-        echo "seat-merge: NOTE: the newest nightly report is older than 36 h ($((n_age / 3600)) h; $n_path): the nightly run may not be running"
+      if [ "$n_verdict" = "verdict: NONE" ]; then
+        # scheduled (the stamp), and no report ever: the cron entry may never fire (cron stopped, a wrong PATH)
+        [ "$n_age" -le 129600 ] || echo "seat-merge: NOTE: a nightly run was scheduled $((n_age / 3600)) h ago and no nightly report exists yet: the schedule may never fire (cron not running? run: bash scripts/nightly-main.sh)"
+      else
+        if [ "$n_age" -gt 129600 ]; then
+          echo "seat-merge: NOTE: the newest nightly report is older than 36 h ($((n_age / 3600)) h; $n_path): the nightly run may not be running"
+        fi
+        case "$n_verdict" in "verdict: GREEN"*) ;; *) echo "seat-merge: NOTE: the newest nightly report says: ${n_verdict#verdict: } ($n_path)" ;; esac
       fi
-      case "$n_verdict" in "verdict: GREEN"*) ;; *) echo "seat-merge: NOTE: the newest nightly report says: ${n_verdict#verdict: } ($n_path)" ;; esac
     fi
   fi
 fi

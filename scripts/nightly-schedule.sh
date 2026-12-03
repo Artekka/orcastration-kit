@@ -37,28 +37,36 @@ common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev
 main=$(dirname "$common")
 case "$main" in *"'"*|*$'\n'*|*%*) echo "nightly-schedule: the project path contains a quote, a newline or a % (cron reads % as a newline); move the project" >&2; exit 2 ;; esac
 tag="# orcastration-kit-nightly $main"
+# The nightly folder, read-only resolution (nightly-main.sh uses kit_home, which is the same ~/.orcastration-kit).
+nd="${KIT_NIGHTLY_DIR:-$HOME/.orcastration-kit/nightly}"
+pdir="$nd/$(basename "$main")-$(printf %s "$main" | sha256sum | cut -c1-8)"   # the same key nightly-main.sh uses
 have_cron() { command -v "$CRON" >/dev/null 2>&1 || [ -x "$CRON" ]; }
 # table: prints the crontab. Only "no crontab for <user>" means an empty table; any other failure of `crontab -l` (a spool that cannot
 # be read, a permission error) returns 1 with nothing printed, because writing a new table after a failed read would wipe the user's.
 table() {
-  local out rc=0
-  out=$("$CRON" -l 2>&1) || rc=$?
+  local out rc=0 errf
+  errf=$(mktemp "${TMPDIR:-/tmp}/nightly-schedule-err-XXXXXX") || return 1
+  out=$("$CRON" -l 2>"$errf") || rc=$?   # stderr is kept apart: a warning on a successful read is not a line of the table
+  TABLE_ERR=$(cat "$errf" 2>/dev/null); rm -f "$errf"
   if [ "$rc" -ne 0 ]; then
-    case "$out" in *"no crontab for"*) return 0 ;; esac
-    TABLE_ERR="$out"; return 1
+    case "$TABLE_ERR$out" in *"no crontab for"*) return 0 ;; esac
+    [ -n "$TABLE_ERR" ] || TABLE_ERR="$out"
+    return 1
   fi
   printf '%s\n' "$out"
 }
 # The tag is matched as the EXACT end of a line preceded by a space: a project whose path is a prefix of another's must not match it.
-tagged() { awk -v tag="$tag" '{ n=length($0); t=length(tag); if (n >= t && substr($0, n-t+1) == tag && (n == t || substr($0, n-t, 1) == " ")) found=1 } END { exit found ? 0 : 1 }'; }
-others() { awk -v tag="$tag" '{ n=length($0); t=length(tag); if (n >= t && substr($0, n-t+1) == tag && (n == t || substr($0, n-t, 1) == " ")) next; print }'; }
+# The tag goes to awk through the environment: `awk -v` would read backslash escapes in a project path.
+tagged() { TAG="$tag" awk '{ tag=ENVIRON["TAG"]; n=length($0); t=length(tag); if (n >= t && substr($0, n-t+1) == tag && (n == t || substr($0, n-t, 1) == " ")) found=1 } END { exit found ? 0 : 1 }'; }
+others() { TAG="$tag" awk '{ tag=ENVIRON["TAG"]; n=length($0); t=length(tag); if (n >= t && substr($0, n-t+1) == tag && (n == t || substr($0, n-t, 1) == " ")) next; print }'; }
+tagline() { TAG="$tag" awk '{ tag=ENVIRON["TAG"]; n=length($0); t=length(tag); if (n >= t && substr($0, n-t+1) == tag && (n == t || substr($0, n-t, 1) == " ")) { print $2 ":" $1; exit } }'; }
 read_table() { tbl=$(table) || { echo "nightly-schedule: could not read your crontab ($CRON -l failed: ${TABLE_ERR:-no output}); nothing was changed" >&2; return 1; }; }
 case "$cmd" in
   status)
     if ! have_cron; then [ "$quiet" = 1 ] || echo "nightly: not scheduled (no crontab on this machine)"; exit 1; fi
     tbl=$(table) || { [ "$quiet" = 1 ] || echo "nightly: not scheduled (could not read your crontab: ${TABLE_ERR:-no output})"; exit 1; }
     if printf '%s\n' "$tbl" | tagged; then
-      [ "$quiet" = 1 ] || echo "nightly: scheduled for $main: $(printf '%s\n' "$tbl" | grep -F -- "$tag" | awk '{print $2 ":" $1}' | head -n1) (hour:minute, daily)"
+      [ "$quiet" = 1 ] || echo "nightly: scheduled for $main: $(printf '%s\n' "$tbl" | tagline) (hour:minute, daily)"
       exit 0
     fi
     [ "$quiet" = 1 ] || echo "nightly: not scheduled for $main; set it up with: bash scripts/nightly-schedule.sh install --apply"
@@ -76,6 +84,7 @@ case "$cmd" in
     read_table || exit 2
     new=$( { printf '%s\n' "$tbl" | others; echo "$line"; } )   # the whole new table is read BEFORE crontab replaces the old one
     printf '%s\n' "$new" | "$CRON" - || { echo "nightly-schedule: crontab refused the new table" >&2; exit 2; }
+    mkdir -p "$pdir" && : >"$pdir/scheduled" || { echo "nightly-schedule: could not write the schedule stamp in $pdir" >&2; exit 2; }   # when it was scheduled: a merge warns if no report appears
     echo "nightly: scheduled for $main at $(printf '%02d:%02d' "$hour" "$minute") every day; the report lands in $KH/nightly (bash scripts/nightly-schedule.sh remove undoes it)"
     exit 0 ;;
   remove)
@@ -83,14 +92,18 @@ case "$cmd" in
     read_table || exit 2
     new=$(printf '%s\n' "$tbl" | others)
     printf '%s\n' "$new" | "$CRON" - || { echo "nightly-schedule: crontab refused the new table" >&2; exit 2; }
+    rm -f "$pdir/scheduled"
     echo "nightly: removed the schedule for $main"
     exit 0 ;;
   latest)
     # Read-only: this runs at every merge, so it must never create the kit folder (kit_home does).
-    if [ -n "${KIT_NIGHTLY_DIR:-}" ]; then ND="$KIT_NIGHTLY_DIR"; else ND="$HOME/.orcastration-kit/nightly"; fi
-    lf="$ND/$(basename "$main")-$(printf %s "$main" | sha256sum | cut -c1-8)/latest.txt"   # the same key nightly-main.sh uses
+    lf="$pdir/latest.txt"
     if [ "$pathonly" = 1 ]; then echo "$lf"; [ -f "$lf" ]; exit $?; fi
-    [ -f "$lf" ] || exit 1
+    if [ ! -f "$lf" ]; then
+      # No report, but a schedule stamp: the age since it was scheduled, with the verdict NONE (a schedule that never fires).
+      [ -f "$pdir/scheduled" ] || exit 1
+      printf '%s\t%s\t%s\n' "$(( $(date +%s) - $(stat -c %Y -- "$pdir/scheduled" 2>/dev/null || date +%s) ))" "verdict: NONE" "$lf"; exit 0
+    fi
     printf '%s\t%s\t%s\n' "$(( $(date +%s) - $(stat -c %Y -- "$lf" 2>/dev/null || date +%s) ))" "$(grep -m1 '^verdict:' "$lf" || echo 'verdict: ?')" "$lf"
     exit 0 ;;
   *) usage ;;

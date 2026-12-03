@@ -118,5 +118,13 @@ printf 'nightly full run · main @ aaaaaaaaaa · started x · ended y\nproject: 
 sm KIT_NIGHTLY_DIR="$SB/nl" --; has "N7 a RED report warns" "RED (1 of 2" "$OUT"
 unset KIT_NIGHTLY_DIR
 
+# a schedule that never fires: scheduled (the stamp) more than 36 h ago and still no report = one warning; a fresh schedule is silent
+sandbox "$TWO"; export KIT_NIGHTLY_DIR="$SB/nl"; f=$(HOME="$SB/home" lp); mkdir -p "$(dirname "$f")"; st="$(dirname "$f")/scheduled"
+: > "$st"; touch -d '40 hours ago' "$st"; sm KIT_NIGHTLY_DIR="$SB/nl" --
+has "N8 scheduled 40 h ago, no report, warns" "no nightly report" "$OUT"
+sandbox "$TWO"; export KIT_NIGHTLY_DIR="$SB/nl"; f=$(HOME="$SB/home" lp); mkdir -p "$(dirname "$f")"; st="$(dirname "$f")/scheduled"
+: > "$st"; touch -d '2 hours ago' "$st"; sm KIT_NIGHTLY_DIR="$SB/nl" --; hasnt "N9 scheduled 2 h ago, no report, is silent" "no nightly report" "$OUT"
+unset KIT_NIGHTLY_DIR
+
 echo "fast-path.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

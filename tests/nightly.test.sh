@@ -31,7 +31,7 @@ sandbox() {
   cat > "$SB/bin/crontab" <<'FAKE'
 #!/usr/bin/env bash
 t="${FAKE_CRONTAB_FILE:?}"
-case "${1:-}" in -l) [ -n "${FAKE_CRONTAB_FAIL:-}" ] && { echo "crontab: error reading the spool" >&2; exit 1; }; [ -f "$t" ] && { cat "$t"; exit 0; }; echo "no crontab for test" >&2; exit 1 ;; -) cat > "$t" ;; *) exit 2 ;; esac
+case "${1:-}" in -l) [ -n "${FAKE_CRONTAB_FAIL:-}" ] && { echo "crontab: error reading the spool" >&2; exit 1; }; [ -n "${FAKE_CRONTAB_WARN:-}" ] && echo "crontab: warning: spool is slow today" >&2; [ -f "$t" ] && { cat "$t"; exit 0; }; echo "no crontab for test" >&2; exit 1 ;; -) cat > "$t" ;; *) exit 2 ;; esac
 FAKE
   chmod +x "$SB/bin/crontab"
 }
@@ -152,6 +152,36 @@ sandbox '  check: unit | * | true'
 ns latest --repo "$SB/repo"; eq "X6 no report yet = exit 1" 1 "$RC"
 nm --; ns latest --repo "$SB/repo"; eq "X7 latest exit 0" 0 "$RC"; has "X7 verdict" "GREEN" "$OUT"
 ns latest --repo "$SB/repo" --path; has "X7 --path prints the file" "latest.txt" "$OUT"
+
+# ---- delta round
+# a backslash in the project path: the tag reaches awk as data, never as escapes
+sandbox '  check: unit | * | true'
+git clone -q "$SB/origin.git" "$SB/re\\po" 2>/dev/null
+ns install --repo "$SB/re\\po" --apply; eq "B1 install" 0 "$RC"; ns install --repo "$SB/re\\po" --apply; eq "B1 second install" 0 "$RC"
+eq "B1 ONE line after two installs" 1 "$(grep -c 'orcastration-kit-nightly' "$SB/cron.tab")"
+ns status --repo "$SB/re\\po"; eq "B2 status sees it" 0 "$RC"
+ns remove --repo "$SB/re\\po"; eq "B3 remove removes it" 0 "$RC"; eq "B3 no kit line left" 0 "$(grep -c 'orcastration-kit-nightly' "$SB/cron.tab")"
+# a stderr warning on a SUCCESSFUL crontab read is not a line of the table
+sandbox '  check: unit | * | true'
+printf '%s\n' '0 1 * * * echo mine' > "$SB/cron.tab"
+FAKE_CRONTAB_WARN=1 ns install --repo "$SB/repo" --apply; eq "W1 install exit 0" 0 "$RC"
+hasnt "W1 the warning is not in the table" "spool is slow" "$(cat "$SB/cron.tab")"; has "W1 the user's line is kept" "echo mine" "$(cat "$SB/cron.tab")"
+# status prints its OWN time, not a longer sibling's
+sandbox '  check: unit | * | true'
+git clone -q "$SB/origin.git" "$SB/repo2" 2>/dev/null
+ns install --repo "$SB/repo2" --apply --hour 4 --minute 5; ns install --repo "$SB/repo" --apply
+ns status --repo "$SB/repo"; has "S1 the shorter path shows its own time" "3:15" "$OUT"; hasnt "S1 not the sibling's time" "4:5" "$OUT"
+# `latest` creates nothing (a fresh HOME stays empty), and exits 1 with no report
+sandbox '  check: unit | * | true'
+RC=0; env HOME="$SB/home" PATH="$SB/bin:$PATH" bash "$NS" latest --repo "$SB/repo" >"$SB/out" 2>&1 </dev/null || RC=$?
+eq "L1 no report = exit 1" 1 "$RC"; [ -z "$(ls -A "$SB/home")" ] && ok || bad "L1 latest created something under HOME: $(ls -A "$SB/home")"
+# install stamps the schedule time; remove deletes the stamp; latest with a stamp and no report says NONE with the age since the stamp
+sandbox '  check: unit | * | true'
+ns install --repo "$SB/repo" --apply; stamp=$(dirname "$(ns latest --repo "$SB/repo" --path; echo "$OUT")")
+lf=$(bash -c 'cd "$1" && env HOME="$2" KIT_NIGHTLY_DIR="$3" PATH="$4" bash "$5" latest --repo "$1" --path' _ "$SB/repo" "$SB/home" "$SB/nl" "$SB/bin:$PATH" "$NS"); st="$(dirname "$lf")/scheduled"
+[ -f "$st" ] && ok || bad "L2 install wrote no schedule stamp ($st)"
+touch -d '40 hours ago' "$st"; ns latest --repo "$SB/repo"; eq "L2 stamp, no report = exit 0" 0 "$RC"; has "L2 says NONE" "verdict: NONE" "$OUT"
+ns remove --repo "$SB/repo"; [ ! -e "$st" ] && ok || bad "L3 remove left the stamp"
 
 echo "nightly.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

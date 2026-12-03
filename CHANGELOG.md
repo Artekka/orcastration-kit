@@ -24,7 +24,8 @@ Newest first.
   to `latest.txt`, so an old GREEN never stands in for it; every merge adds one line when the newest nightly report is older than
   36 hours or is not GREEN (`nightly-schedule.sh latest` shows it). `nightly-schedule.sh` matches its cron tag as the exact end of a
   line (a project path that is a prefix of another's no longer collides), refuses to write when `crontab -l` fails for any reason
-  but "no crontab", and refuses a project path with `%`. A toggle path that is a dangling symlink reads INVALID (strict).
+  but "no crontab" (a stderr warning on a good read is no longer taken for a crontab line), refuses a project path with `%`, and handles a
+  path with a backslash. `install` stamps the schedule time, so a merge also warns when a schedule is over 36 h old and no report exists. A toggle path that is a dangling symlink reads INVALID (strict).
 - **Changed:** `gate-throttle.sh` reads priority lines of the form `<path><TAB><epoch>` and ignores a line older than 2 hours
   (`GATE_PRIO_TTL_S`), with one stderr note; a bare `<path>` line still works and takes the file's age.
 - **Upgrading a project that already has copies of the scripts:** kit-init never overwrites. Re-run kit-init to get the new

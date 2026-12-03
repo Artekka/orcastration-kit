@@ -87,7 +87,7 @@ sandbox; cp "$WT/b.txt" "$SB/b.orig"; echo staged >> "$WT/b.txt"; G -C "$WT" add
 wd "$WT"; eq "D18 exit 0" 0 "$RC"; eq "D18 the index is clean" "" "$(git -C "$WT" diff --cached --name-only)"
 undo=$(tail -n1 "$SB/out" | sed 's/^worktree-discard: undo: //'); bash -c "$undo" >/dev/null 2>&1; eq "D18 undo exit" 0 "$?"; eq "D18 the staged change is back" "b.txt" "$(git -C "$WT" diff --cached --name-only)"
 # non-ASCII tracked names
-sandbox; echo e > "$WT/é.txt"; G -C "$WT" add é.txt; G -C "$WT" commit -q -m e; echo more >> "$WT/é.txt"; old "$WT"
+sandbox; echo e > "$WT/é.txt"; G -C "$WT" add é.txt; G -C "$WT" commit -q -m e; echo more >> "$WT/é.txt"; G -C "$WT" add é.txt; old "$WT"
 wd "$WT"; eq "D19 exit 0 with a non-ASCII name" 0 "$RC"; eq "D19 file reverted" 1 "$(wc -l < "$WT/é.txt")"; eq "D19 clean" "" "$(git -C "$WT" status --porcelain)"
 
 echo "worktree-discard.test.sh: $pass passed, $fail failed"
