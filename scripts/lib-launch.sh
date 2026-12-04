@@ -704,20 +704,14 @@ launch_team_conf() {  # <repo>
   if [ "$TEAM_TERMINAL" != auto ] && ! launch_known_backend "$TEAM_TERMINAL"; then TEAM_TERMINAL=""; fi
 }
 
-# Session cap (team block `max_sessions:`; unset = no check). Every Claude session holds GBs of RAM, and a
-# host that runs out does not slow down politely: a WSL VM is killed by Windows with nothing logged inside
-# Linux. This WARNS (it never refuses: the human may know better) when launching <adding> more sessions would
-# pass the cap. The count is every process NAMED `claude` on this host (any repo, any account); an argv match
-# would also count test stand-ins and anything whose command line merely starts with "claude".
-# KIT_CLAUDE_COUNT overrides the count (tests only, so they do not depend on what this host runs).
-# pgrep exits 1 when nothing matches: `|| true` keeps that from failing the pipeline, since the launchers run
-# with `set -euo pipefail` and would otherwise exit silently whenever no Claude session is running yet.
+# `max_sessions:` in the team block was a session cap that warned (before v0.21.0). There is no session cap now:
+# scripts/where-to-run.sh places a launch by CPU load a core and refuses it by a memory floor, on one machine or two.
+# The key is still read without error, so an old team block keeps working; a launch that adds a session says once
+# that the key no longer limits anything.
 launch_cap_warn() {  # <adding>
   [ -n "${TEAM_MAX:-}" ] || return 0
-  local n; n="${KIT_CLAUDE_COUNT:-$( { pgrep -x claude 2>/dev/null || true; } | wc -l | tr -d ' ')}"
-  if [ $((n + $1)) -gt "$TEAM_MAX" ]; then
-    echo "warning: ${n} Claude sessions already run on this host; launching ${1} more passes max_sessions (${TEAM_MAX}). Retire one first (retro, then close it), or raise max_sessions in the team block." >&2
-  fi
+  [ "${1:-0}" -gt 0 ] || return 0
+  echo "note: max_sessions is no longer a cap (the team block says ${TEAM_MAX}): load and available memory decide where and whether a session starts. See: scripts/where-to-run.sh --status. You can delete the key." >&2
   return 0
 }
 

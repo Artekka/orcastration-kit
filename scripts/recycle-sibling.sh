@@ -25,7 +25,8 @@
 # Usage:
 #   scripts/recycle-sibling.sh [--dry-run] [--mode normal|accept-edits|auto] [--account N|DIR]
 #                              [--model M] [--effort E] [--new-tab] [--force|--force-children]
-#                              [--terminal BACKEND|auto|list] [--repo DIR] <Name> [prompt]
+#                              [--terminal BACKEND|auto|list] [--repo DIR] [--host TARGET | --here]
+#                              <Name> [prompt]
 #     prompt defaults to /orcastration-kit:orient, or /orcastration-kit:orchestrate for the seat.
 #     mode / terminal default to the team block (ORCHESTRATION.md), else normal / auto-detect.
 #     account: the fresh session INHERITS the old one's Claude Code account (its CLAUDE_CONFIG_DIR);
@@ -35,6 +36,12 @@
 #     team block's `model:`, else opus[1m]. --effort low|medium|high|xhigh|max is passed only when
 #     given. Bad values exit 64. The lane -> model table is in skills/orchestrate ("Model per lane").
 #     --new-tab: skip the in-place path and open a new window, as before v0.7.0.
+#     Two machines (v0.21.0): --host TARGET runs this whole recycle ON that ssh target (its own tmux, its
+#     own claude; the project is cloned there, see scripts/where-to-run.sh --check-second). --here keeps
+#     it on this machine. With neither, scripts/where-to-run.sh places a name that does NOT run here: the
+#     machine with the lower CPU load a core takes it. There is no session cap. The memory floor refuses
+#     a NEW session (exit 73, nothing overrides it); a recycle of a session that runs here replaces it,
+#     adds none, and is never moved or refused. A where-to-run.sh that gives no verdict never blocks.
 #     Live work: the old session's live shells (background gate runs, loops) die or run on orphaned when
 #     it is SIGTERMed, so the script REFUSES (exit 3) and lists them while any are running. Wait for them,
 #     or have the session stop them; --force (alias --force-children) recycles anyway. Subagents are invisible to this check: the
@@ -56,13 +63,16 @@ orig_args=("$@")   # the detached copy of a self-recycle re-runs with exactly th
 
 usage() { sed -n '/^# Usage:/,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
-DRY=0; [ -z "${DRY_RUN:-}" ] || DRY=1; FORCE_NEW_TAB=0; FORCE=0; REPO=""; MODE=""; TERM_OPT=""; ACCOUNT=""; MODEL=""; EFFORT=""; MODEL_SET=0; EFFORT_SET=0; args=()
+DRY=0; [ -z "${DRY_RUN:-}" ] || DRY=1; FORCE_NEW_TAB=0; FORCE=0; REPO=""; MODE=""; TERM_OPT=""; ACCOUNT=""; MODEL=""; EFFORT=""; MODEL_SET=0; EFFORT_SET=0; HOST=""; HERE_ONLY=0; args=()
 # A flag whose value is missing is exit 64 like a bad value (`${1:?}` would exit 1).
 need_value() { [ "$1" -ge 2 ] || { echo "$2 needs a value: $3" >&2; exit 64; }; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1 ;;
     --new-tab) FORCE_NEW_TAB=1 ;;
+    --host) need_value $# --host "an ssh target, e.g. you@192.168.1.20"; shift; HOST="$1"
+            case "$HOST" in ''|-*|*[!A-Za-z0-9._@:-]*) echo "--host needs a plain ssh target (letters, digits, . _ @ : -), e.g. you@192.168.1.20; got $(printf '%q' "$HOST")" >&2; exit 64 ;; esac ;;
+    --here) HERE_ONLY=1 ;;
     --force|--force-children) FORCE=1 ;;
     --repo) shift; REPO="${1:?--repo needs a directory}" ;;
     --mode) shift; MODE="${1:?--mode needs normal|accept-edits|auto}" ;;
@@ -79,6 +89,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+if [ -n "$HOST" ] && [ "$HERE_ONLY" = 1 ]; then echo "--host and --here contradict each other: name one machine" >&2; exit 64; fi
 [ "${#args[@]}" -le 2 ] || { echo "too many arguments (<Name> [prompt] only; quote a prompt that has spaces): ${args[*]}" >&2; usage; }
 REPO="$(launch_repo "$REPO")" || exit 64
 if [ "$TERM_OPT" = list ]; then launch_list_backends; exit 0; fi
@@ -92,8 +103,47 @@ launch_check_args "$name" "$prompt"
 launch_set_mode "${MODE:-${TEAM_MODE:-normal}}"
 launch_resolve_model "$MODEL" "$MODEL_SET" "$EFFORT" "$EFFORT_SET"
 launch_init "$REPO" "${TERM_OPT:-${TEAM_TERMINAL:-}}"
-# A recycle replaces a session; only one with no old process adds one to the host.
-[ -n "$(launch_pids "${args[0]}")" ] || launch_cap_warn 1
+
+# ---- Which machine? (v0.21.0) Only a NEW session is placed or refused: a name that runs here is replaced in place.
+WHERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/where-to-run.sh"
+case "${RECYCLE_WHERE_SCRIPT:-}" in */where-to-run.sh) WHERE="$RECYCLE_WHERE_SCRIPT" ;; esac   # tests
+where_note() { [ "$DRY" -eq 1 ] || [ ! -f "$WHERE" ] || bash "$WHERE" note session "$1" >/dev/null 2>&1 || true; }
+if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ]; then
+  launch_cap_warn 1
+  if [ -f "$WHERE" ]; then
+    wrc=0
+    if [ "$HERE_ONLY" = 1 ]; then wline="$(bash "$WHERE" session --on here)" || wrc=$?
+    else wline="$(bash "$WHERE" session)" || wrc=$?; fi
+    case "$wrc" in
+      4) echo "refusing to launch ${name}: ${wline#where-to-run: }. Nothing was launched." >&2; exit 73 ;;
+      0) case "$HERE_ONLY:$wline" in
+           0:"where-to-run: second "*)
+             HOST="$(bash "$WHERE" --second-host 2>/dev/null)" || HOST=""
+             case "$HOST" in ''|-*|*[!A-Za-z0-9._@:-]*) HOST=""; echo "recycle: ${wline}, but no ssh target for the second machine is known; launching ${name} here" >&2 ;;
+               *) echo "recycle: ${wline}: launching ${name} on ${HOST} (--here keeps it on this machine)" >&2 ;; esac ;;
+         esac ;;
+      3) : ;;    # --here on the busier machine: the user named the machine
+      69) : ;;   # no load reading on this system (not Linux or WSL): placement is off, the launch goes on here
+      *) echo "recycle: where-to-run.sh gave no verdict (exit ${wrc}); launching ${name} here" >&2 ;;
+    esac
+  fi
+  [ -n "$HOST" ] || where_note here
+fi
+if [ -n "$HOST" ]; then
+  rrepo="$(bash "$WHERE" --second-repo 2>/dev/null)" || rrepo=""
+  [ -n "$rrepo" ] || { echo "recycle: cannot tell where the project is on ${HOST} (scripts/where-to-run.sh --second-repo); set second_repo in the team block" >&2; exit 70; }
+  # The far side gets every argument except the ones that name THIS machine's choices (--host, --repo, --dry-run),
+  # plus --here so it never hops again. $rrepo may hold a literal $HOME for the far shell to expand: double quotes.
+  fwd=(); skip=0
+  for a in "${orig_args[@]}"; do
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    case "$a" in --host|--repo) skip=1 ;; --here|--dry-run) : ;; *) fwd+=("$(printf '%q' "$a")") ;; esac
+  done
+  rcmd="bash \"${rrepo}/scripts/recycle-sibling.sh\" --here ${fwd[*]}"
+  if [ "$DRY" -eq 1 ]; then echo "[dry-run] would run on ${HOST}: ${rcmd}"; exit 0; fi
+  where_note second
+  exec "${RECYCLE_SSH:-ssh}" -n -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "bash -lc $(printf '%q' "$rcmd")"
+fi
 
 manual_help() {
   cat >&2 <<HELP
