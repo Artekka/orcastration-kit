@@ -175,6 +175,8 @@ has "team block host: the pick uses it" "where-to-run: second (" "$OUT"
 has "team block host: ssh was given the target" "me@tower" "$(cat "$SB/argv")"
 run KIT_SECOND_HOST=-oProxyCommand=x -- session
 eq "a target that starts with a dash: exit 64" 64 "$RC"
+run KIT_SECOND_HOST=-box -- session
+eq "a target of plain letters that starts with a dash (ssh would read it as an option): exit 64" 64 "$RC"
 run "KIT_SECOND_HOST=a b;c" -- session
 eq "a target with a space or a semicolon: exit 64" 64 "$RC"
 printf 'team:\n  seat:             Orca\n  second_host:      <ssh-target>\n' > "$SB/repo/docs/orchestration/ORCHESTRATION.md"
