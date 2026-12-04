@@ -18,6 +18,7 @@ printf '%s\n' "$*" >> "$WHERE_LOG"
 ans() { printf '%s\n' "${1#*|}"; exit "${1%%|*}"; }
 case "$*" in
   --second-host) printf '%s\n' "${STUB_HOST:-}" ;;
+  "--runs-on-second "*) printf '%s\n' "${STUB_RUNS:-no}" ;;
   --second-repo) printf '%s\n' '$HOME/proj' ;;
   note\ *) : ;;
   "session --on here") ans "${STUB_ON:-0|where-to-run: here allowed (load a core 0.10)}" ;;
@@ -82,6 +83,24 @@ reset; recycle "${W[@]}" "STUB_PICK=4|where-to-run: REFUSED: both machines are u
 eq "the memory floor refuses a new session: exit 73" 73 "$RC"
 has "the floor refusal names the reason" "under the memory floor" "$ERR"; has "the floor refusal: nothing launched" "Nothing was launched" "$ERR"
 eq "the floor refusal: no launch" 0 "$(nlaunch)"; absent "the floor refusal: no ssh call" "$SB/ssh.log"
+
+# ---- a session that runs on the SECOND machine is recycled there, never doubled here
+reset; recycle "${W[@]}" STUB_HOST=me@tower STUB_RUNS=yes -- --dry-run "$n"
+eq "runs on the second machine: exit 0" 0 "$RC"
+has "runs on the second machine: the recycle goes there" "would run on me@tower" "$OUT"
+has "runs on the second machine: says why" "runs on me@tower" "$ERR"
+hasnt "runs on the second machine: no placement by load" "session" "$(wlog | grep -v -e runs-on-second -e second-host -e second-repo)"
+reset; recycle "${W[@]}" STUB_HOST=me@tower STUB_RUNS=yes "STUB_PICK=4|where-to-run: REFUSED: floor" -- --dry-run "$n"
+eq "runs on the second machine: the floor here does not refuse its recycle" 0 "$RC"
+reset; recycle "${W[@]}" STUB_HOST=me@tower STUB_RUNS=yes -- --here "$n"
+eq "--here for a name that runs on the second machine: refused, exit 73" 73 "$RC"
+has "--here for a name that runs there: says where it runs" "runs on me@tower" "$ERR"
+eq "--here for a name that runs there: no launch" 0 "$(nlaunch)"
+reset; recycle "${W[@]}" STUB_HOST=me@tower STUB_RUNS=unknown -- --dry-run "$n"
+eq "the second machine does not answer: the launch goes on, exit 0" 0 "$RC"
+has "the second machine does not answer: one line says a double is possible" "could not ask" "$ERR"
+reset; recycle "${W[@]}" STUB_HOST= -- --dry-run "$n"
+hasnt "no second machine: it is not asked" "runs-on-second" "$(wlog)"
 
 # ---- --here: this machine, and only the floor refuses
 reset; recycle "${W[@]}" STUB_HOST=me@tower "STUB_PICK=0|where-to-run: second (x)" -- --dry-run --here "$n"

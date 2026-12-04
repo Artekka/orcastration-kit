@@ -38,6 +38,7 @@ cat > "$SB/bin/fake-ssh" <<'EOF'
 echo call >> "$FAKE_SSH_DIR/calls"
 printf '%s\n' "$*" >> "$FAKE_SSH_DIR/argv"
 cat > /dev/null
+[ -z "${FAKE_SSH_ERR:-}" ] || printf '%s\n' "$FAKE_SSH_ERR" >&2
 [ "${FAKE_SSH_FAIL:-0}" = 0 ] || exit 255
 if [ -n "${FAKE_SSH_OUT:-}" ]; then printf '%s\n' "$FAKE_SSH_OUT"; exit 0; fi
 cat "$FAKE_SSH_DIR/second.json"
@@ -143,6 +144,32 @@ run $H WTR_DRY=1 -- note session second
 [ ! -e "$SB/rt" ] && ok || bad "WTR_DRY: a note was written"
 fresh
 
+# ---- a second machine that does not answer is remembered for a minute: one 5 s wait, not one a launch
+fresh
+run $H FAKE_SSH_FAIL=1 WTR_NOW=3000 -- session; run $H FAKE_SSH_FAIL=1 WTR_NOW=3020 -- session
+eq "a dead second machine is asked once a minute" 1 "$(calls)"
+has "a remembered dead machine still warns" "WARNING" "$OUT$ERR"
+run $H WTR_NOW=3100 -- session
+eq "a dead second machine is asked again after a minute" 2 "$(calls)"
+# a cache stamped in the future (a clock that jumped back) is not fresh
+fresh; second 1.00 8 $((32 * GB)) $((20 * GB))
+run $H WTR_NOW=9000 -- session; run $H WTR_NOW=1000 -- session
+eq "a reading stamped in the future is read again" 2 "$(calls)"
+# a state folder that cannot be written: one line, no stack trace, the answer still comes
+fresh; : > "$SB/blocked"
+run $H WTR_DIR="$SB/blocked/sub" -- session
+eq "an unwritable state folder: still exit 0" 0 "$RC"; has "an unwritable state folder: still answers" "where-to-run: second (" "$OUT"
+hasnt "an unwritable state folder: no stack trace" "Traceback" "$ERR"; has "an unwritable state folder: one line says so" "cannot write" "$ERR"
+
+# ---- --runs-on-second <Name>: does a session of that name run on the second machine? (a recycle must not double it)
+fresh
+run -- --runs-on-second Sib9; eq "--runs-on-second, no second host: no" "no" "$OUT"
+run $H FAKE_SSH_OUT=RUNS -- --runs-on-second Sib9; eq "--runs-on-second: yes" "yes" "$OUT"
+has "--runs-on-second asks for exactly that name" "claude --name Sib9( |\$)" "$(cat "$SB/argv")"
+run $H FAKE_SSH_OUT=NO -- --runs-on-second Sib9; eq "--runs-on-second: no" "no" "$OUT"
+run $H FAKE_SSH_FAIL=1 -- --runs-on-second Sib9; eq "--runs-on-second, no answer: unknown" "unknown" "$OUT"; eq "--runs-on-second, no answer: exit 0" 0 "$RC"
+run $H -- --runs-on-second 'a;b'; eq "--runs-on-second with a bad name: exit 64" 64 "$RC"
+
 # ---- --on: may it start THERE?
 fresh; mkproc "$SB/proc" 2.00 8 $((32 * GB)) $((20 * GB)); second 7.00 8 $((32 * GB)) $((20 * GB))
 run $H -- session --on second
@@ -218,6 +245,26 @@ eq "--check-second, no host: exit 1" 1 "$RC"; has "--check-second, no host: name
 run $H FAKE_SSH_FAIL=1 -- --check-second
 eq "--check-second, ssh fails: exit 1" 1 "$RC"
 has "--check-second, ssh fails: names the key step" "ssh-copy-id" "$OUT"
+run $H FAKE_SSH_FAIL=1 "FAKE_SSH_ERR=u@box: Permission denied (publickey,password)." -- --check-second
+has "--check-second, the key is refused: the key step" "ssh-copy-id" "$OUT"; hasnt "--check-second, the key is refused: not a reach problem" "cannot reach" "$OUT"
+run $H FAKE_SSH_FAIL=1 "FAKE_SSH_ERR=ssh: connect to host box port 22: Connection refused" -- --check-second
+eq "--check-second, connection refused: exit 1" 1 "$RC"
+has "--check-second, connection refused: cannot reach" "cannot reach u@box" "$OUT"
+has "--check-second, connection refused: names the ssh server" "openssh-server" "$OUT"
+hasnt "--check-second, connection refused: not the key step" "ssh-copy-id" "$OUT"
+run $H FAKE_SSH_FAIL=1 "FAKE_SSH_ERR=ssh: connect to host box port 22: Connection timed out" -- --check-second
+has "--check-second, timed out: cannot reach" "cannot reach u@box" "$OUT"
+run $H FAKE_SSH_FAIL=1 "FAKE_SSH_ERR=ssh: Could not resolve hostname box: Name or service not known" -- --check-second
+has "--check-second, no such host: cannot reach" "cannot reach u@box" "$OUT"; has "--check-second, no such host: says the address" "address" "$OUT"
+run $H FAKE_SSH_OUT="ok python3
+ok tmux" -- --check-second
+eq "--check-second, an answer cut short: exit 1" 1 "$RC"; hasnt "--check-second, an answer cut short: not ready" "ready:" "$OUT"
+run $H FAKE_SSH_OUT="ok python3
+ok tmux
+ok claude
+ok repo
+OLD kit" -- --check-second
+eq "--check-second, an older kit there: exit 1" 1 "$RC"; has "--check-second, an older kit there: says so" "older than 0.21.0" "$OUT"
 run $H FAKE_SSH_OUT="ok python3
 MISSING tmux
 ok claude
@@ -252,6 +299,12 @@ Text after the block." "$(cat "$SB/repo/docs/orchestration/ORCHESTRATION.md")"
 run -- --set-second you@nas; run -- --second-host; eq "--set-second again: the key is replaced" "you@nas" "$OUT"
 eq "--set-second again: one key line" 1 "$(grep -c second_host "$SB/repo/docs/orchestration/ORCHESTRATION.md")"
 run -- --set-second "-oProxyCommand=x"; eq "--set-second with a bad target: exit 64" 64 "$RC"
+# a comment line inside the block does not end it; second_repo with ~ is the far home folder
+printf 'team:\n  seat:             Orca\n  # the machines\n  second_host:      me@tower\n  second_repo:      ~/work/proj\n' > "$SB/repo/docs/orchestration/ORCHESTRATION.md"
+run -- --second-host; eq "a key after a comment line is read" "me@tower" "$OUT"
+run -- --second-repo; eq "second_repo with ~ becomes the far home folder" '$HOME/work/proj' "$OUT"
+run -- --set-second you@nas; eq "--set-second past a comment line: one key line" 1 "$(grep -c second_host "$SB/repo/docs/orchestration/ORCHESTRATION.md")"
+run -- --second-host; eq "--set-second past a comment line: replaced" "you@nas" "$OUT"
 rm -f "$SB/repo/docs/orchestration/ORCHESTRATION.md"
 run -- --set-second me@tower; eq "--set-second with no team file: exit 1" 1 "$RC"
 has "--set-second with no team file: says to run the init" "init" "$ERR"
