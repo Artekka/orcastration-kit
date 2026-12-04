@@ -1,0 +1,253 @@
+#!/usr/bin/env bash
+# Tests for scripts/where-to-run.sh: which machine takes the next session or job (this one, or the second
+# host of the team block), by CPU load a core first and a memory floor second, with no session cap.
+# Every reading comes from a fake /proc (WTR_PROC_ROOT) and a stand-in ssh (WTR_SSH): no network, no real load.
+# Run: bash tests/where-to-run.test.sh
+set -u
+unset TMUX TMUX_PANE   # never reach the caller's real tmux (tests/no-real-tmux.test.sh)
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WTR="$ROOT/scripts/where-to-run.sh"
+pass=0; fail=0
+ok()   { pass=$((pass+1)); }
+bad()  { fail=$((fail+1)); echo "FAIL $1"; }
+eq()   { if [ "$3" = "$2" ]; then ok; else bad "$1: want [$2] got [$3]"; fi; }
+has()  { case "$3" in *"$2"*) ok ;; *) bad "$1: want '$2' in: $3" ;; esac; }
+hasnt(){ case "$3" in *"$2"*) bad "$1: did not want '$2' in: $3" ;; *) ok ;; esac; }
+command -v python3 >/dev/null 2>&1 || { echo "where-to-run: SKIP (no python3)"; exit 0; }
+
+SB="$(mktemp -d)"; trap 'rm -rf "$SB"' EXIT
+GB=$((1024 * 1024))   # kB
+
+# mkproc <dir> <load1> <cores> <total kB> <avail kB> [D-state tasks] [claude sessions]
+mkproc() {
+  local d="$1" i
+  rm -rf "$d"; mkdir -p "$d"
+  printf '%s 0.00 0.00 1/100 999\n' "$2" > "$d/loadavg"
+  : > "$d/cpuinfo"; for ((i = 0; i < $3; i++)); do printf 'processor\t: %s\n\n' "$i" >> "$d/cpuinfo"; done
+  printf 'MemTotal:       %s kB\nMemFree:        1 kB\nMemAvailable:   %s kB\n' "$4" "$5" > "$d/meminfo"
+  for ((i = 0; i < ${6:-0}; i++)); do mkdir -p "$d/$((100 + i))"; printf '%s (stuck (x) y) D 1 1\n' "$((100 + i))" > "$d/$((100 + i))/stat"; done
+  for ((i = 0; i < ${7:-0}; i++)); do
+    mkdir -p "$d/$((500 + i))"; printf '%s (claude) S 1 1\n' "$((500 + i))" > "$d/$((500 + i))/stat"
+    printf 'claude\0--name\0S%s\0' "$i" > "$d/$((500 + i))/cmdline"
+  done
+}
+# The stand-in ssh: counts its calls and answers the probe with the reading in $SB/second.json (or fails).
+mkdir -p "$SB/bin"
+cat > "$SB/bin/fake-ssh" <<'EOF'
+#!/usr/bin/env bash
+echo call >> "$FAKE_SSH_DIR/calls"
+printf '%s\n' "$*" >> "$FAKE_SSH_DIR/argv"
+cat > /dev/null
+[ "${FAKE_SSH_FAIL:-0}" = 0 ] || exit 255
+if [ -n "${FAKE_SSH_OUT:-}" ]; then printf '%s\n' "$FAKE_SSH_OUT"; exit 0; fi
+cat "$FAKE_SSH_DIR/second.json"
+EOF
+chmod +x "$SB/bin/fake-ssh"
+# second <load1> <cores> <total kB> <avail kB>: what the second machine's probe would print
+second() { printf '{"ok": true, "load": %s, "cores": %s, "mem_total_kb": %s, "mem_avail_kb": %s, "sessions": 0}\n' "$1" "$2" "$3" "$4" > "$SB/second.json"; }
+calls() { if [ -f "$SB/calls" ]; then wc -l < "$SB/calls" | tr -d ' '; else echo 0; fi; }
+fresh() { rm -rf "$SB/rt" "$SB/calls" "$SB/argv"; mkdir -p "$SB/rt"; }
+# run <env pairs...> -- <args...>   (sets RC OUT ERR)
+run() {
+  local envs=()
+  while [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
+  OUT="$(env -u KIT_SECOND_HOST WTR_PROC_ROOT="$SB/proc" WTR_DIR="$SB/rt" WTR_SSH="$SB/bin/fake-ssh" FAKE_SSH_DIR="$SB" \
+    WTR_DSTATE_GAP=0 WTR_REPO="$SB/repo" "${envs[@]}" bash "$WTR" "$@" 2>"$SB/err")"; RC=$?
+  ERR="$(cat "$SB/err")"
+}
+H=KIT_SECOND_HOST=u@box
+mkdir -p "$SB/repo/docs/orchestration"
+
+# ---- one machine: no second host is set
+fresh; mkproc "$SB/proc" 2.00 8 $((32 * GB)) $((20 * GB))
+run -- session
+eq "no second host: exit 0" 0 "$RC"
+has "no second host: here" "where-to-run: here (" "$OUT"
+has "no second host: says so" "no second machine is set" "$OUT"
+eq "no second host: no ssh call" 0 "$(calls)"
+
+# ---- two machines: the lower load a core takes it
+fresh; second 1.20 8 $((32 * GB)) $((20 * GB))
+run $H -- session
+has "second is less loaded: second" "where-to-run: second (" "$OUT"; eq "second less loaded: exit 0" 0 "$RC"
+has "the reason names both loads a core" "here 0.25, second 0.15" "$OUT"
+fresh; second 6.00 8 $((32 * GB)) $((20 * GB))
+run $H -- gate
+has "here is less loaded: here" "where-to-run: here (" "$OUT"
+fresh; second 2.00 8 $((32 * GB)) $((20 * GB))
+run $H -- browser
+has "an exact tie goes to this machine" "where-to-run: here (" "$OUT"
+# a core, not raw load: 8 on 16 cores (0.50) beats 4 on 4 cores (1.00)
+fresh; mkproc "$SB/proc" 8.00 16 $((64 * GB)) $((40 * GB)); second 4.00 4 $((32 * GB)) $((20 * GB))
+run $H -- suite
+has "load is counted a core" "where-to-run: here (" "$OUT"
+# tasks in D state use no CPU: 10.00 with 9 of them is 1.00
+fresh; mkproc "$SB/proc" 10.00 8 $((32 * GB)) $((20 * GB)) 9; second 2.00 8 $((32 * GB)) $((20 * GB))
+run $H -- session
+has "D-state tasks are taken off the load" "where-to-run: here (" "$OUT"
+
+# ---- no session cap: 50 sessions and a low load is still a yes
+fresh; mkproc "$SB/proc" 1.00 32 $((128 * GB)) $((60 * GB)) 0 50
+run -- session
+eq "50 sessions, low load: exit 0" 0 "$RC"; has "50 sessions, low load: here" "where-to-run: here (" "$OUT"
+
+# ---- the memory floor: the larger of 15% and 3072 MB; nothing overrides it
+fresh; mkproc "$SB/proc" 0.10 8 $((32 * GB)) $((4 * GB)); second 7.00 8 $((32 * GB)) $((20 * GB))
+run $H -- session
+has "here under the floor: the second machine takes it" "where-to-run: second (" "$OUT"
+has "the reason names the floor" "memory floor" "$OUT"
+fresh; second 7.00 8 $((32 * GB)) $((2 * GB))
+run $H -- session
+eq "both under the floor: exit 4" 4 "$RC"
+has "both under the floor: REFUSED" "REFUSED" "$OUT$ERR"
+fresh
+run -- session
+eq "one machine, under the floor: exit 4" 4 "$RC"
+# a small machine: 8 GB total, 3.5 GB free is over both 15% (1.2 GB) and 3072 MB
+fresh; mkproc "$SB/proc" 0.10 4 $((8 * GB)) $((3584 * 1024))
+run -- session
+eq "8 GB machine with 3.5 GB free: allowed" 0 "$RC"
+fresh; mkproc "$SB/proc" 0.10 4 $((8 * GB)) $((2 * GB))
+run -- session
+eq "8 GB machine with 2 GB free: refused" 4 "$RC"
+fresh
+run WTR_N_FLOOR_MB=1024 -- session
+eq "the floor is a number the user can change" 0 "$RC"
+
+# ---- the second machine gives no reading: allowed here, with a WARNING; only what was measured can refuse
+fresh; mkproc "$SB/proc" 2.00 8 $((32 * GB)) $((20 * GB))
+run $H FAKE_SSH_FAIL=1 -- session
+eq "no reading of the second machine: exit 0" 0 "$RC"
+has "no reading: here" "where-to-run: here (" "$OUT"
+has "no reading: a WARNING" "WARNING" "$OUT$ERR"
+fresh
+run $H FAKE_SSH_OUT="not json" -- session
+eq "a reading that is not JSON: exit 0" 0 "$RC"; has "a reading that is not JSON: WARNING" "WARNING" "$OUT$ERR"
+hasnt "a reading that is not JSON: no stack trace" "Traceback" "$OUT$ERR"
+
+# ---- the cache: one ssh call a minute, not one a question
+fresh; second 1.00 8 $((32 * GB)) $((20 * GB))
+run $H WTR_NOW=1000 -- session; run $H WTR_NOW=1030 -- session
+eq "a reading 30 s old is reused" 1 "$(calls)"
+run $H WTR_NOW=1100 -- session
+eq "a reading 100 s old is read again" 2 "$(calls)"
+has "the probe is piped to python3 on the second machine" "python3" "$(cat "$SB/argv")"
+has "ssh never asks for a password" "BatchMode=yes" "$(cat "$SB/argv")"
+
+# ---- --on: may it start THERE?
+fresh; mkproc "$SB/proc" 2.00 8 $((32 * GB)) $((20 * GB)); second 7.00 8 $((32 * GB)) $((20 * GB))
+run $H -- session --on second
+eq "--on the busier machine (0.88 against 0.25): exit 3" 3 "$RC"; has "--on the busier machine: REFUSED" "REFUSED" "$OUT$ERR"
+run $H -- session --on here
+eq "--on the quieter machine: exit 0" 0 "$RC"
+fresh; second 3.50 8 $((32 * GB)) $((20 * GB))
+run $H -- session --on second
+eq "--on a machine under 0.50 a core: exit 0 (0.44)" 0 "$RC"
+fresh; mkproc "$SB/proc" 5.00 8 $((32 * GB)) $((20 * GB)); second 6.00 8 $((32 * GB)) $((20 * GB))
+run $H -- session --on second
+eq "--on a machine less than 0.25 above the other: exit 0" 0 "$RC"
+fresh; mkproc "$SB/proc" 0.10 8 $((32 * GB)) $((2 * GB))
+run $H -- session --on here
+eq "--on a machine under the floor: exit 4" 4 "$RC"
+fresh
+run -- session --on second
+eq "--on second with no second host: exit 64" 64 "$RC"
+
+# ---- note: a launch counts as load before the load average sees it
+fresh; mkproc "$SB/proc" 2.00 8 $((32 * GB)) $((20 * GB)); second 1.50 8 $((32 * GB)) $((20 * GB))
+run $H WTR_NOW=2000 -- session
+has "before the note: second" "where-to-run: second (" "$OUT"
+run $H WTR_NOW=2001 -- note session second; eq "note: exit 0" 0 "$RC"
+run $H WTR_NOW=2002 -- session
+has "after one noted launch there: here" "where-to-run: here (" "$OUT"
+run $H WTR_NOW=2200 -- session
+has "a note older than 120 s no longer counts" "where-to-run: second (" "$OUT"
+
+# ---- the second host: team block, env override, a bad target
+fresh; second 0.10 8 $((32 * GB)) $((20 * GB))
+printf 'team:\n  seat:             Orca\n  second_host:      me@tower\n' > "$SB/repo/docs/orchestration/ORCHESTRATION.md"
+run -- --second-host
+eq "the team block names the second host" "me@tower" "$OUT"
+run KIT_SECOND_HOST=u@other -- --second-host
+eq "KIT_SECOND_HOST wins over the team block" "u@other" "$OUT"
+run -- session
+has "team block host: the pick uses it" "where-to-run: second (" "$OUT"
+has "team block host: ssh was given the target" "me@tower" "$(cat "$SB/argv")"
+run KIT_SECOND_HOST=-oProxyCommand=x -- session
+eq "a target that starts with a dash: exit 64" 64 "$RC"
+run "KIT_SECOND_HOST=a b;c" -- session
+eq "a target with a space or a semicolon: exit 64" 64 "$RC"
+printf 'team:\n  seat:             Orca\n  second_host:      <ssh-target>\n' > "$SB/repo/docs/orchestration/ORCHESTRATION.md"
+run -- --second-host
+eq "a template placeholder is no host" "" "$OUT"
+rm -f "$SB/repo/docs/orchestration/ORCHESTRATION.md"
+
+# ---- not Linux or WSL: one plain line, exit 69, no stack trace
+fresh; rm -rf "$SB/proc"; mkdir -p "$SB/proc"
+run -- session
+eq "no /proc/loadavg: exit 69" 69 "$RC"
+has "no /proc/loadavg: says Linux and WSL" "Linux and WSL" "$ERR"
+eq "no /proc/loadavg: one line" 1 "$(printf '%s\n' "$ERR" | wc -l | tr -d ' ')"
+hasnt "no /proc/loadavg: no stack trace" "Traceback" "$ERR"
+
+# ---- --probe and --status
+fresh; mkproc "$SB/proc" 2.00 8 $((32 * GB)) $((20 * GB)) 0 3
+run -- --probe
+has "--probe: load" '"load": 2.0' "$OUT"; has "--probe: cores" '"cores": 8' "$OUT"; has "--probe: sessions" '"sessions": 3' "$OUT"
+eq "--probe: one line" 1 "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
+second 1.00 8 $((32 * GB)) $((20 * GB))
+run $H -- --status
+has "--status: this machine" "here" "$OUT"; has "--status: the second machine" "second" "$OUT"
+has "--status: sessions are counted, never capped" "3 sessions" "$OUT"
+
+# ---- --check-second: the first run on new hardware names the missing step in plain words
+fresh
+run -- --check-second
+eq "--check-second, no host: exit 1" 1 "$RC"; has "--check-second, no host: names the step" "second_host" "$OUT"
+run $H FAKE_SSH_FAIL=1 -- --check-second
+eq "--check-second, ssh fails: exit 1" 1 "$RC"
+has "--check-second, ssh fails: names the key step" "ssh-copy-id" "$OUT"
+run $H FAKE_SSH_OUT="ok python3
+MISSING tmux
+ok claude
+ok repo
+ok kit" -- --check-second
+eq "--check-second, no tmux there: exit 1" 1 "$RC"
+has "--check-second, no tmux there: names tmux" "tmux is not installed on u@box" "$OUT"
+hasnt "--check-second: a step that is fine is not called missing" "python3 is not installed" "$OUT"
+run $H FAKE_SSH_OUT="ok python3
+ok tmux
+MISSING claude
+MISSING repo
+ok kit" -- --check-second
+has "--check-second names every missing step: claude" "Claude Code is not installed" "$OUT"
+has "--check-second names every missing step: the clone" "no clone of this project" "$OUT"
+run $H FAKE_SSH_OUT="ok python3
+ok tmux
+ok claude
+ok repo
+ok kit" -- --check-second
+eq "--check-second, all there: exit 0" 0 "$RC"; has "--check-second, all there: says ready" "ready" "$OUT"
+has "--check-second, all there: the sign-in is the user's to check" "signed in" "$OUT"
+
+# ---- --set-second writes the team-block key (the init walkthrough calls it)
+printf 'team:\n  seat:             Orca\n  siblings:         2\n\nText after the block.\n' > "$SB/repo/docs/orchestration/ORCHESTRATION.md"
+run -- --set-second me@tower; eq "--set-second: exit 0" 0 "$RC"
+run -- --second-host; eq "--set-second: the key is read back" "me@tower" "$OUT"
+has "--set-second: the key sits inside the block" "  siblings:         2
+  second_host:      me@tower
+
+Text after the block." "$(cat "$SB/repo/docs/orchestration/ORCHESTRATION.md")"
+run -- --set-second you@nas; run -- --second-host; eq "--set-second again: the key is replaced" "you@nas" "$OUT"
+eq "--set-second again: one key line" 1 "$(grep -c second_host "$SB/repo/docs/orchestration/ORCHESTRATION.md")"
+run -- --set-second "-oProxyCommand=x"; eq "--set-second with a bad target: exit 64" 64 "$RC"
+rm -f "$SB/repo/docs/orchestration/ORCHESTRATION.md"
+run -- --set-second me@tower; eq "--set-second with no team file: exit 1" 1 "$RC"
+has "--set-second with no team file: says to run the init" "init" "$ERR"
+
+# ---- usage
+run -- nonsense; eq "an unknown kind: exit 64" 64 "$RC"
+run -- ; eq "no argument: exit 64" 64 "$RC"
+run -- session --on mars; eq "an unknown machine: exit 64" 64 "$RC"
+
+echo "where-to-run: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
