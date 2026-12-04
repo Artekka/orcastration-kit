@@ -134,6 +134,15 @@ eq "a reading 100 s old is read again" 2 "$(calls)"
 has "the probe is piped to python3 on the second machine" "python3" "$(cat "$SB/argv")"
 has "ssh never asks for a password" "BatchMode=yes" "$(cat "$SB/argv")"
 
+# ---- WTR_DRY=1 (a dry run of a launcher asks): the answer is the same and nothing is written, not even the state folder
+fresh; rm -rf "$SB/rt"; second 1.00 8 $((32 * GB)) $((20 * GB))
+run $H WTR_DRY=1 -- session
+has "WTR_DRY: still answers" "where-to-run: second (" "$OUT"
+[ ! -e "$SB/rt" ] && ok || bad "WTR_DRY: the state folder was made"
+run $H WTR_DRY=1 -- note session second
+[ ! -e "$SB/rt" ] && ok || bad "WTR_DRY: a note was written"
+fresh
+
 # ---- --on: may it start THERE?
 fresh; mkproc "$SB/proc" 2.00 8 $((32 * GB)) $((20 * GB)); second 7.00 8 $((32 * GB)) $((20 * GB))
 run $H -- session --on second
