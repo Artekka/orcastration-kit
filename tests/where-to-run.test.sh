@@ -265,6 +265,9 @@ ok claude
 ok repo
 OLD kit" -- --check-second
 eq "--check-second, an older kit there: exit 1" 1 "$RC"; has "--check-second, an older kit there: says so" "older than 0.21.0" "$OUT"
+# the far side is asked whether its recycle script knows --here, and answers OLD when it does not (the stand-in ssh runs nothing: pin the question)
+has "--check-second asks the far recycle script for --here" 'grep -q -e --here' "$(cat "$SB/argv")"
+has "--check-second: a far script without --here answers OLD" 'echo "ok kit"; else echo "OLD kit"' "$(cat "$SB/argv")"
 run $H FAKE_SSH_OUT="ok python3
 MISSING tmux
 ok claude

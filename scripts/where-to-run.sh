@@ -11,6 +11,7 @@
 #   where-to-run.sh --probe                   this machine's reading as one JSON line (what the second machine is asked for)
 #   where-to-run.sh --second-host             print the second machine's ssh target (empty when none is set)
 #   where-to-run.sh --second-repo             print the project folder on the second machine
+#   where-to-run.sh --runs-on-second <Name>   yes | no | unknown: does a session of that name run on the second machine?
 #   where-to-run.sh --set-second <target>     write `second_host: <target>` into the team block (the init walkthrough calls it)
 #   where-to-run.sh --check-second            is the second machine ready? Names every missing step in plain words; 0 = ready
 # Kinds: session, gate, browser, suite. They follow one rule; the kind is named in the answer.
@@ -23,7 +24,8 @@
 # HOW IT READS: this machine is read from /proc on every call. The second machine is read with ONE ssh call
 # (BatchMode, a 5 s connect timeout) that pipes this script's worker to python3 there, and the answer is kept for
 # WTR_N_STALE_S seconds, so many questions in a minute make one call. No reading (the machine is off, no key) = the
-# launch is allowed here with a WARNING line. Only what was measured can refuse.
+# launch is allowed here with a WARNING line. Only what was measured can refuse. A machine that did not answer is not
+# asked again for WTR_N_STALE_S seconds, so a second machine that is off costs one wait a minute, not one a launch.
 # LOAD = (the 1-minute load average minus tasks in D state, gate-throttle.sh's own rule) plus the launches noted in the
 # last WTR_N_PENDING_S seconds, divided by the machine's cores. The lower number takes the job; an exact tie stays here.
 # MEMORY FLOOR = a machine with less available memory than the larger of WTR_N_FLOOR_PCT percent of its memory and

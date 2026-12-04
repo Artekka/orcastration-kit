@@ -111,7 +111,7 @@ with `scripts/where-to-run.sh --set-second <target>`, check it with `--check-sec
 project folder there when it differs). An old `max_sessions` key is still read and limits nothing. Each
 session holds several GB of RAM; on WSL, Windows kills the whole VM when it runs out of commit, with
 nothing logged inside Linux. After such a crash, relaunch ONE session at a time and check it is up
-before the next. Lower it if the machine struggles; raise it only with RAM to spare.
+before the next.
 `gate_slots` (default 2) is how many throttled runs (`scripts/gate-throttle.sh`) may run at once on
 this machine, plus one priority slot for the paths the seat lists in
 `~/.orcastration-kit/runtime/gate-priority.txt` (release/train gates). Lower it if gates flake under load.

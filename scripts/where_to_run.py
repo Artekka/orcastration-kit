@@ -152,19 +152,28 @@ def team_value(key):
         lines = read(team_conf()).splitlines()
     except OSError:
         return ""
-    on = False
-    for line in lines:
-        if re.match(r"^team:\s*$", line):
-            on = True
-            continue
-        if on:
-            m = re.match(r"^\s+([a-z_]+):\s*(\S*)", line)
-            if not m:
-                on = False
-                continue
-            if m.group(1) == key:
-                return "" if m.group(2).startswith("<") else m.group(2)
+    start, end = team_block(lines)
+    for line in lines[start:end]:
+        m = re.match(r"^\s+([a-z_]+):\s*(\S*)", line)
+        if m and m.group(1) == key:
+            return "" if m.group(2).startswith("<") else m.group(2)
     return ""
+
+
+def team_block(lines):
+    """(first line after `team:`, one past the block's last key line). An indented comment line, or blank lines that
+    more keys follow, do not end the block; (0, 0) when there is no block."""
+    start = next((i + 1 for i, line in enumerate(lines) if re.match(r"^team:\s*$", line)), None)
+    if start is None:
+        return 0, 0
+    end = i = start
+    while i < len(lines):
+        if re.match(r"^\s+[a-z_]+:", lines[i]):
+            end = i + 1
+        elif not re.match(r"^\s*(#.*)?$", lines[i]):
+            break
+        i += 1
+    return start, end
 
 
 def check_target(host, source):
@@ -189,20 +198,24 @@ def second_repo():
     if not path:
         here, home = os.path.realpath(repo_dir()), os.path.realpath(os.path.expanduser("~"))
         path = "$HOME/" + os.path.relpath(here, home) if here.startswith(home + os.sep) else here
+    if path == "~" or path.startswith("~/"):
+        path = "$HOME" + path[1:]   # the far shell expands $HOME inside double quotes; it would not expand a quoted ~
     if not REPO_RE.match(path) or path.startswith("-"):
         raise Stop(64, "where-to-run: the second machine's project folder is not a plain path: %r" % path)
     return path
 
 
 def ssh(host, remote, stdin_text, timeout):
-    """Run one command on the second machine. Returns (exit code, stdout). No password prompt, ever (BatchMode)."""
+    """Run one command on the second machine. Returns (exit code, stdout, stderr). No password prompt (BatchMode)."""
     prog = os.environ.get("WTR_SSH") or "ssh"
     argv = [prog, "-o", "BatchMode=yes", "-o", "ConnectTimeout=%d" % n("WTR_N_SSH_S"), host, remote]
     try:
         out = subprocess.run(argv, input=stdin_text, capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return 255, ""
-    return out.returncode, out.stdout
+    except subprocess.TimeoutExpired:
+        return 255, "", "Connection timed out"
+    except (OSError, subprocess.SubprocessError) as err:
+        return 255, "", str(err)
+    return out.returncode, out.stdout, out.stderr
 
 
 def state_dir():
@@ -221,11 +234,16 @@ def write_state(name, text):
     if dry():
         return
     d = state_dir()
-    os.makedirs(d, exist_ok=True)
-    tmp = os.path.join(d, name + ".%d.tmp" % os.getpid())
-    with open(tmp, "w") as f:
-        f.write(text)
-    os.replace(tmp, os.path.join(d, name))
+    try:
+        os.makedirs(d, exist_ok=True)
+        tmp = os.path.join(d, name + ".%d.tmp" % os.getpid())
+        with open(tmp, "w") as f:
+            f.write(text)
+        os.replace(tmp, os.path.join(d, name))
+    except OSError as err:
+        # The answer does not depend on the state folder: say it once and go on.
+        print("where-to-run: cannot write %s in the state folder %s (%s); the answer below does not use it" % (
+            name, d, err.strerror or err), file=sys.stderr)
 
 
 def valid(reading):
@@ -241,22 +259,26 @@ def second_reading(host):
     cache = os.path.join(state_dir(), "second.json")
     try:
         c = json.loads(read(cache))
-        if c.get("host") == host and 0 <= now() - int(c["at"]) <= n("WTR_N_STALE_S") and valid(c["reading"]):
-            return c["reading"]
+        if c.get("host") == host and 0 <= now() - int(c["at"]) <= n("WTR_N_STALE_S"):
+            if c.get("dead") is True:
+                return None   # it did not answer less than a minute ago: no second 5 s wait on every launch
+            if valid(c["reading"]):
+                return c["reading"]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     try:
         source = read(os.path.realpath(__file__))
     except (OSError, NameError):
         return None
-    code, out = ssh(host, "python3 - --probe", source, n("WTR_N_SSH_S") + 15)
-    if code != 0:
-        return None
-    try:
-        reading = json.loads(out.strip().splitlines()[-1])
-    except (ValueError, IndexError):
-        return None
+    code, out, _err = ssh(host, "python3 - --probe", source, n("WTR_N_SSH_S") + 15)
+    reading = None
+    if code == 0:
+        try:
+            reading = json.loads(out.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            reading = None
     if not valid(reading):
+        write_state("second.json", json.dumps({"host": host, "at": now(), "reading": None, "dead": True}))
         return None
     write_state("second.json", json.dumps({"host": host, "at": now(), "reading": reading}))
     return reading
@@ -405,6 +427,22 @@ CHECK_STEPS = (
     ("kit", "the project on {host} has no kit scripts ({repo}/scripts/recycle-sibling.sh). On it, pull the newest "
             "commit of the project (the kit's scripts are committed with it)."),
 )
+OLD_KIT = ("the kit scripts in the project on {host} are older than 0.21.0 (their recycle-sibling.sh does not know --here). "
+           "On it, pull the newest commit of the project.")
+NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def runs_on_second(name):
+    """yes | no | unknown: does a session of this name run on the second machine? One ssh call."""
+    if not NAME_RE.match(name) or name.startswith("-"):
+        raise Stop(64, "where-to-run: --runs-on-second needs a session name (letters, digits, . _ -)")
+    host = second_host()
+    if not host:
+        return "no"
+    code, out, _err = ssh(host, "if pgrep -f '^claude --name %s( |$)' >/dev/null 2>&1; then echo RUNS; else echo NO; fi" % name,
+                          "", n("WTR_N_SSH_S") + 10)
+    answer = out.strip().splitlines()[-1:] if code == 0 else []
+    return {"RUNS": "yes", "NO": "no"}.get(answer[0] if answer else "", "unknown")
 
 
 def check_second():
@@ -416,22 +454,29 @@ def check_second():
     repo = second_repo()
     remote = ("bash -lc 'for c in python3 tmux claude; do if command -v $c >/dev/null 2>&1; then echo \"ok $c\"; "
               "else echo \"MISSING $c\"; fi; done; if [ -d \"%s/.git\" ] || [ -f \"%s/.git\" ]; then echo \"ok repo\"; "
-              "else echo \"MISSING repo\"; fi; if [ -f \"%s/scripts/recycle-sibling.sh\" ]; then echo \"ok kit\"; "
-              "else echo \"MISSING kit\"; fi'" % (repo, repo, repo))
-    code, out = ssh(host, remote, "", n("WTR_N_SSH_S") + 20)
+              "else echo \"MISSING repo\"; fi; if [ ! -f \"%s/scripts/recycle-sibling.sh\" ]; then echo \"MISSING kit\"; "
+              "elif grep -q -e --here \"%s/scripts/recycle-sibling.sh\"; then echo \"ok kit\"; else echo \"OLD kit\"; fi'"
+              % (repo, repo, repo, repo))
+    code, out, err = ssh(host, remote, "", n("WTR_N_SSH_S") + 20)
     found = dict((parts[1], parts[0]) for parts in (line.split() for line in out.splitlines())
-                 if len(parts) == 2 and parts[0] in ("ok", "MISSING"))
+                 if len(parts) == 2 and parts[0] in ("ok", "MISSING", "OLD"))
     if code != 0 or not found:
-        print("MISSING: this machine cannot log in to %s over ssh without a password. On THIS machine run: "
-              "ssh-keygen -t ed25519 (only if you have no key yet), then: ssh-copy-id %s, then test: ssh %s true" % (host, host, host))
+        if re.search(r"(?i)refused|timed out|could not resolve|no route|unreachable|name or service", err):
+            print("MISSING: this machine cannot reach %s (%s). Check the address (on that machine: `hostname -I` shows "
+                  "it), that the machine is on and on the same network, and that it runs an ssh server. On it, run: "
+                  "sudo apt install -y openssh-server && sudo systemctl enable --now ssh" % (host, err.strip().splitlines()[-1][:160]))
+        else:
+            print("MISSING: this machine cannot log in to %s over ssh without a password. On THIS machine run: "
+                  "ssh-keygen -t ed25519 (only if you have no key yet), then: ssh-copy-id %s, then test: ssh %s true" % (host, host, host))
         return 1
     missing = 0
     for key, text in CHECK_STEPS:
-        if found.get(key) == "ok":
+        state = found.get(key)   # a step line that is absent (an answer cut short) is NOT ok
+        if state == "ok":
             print("ok: %s" % key)
         else:
             missing += 1
-            print("MISSING: " + text.format(host=host, repo=repo))
+            print("MISSING: " + (OLD_KIT if (key, state) == ("kit", "OLD") else text).format(host=host, repo=repo))
     if missing:
         return 1
     print("ready: %s can take sessions and jobs. One thing this check cannot see: Claude Code must be signed in on "
@@ -446,17 +491,15 @@ def set_second(target):
         lines = read(conf).splitlines()
     except OSError:
         raise Stop(1, "where-to-run: %s does not exist; run the kit's init first" % conf)
-    start = next((i for i, line in enumerate(lines) if re.match(r"^team:\s*$", line)), None)
-    if start is None:
+    start, end = team_block(lines)
+    if start == 0:
         raise Stop(1, "where-to-run: %s has no `team:` block; run the kit's init first" % conf)
-    end = start + 1
-    while end < len(lines) and re.match(r"^\s+[a-z_]+:", lines[end]):
-        if re.match(r"^\s+second_host:", lines[end]):
-            lines[end] = "  second_host:      " + host
+    for i in range(start, end):
+        if re.match(r"^\s+second_host:", lines[i]):
+            lines[i] = "  second_host:      " + host
             break
-        end += 1
     else:
-        lines.insert(end, "  second_host:      " + host)
+        lines.insert(max(end, start), "  second_host:      " + host)
     text = "\n".join(lines) + "\n"
     tmp = conf + ".%d.tmp" % os.getpid()
     with open(tmp, "w") as f:
@@ -466,7 +509,8 @@ def set_second(target):
 
 
 USAGE = ("usage: where-to-run.sh <session|gate|browser|suite> [--on <here|second>] | note <kind> <here|second> | "
-         "--status | --probe | --second-host | --second-repo | --set-second <ssh target> | --check-second")
+         "--status | --probe | --second-host | --second-repo | --runs-on-second <Name> | --set-second <ssh target> | "
+         "--check-second")
 
 
 def main(argv):
@@ -484,6 +528,9 @@ def main(argv):
         return 0
     if argv == ["--check-second"]:
         return check_second()
+    if len(argv) == 2 and argv[0] == "--runs-on-second":
+        print(runs_on_second(argv[1]))
+        return 0
     if len(argv) == 2 and argv[0] == "--set-second":
         set_second(argv[1])
         return 0

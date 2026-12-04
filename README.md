@@ -206,16 +206,19 @@ available memory decides whether it may start.
   both machines.
 - **The launch.** `bash scripts/recycle-sibling.sh <Name>` asks that rule for a name that does not run yet.
   `--host <ssh target>` names the second machine yourself; `--here` keeps the session on this one. A session that
-  already runs is recycled where it is.
+  already runs is recycled where it is: on this machine in place, and a name that runs on the second machine is
+  recycled there (the script asks that machine first, so one name never runs twice).
 - **Setup.** Run `/orcastration-kit:kit-init` again and answer "an additional server", or do it by hand:
-  1. On this machine: `ssh-keygen -t ed25519` (only if you have no key), then `ssh-copy-id you@address`.
-  2. On the second machine: install `tmux`, `python3` and Claude Code, run `claude` once and sign in, and clone the
-     project to the same place under your home folder.
+  1. On the second machine: `sudo apt install -y openssh-server && sudo systemctl enable --now ssh` (a fresh desktop
+     install has no ssh server), then install `tmux`, `python3` and Claude Code, run `claude` once and sign in, and
+     clone the project to the same place under your home folder. `hostname -I` shows its address.
+  2. On this machine: `ssh-keygen -t ed25519` (only if you have no key), then `ssh-copy-id you@address`.
   3. On this machine: `bash scripts/where-to-run.sh --set-second you@address`, then
-     `bash scripts/where-to-run.sh --check-second`. It names every step that is still missing.
+     `bash scripts/where-to-run.sh --check-second`. It names every step that is still missing, and tells "cannot
+     reach the machine" apart from "no key".
 - **What works today.** Both machines must be Linux or WSL: the load reading comes from `/proc`. On another system
   the script says so in one line and every session starts on this machine, as before. A Windows machine joins through
-  WSL. A Mac as the second machine is not supported yet. Checks (gates) still run on the machine that starts them.
+  WSL, and needs WSL's mirrored networking (Windows 11) or a port forward plus a firewall rule first: `kit-init` prints both. A Mac as the second machine is not supported yet. Checks (gates) still run on the machine that starts them.
 - **Attach to a session on the second machine:** `ssh you@address`, then `tmux attach`.
 
 ## What's new

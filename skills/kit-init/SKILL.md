@@ -127,19 +127,32 @@ Scaffold a repo for the seat + siblings workflow. Sources: `${CLAUDE_PLUGIN_ROOT
     - **An additional server:** ask ONE more question: "What operating system does that machine run?" → **Linux** · **Windows** · **macOS**. Then ask in plain text for its ssh address ("the user and address you would type after `ssh`, for example `you@192.168.1.20`"). Never guess an address.
       - **Linux (the easiest path; it works today):** the connection is ssh, and sessions there run in tmux. Print these steps with the address filled in, and run only the ones for THIS machine after a yes:
         ```bash
-        # on THIS machine
-        [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519      # only if there is no key yet
-        ssh-copy-id <you@address>                              # asks for that machine's password once
-        # on the SECOND machine (the human runs these there)
+        # on the SECOND machine FIRST (the human runs these there): an ssh server (a fresh desktop install has none), then the tools
+        sudo apt install -y openssh-server && sudo systemctl enable --now ssh
         sudo apt install -y tmux python3 git                   # or that system's own installer
+        hostname -I                                            # its address, for <you@address>
         #   install Claude Code the same way as on this machine, run `claude` once and sign in
         git clone <the project's git address> <the same folder under the home folder as here>
         # on THIS machine
+        [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519      # only if there is no key yet
+        ssh-copy-id <you@address>                              # asks for that machine's password once
         bash scripts/where-to-run.sh --set-second <you@address>
         bash scripts/where-to-run.sh --check-second
         ```
-        `--check-second` names every step that is still missing, in plain words; repeat it until it says `ready`. Commit `docs/orchestration/ORCHESTRATION.md` by explicit path (the `second_host` line). Then tell the human: `bash scripts/recycle-sibling.sh <Name>` now picks the machine by load, `--host <you@address>` or `--here` names it, `bash scripts/where-to-run.sh --status` shows both, and `ssh <you@address>` then `tmux attach` opens the sessions there.
-      - **Windows:** recommend WSL on that machine (`wsl --install` in an administrator PowerShell, then the OpenSSH server inside WSL: `sudo apt install -y openssh-server && sudo service ssh start`), then the Linux steps above against the WSL address. Say plainly: a Windows machine without WSL is not supported.
+        `--check-second` names every step that is still missing, in plain words (it tells "cannot reach the machine" apart from "no key"); repeat it until it says `ready`. Commit `docs/orchestration/ORCHESTRATION.md` by explicit path (the `second_host` line). Then tell the human: `bash scripts/recycle-sibling.sh <Name>` now picks the machine by load, `--host <you@address>` or `--here` names it, `bash scripts/where-to-run.sh --status` shows both, and `ssh <you@address>` then `tmux attach` opens the sessions there.
+      - **Windows:** recommend WSL on that machine, then the Linux steps above inside WSL. Say plainly: a Windows machine without WSL is not supported, and WSL's default network (NAT) hides the WSL ssh server from other machines, so ONE of these two is needed first. Print both and let the human pick:
+        ```powershell
+        # in an administrator PowerShell on the Windows machine
+        wsl --install                                          # only if WSL is not there yet; then restart
+        # EASIEST (Windows 11 22H2 or newer): mirrored networking. WSL then answers on the Windows machine's own address.
+        Add-Content "$env:USERPROFILE\.wslconfig" "[wsl2]`nnetworkingMode=mirrored"
+        wsl --shutdown
+        New-NetFirewallRule -DisplayName "WSL ssh" -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow
+        # OR (Windows 10, or no mirrored mode): forward port 22 to WSL. The WSL address changes at a restart: run the first line again then.
+        netsh interface portproxy add v4tov4 listenport=22 listenaddress=0.0.0.0 connectport=22 connectaddress=$(wsl hostname -I).Trim().Split()[0]
+        New-NetFirewallRule -DisplayName "WSL ssh" -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow
+        ```
+        Inside WSL the ssh server is started with `sudo apt install -y openssh-server && sudo systemctl enable --now ssh` (the Linux steps do that). The ssh address is the Windows machine's address with the WSL user name.
       - **macOS:** say plainly that a Mac as the second machine is not supported yet (the load reading needs `/proc`); a Mac can be THIS machine only with every session on it. Write no `second_host`.
     - **Additional accounts:** follow `docs/MULTI-ACCOUNT.md` (a config folder per account, `claude` signed in once in each, `--account N` on the launch scripts). For an account that will be used on the second machine, the sign-in is done ON that machine.
     - **Both:** the server first, then the accounts.

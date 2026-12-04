@@ -41,7 +41,9 @@
 #     it on this machine. With neither, scripts/where-to-run.sh places a name that does NOT run here: the
 #     machine with the lower CPU load a core takes it. There is no session cap. The memory floor refuses
 #     a NEW session (exit 73, nothing overrides it); a recycle of a session that runs here replaces it,
-#     adds none, and is never moved or refused. A where-to-run.sh that gives no verdict never blocks.
+#     adds none, and is never moved or refused. A name that runs on the second machine is recycled THERE
+#     (one ssh call asks; --here for such a name is refused, exit 73). A where-to-run.sh that gives no
+#     verdict never blocks.
 #     Live work: the old session's live shells (background gate runs, loops) die or run on orphaned when
 #     it is SIGTERMed, so the script REFUSES (exit 3) and lists them while any are running. Wait for them,
 #     or have the session stop them; --force (alias --force-children) recycles anyway. Subagents are invisible to this check: the
@@ -108,6 +110,23 @@ launch_init "$REPO" "${TERM_OPT:-${TEAM_TERMINAL:-}}"
 WHERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/where-to-run.sh"
 case "${RECYCLE_WHERE_SCRIPT:-}" in */where-to-run.sh) WHERE="$RECYCLE_WHERE_SCRIPT" ;; esac   # tests
 where_note() { [ "$DRY" -eq 1 ] || [ ! -f "$WHERE" ] || bash "$WHERE" note session "$1" >/dev/null 2>&1 || true; }
+if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ] && [ -f "$WHERE" ]; then
+  # The name does not run HERE. It may run on the second machine: then the recycle goes there (a launch here would
+  # run two sessions of one name). One ssh call, only when a second machine is set.
+  far="$(WTR_DRY="$DRY" bash "$WHERE" --second-host 2>/dev/null)" || far=""
+  case "$far" in ''|-*|*[!A-Za-z0-9._@:-]*) far="" ;; esac
+  if [ -n "$far" ]; then
+    runs="$(WTR_DRY="$DRY" bash "$WHERE" --runs-on-second "$name" 2>/dev/null)" || runs=unknown
+    case "$runs" in
+      yes) if [ "$HERE_ONLY" = 1 ]; then
+             echo "refusing to launch ${name} here: a session named ${name} runs on ${far}. Recycle it there (leave out --here), or retire it there first. Nothing was launched." >&2; exit 73
+           fi
+           echo "recycle: ${name} runs on ${far}: recycling it there" >&2; HOST="$far" ;;
+      no) : ;;
+      *) echo "recycle: could not ask ${far} whether ${name} runs there (it did not answer); if it does, this launch makes a second ${name}" >&2 ;;
+    esac
+  fi
+fi
 if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ]; then
   launch_cap_warn 1
   if [ -f "$WHERE" ]; then
