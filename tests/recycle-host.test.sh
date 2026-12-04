@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Tests for the second machine in scripts/recycle-sibling.sh: --host <ssh target> runs the recycle there, --here keeps
+# it on this machine, and with neither flag scripts/where-to-run.sh places a name that does not run here. The memory
+# floor refuses a NEW session (exit 73); a recycle of a running session adds none and goes on. `max_sessions` is no cap.
+# where-to-run.sh and ssh are stand-ins (RECYCLE_WHERE_SCRIPT, RECYCLE_SSH): no network, no real load is read.
+# Run: bash tests/recycle-host.test.sh   Linux only (SKIP elsewhere). Every `claude` is a stand-in process.
+unset TMUX TMUX_PANE   # never reach the caller's real tmux (tests/no-real-tmux.test.sh)
+SUITE=recycle-host
+. "$(dirname "$0")/inplace-harness.sh"
+
+sandbox
+mkdir -p "$SB/w" "$SB/repo/docs/orchestration"
+# The stand-in where-to-run.sh: logs every call; answers from STUB_PICK ("<exit>|<line>"), STUB_ON ("<exit>|<line>"),
+# STUB_HOST and a fixed project folder.
+cat > "$SB/w/where-to-run.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$WHERE_LOG"
+ans() { printf '%s\n' "${1#*|}"; exit "${1%%|*}"; }
+case "$*" in
+  --second-host) printf '%s\n' "${STUB_HOST:-}" ;;
+  --second-repo) printf '%s\n' '$HOME/proj' ;;
+  note\ *) : ;;
+  "session --on here") ans "${STUB_ON:-0|where-to-run: here allowed (load a core 0.10)}" ;;
+  session) ans "${STUB_PICK:-0|where-to-run: here (the lower load a core: here 0.10, second 0.90)}" ;;
+  *) exit 64 ;;
+esac
+EOF
+cat > "$SB/w/fake-ssh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$SSH_LOG"
+exit "${FAKE_SSH_RC:-0}"
+EOF
+chmod +x "$SB/w/where-to-run.sh" "$SB/w/fake-ssh"
+W=("RECYCLE_WHERE_SCRIPT=$SB/w/where-to-run.sh" "RECYCLE_SSH=$SB/w/fake-ssh" "WHERE_LOG=$SB/where.log" "SSH_LOG=$SB/ssh.log" FAKE_TERM_MODE=forbid)
+reset() { rm -f "$SB/where.log" "$SB/ssh.log"; }
+wlog() { cat "$SB/where.log" 2>/dev/null; }
+slog() { cat "$SB/ssh.log" 2>/dev/null; }
+n=$(nameFor HOST)
+
+# ---- the flags
+reset; recycle "${W[@]}" -- --dry-run --host u@box --here "$n"
+eq "--host with --here: exit 64" 64 "$RC"; has "--host with --here: says why" "name one machine" "$ERR"
+recycle "${W[@]}" -- --dry-run --host -oProxyCommand=x "$n"
+eq "--host with a dash target: exit 64" 64 "$RC"
+recycle "${W[@]}" -- --dry-run --host "a b" "$n"
+eq "--host with a space in the target: exit 64" 64 "$RC"
+recycle "${W[@]}" -- --dry-run "$n" --host
+eq "--host with no value: exit 64" 64 "$RC"
+
+# ---- --host: the whole recycle runs on that machine
+reset; recycle "${W[@]}" -- --dry-run --host u@box "$n"
+eq "--host dry run: exit 0" 0 "$RC"
+has "--host dry run: says where" "would run on u@box" "$OUT"
+has "--host dry run: the second machine's project folder" '$HOME/proj/scripts/recycle-sibling.sh' "$OUT"
+absent "--host dry run: no ssh call" "$SB/ssh.log"
+reset; recycle "${W[@]}" -- --host u@box "$n" --model 'sonnet[1m]' --effort high
+eq "--host: exit 0 (the exit of the ssh call)" 0 "$RC"
+s="$(slog)"
+has "--host: ssh got the target" "u@box" "$s"
+has "--host: ssh never asks for a password" "BatchMode=yes" "$s"
+has "--host: the far side is told to stay there" "--here" "$s"
+has "--host: the name goes over" "$n" "$s"
+has "--host: the model goes over" "sonnet" "$s"; has "--host: the effort goes over" "high" "$s"
+hasnt "--host: --host itself does not go over" "--host" "$s"
+hasnt "--host: this machine's project folder does not go over" "$SB/repo" "$s"
+has "--host: the launch is noted as load on the second machine" "note session second" "$(wlog)"
+eq "--host: nothing was launched here" 0 "$(nlaunch)"
+reset; recycle "${W[@]}" FAKE_SSH_RC=73 -- --host u@box "$n"
+eq "--host: a refusal on the second machine comes back as its exit code" 73 "$RC"
+
+# ---- neither flag: where-to-run.sh places a name that does not run here
+reset; recycle "${W[@]}" STUB_HOST=me@tower "STUB_PICK=0|where-to-run: second (the lower load a core: here 0.90, second 0.10)" -- --dry-run "$n"
+eq "placed on the second machine: exit 0" 0 "$RC"
+has "placed on the second machine: says where" "would run on me@tower" "$OUT"
+has "placed on the second machine: says why" "the lower load a core" "$ERR"
+reset; recycle "${W[@]}" STUB_HOST= "STUB_PICK=0|where-to-run: second (the lower load a core: here 0.90, second 0.10)" -- --dry-run "$n"
+eq "second picked but no target known: stays here, exit 0" 0 "$RC"; has "second picked but no target: a local dry run" "mode: new-tab" "$OUT"
+reset; recycle "${W[@]}" -- --dry-run "$n"
+eq "placed here: exit 0" 0 "$RC"; has "placed here: a local dry run" "mode: new-tab" "$OUT"
+has "placed here: where-to-run was asked" "session" "$(wlog)"
+reset; recycle "${W[@]}" "STUB_PICK=4|where-to-run: REFUSED: both machines are under the memory floor" -- "$n"
+eq "the memory floor refuses a new session: exit 73" 73 "$RC"
+has "the floor refusal names the reason" "under the memory floor" "$ERR"; has "the floor refusal: nothing launched" "Nothing was launched" "$ERR"
+eq "the floor refusal: no launch" 0 "$(nlaunch)"; absent "the floor refusal: no ssh call" "$SB/ssh.log"
+
+# ---- --here: this machine, and only the floor refuses
+reset; recycle "${W[@]}" STUB_HOST=me@tower "STUB_PICK=0|where-to-run: second (x)" -- --dry-run --here "$n"
+has "--here: stays on this machine" "mode: new-tab" "$OUT"; hasnt "--here: no hop" "would run on" "$OUT"
+reset; recycle "${W[@]}" "STUB_ON=4|where-to-run: REFUSED: this machine is under the memory floor" -- --here "$n"
+eq "--here under the floor: exit 73" 73 "$RC"; eq "--here under the floor: no launch" 0 "$(nlaunch)"
+reset; recycle "${W[@]}" "STUB_ON=3|where-to-run: REFUSED: this machine is the busier machine" -- --dry-run --here "$n"
+eq "--here on the busier machine: the user named it, exit 0" 0 "$RC"
+
+# ---- a broken or absent where-to-run.sh never blocks a launch
+reset; recycle "${W[@]}" "STUB_PICK=70|" -- --dry-run "$n"
+eq "where-to-run gives no verdict (70): the launch goes on here" 0 "$RC"; has "no verdict: a local dry run" "mode: new-tab" "$OUT"
+has "no verdict: one line says so" "gave no verdict" "$ERR"
+reset; recycle "${W[@]}" "STUB_PICK=69|" -- --dry-run "$n"
+eq "not Linux or WSL (69): the launch goes on here" 0 "$RC"; hasnt "not Linux or WSL: no extra line" "gave no verdict" "$ERR"
+reset; recycle FAKE_TERM_MODE=forbid "RECYCLE_WHERE_SCRIPT=$SB/w/missing/where-to-run.sh" -- --dry-run "$n"
+eq "a missing where-to-run.sh: the launch goes on here" 0 "$RC"
+
+# ---- a session that RUNS here is recycled in place: no placement, no floor
+( exec -a "claude --name $n x" sleep 120 ) </dev/null >/dev/null 2>&1 &
+LOOSE=$!; disown "$LOOSE"; PIDS+=("$LOOSE")
+wait_for "loose claude" pgrep -f "^claude --name ${n}( |\$)"
+reset; recycle "${W[@]}" STUB_HOST=me@tower "STUB_PICK=4|where-to-run: REFUSED: floor" "STUB_ON=4|where-to-run: REFUSED: floor" -- --dry-run "$n"
+eq "a running session: exit 0 even under the floor" 0 "$RC"
+hasnt "a running session: not moved" "would run on" "$OUT"
+eq "a running session: where-to-run is not asked" "" "$(wlog)"
+kill -KILL "$LOOSE" 2>/dev/null
+
+# ---- max_sessions is no cap any more
+printf 'team:\n  seat:             CapSeat\n  max_sessions:     1\n' > "$SB/repo/docs/orchestration/ORCHESTRATION.md"
+reset; recycle "${W[@]}" KIT_CLAUDE_COUNT=50 -- --dry-run "$n"
+eq "max_sessions 1 with 50 sessions: exit 0" 0 "$RC"
+has "max_sessions: one line says load decides now" "max_sessions is no longer a cap" "$ERR"
+hasnt "max_sessions: no cap warning" "passes max_sessions" "$ERR"
+
+finish
