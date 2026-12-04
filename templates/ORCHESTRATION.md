@@ -104,8 +104,11 @@ refuse the accidents that shared checkouts keep producing, each with ONE stderr 
 commit a conflict marker) and `sendmessage-sha-guard` (a message naming a sha git cannot resolve). They need python3 and
 fail open on anything they cannot read. A human can still run those commands in their own terminal.
 `interface` is `cli` or `station` (default `cli`). `station` means you chose the optional Orcastration Station window (the README section of that name); nothing in the kit's scripts reads it, and `cli` changes nothing. `kit-init` sets it with `scripts/station-interface.sh`.
-`max_sessions` (unset = no check): the most Claude sessions this machine should run, the seat and every
-verifier included. `start-team.sh` and `recycle-sibling.sh` warn (never refuse) before passing it. Each
+`second_host` (a `<placeholder>` or no key = one machine): the ssh target of a second machine that may take
+sessions, for example `you@192.168.1.20`. There is no session cap: `scripts/where-to-run.sh` sends a new session
+to the machine with the lower CPU load a core and refuses a launch on a machine under its memory floor (set it
+with `scripts/where-to-run.sh --set-second <target>`, check it with `--check-second`; `second_repo` names the
+project folder there when it differs). An old `max_sessions` key is still read and limits nothing. Each
 session holds several GB of RAM; on WSL, Windows kills the whole VM when it runs out of commit, with
 nothing logged inside Linux. After such a crash, relaunch ONE session at a time and check it is up
 before the next. Lower it if the machine struggles; raise it only with RAM to spare.
@@ -132,7 +135,7 @@ team:
   safety_guards:    off
   context_window:   1m
   gate_slots:       2
-  max_sessions:     8
+  second_host:      <ssh-target>
   terminal:         auto
   interface:        cli             # cli | station
 ```

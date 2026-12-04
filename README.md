@@ -74,6 +74,7 @@ workflow; upgrade it, get the newly distilled lessons.
 | `scripts/sibling-shell.sh` | the respawn loop every tab the kit opens runs: starts `claude` as a child and, when `recycle-sibling.sh` leaves it a hand-off file, starts the next one in the same tab (crash-loop guard: two instant exits in a row stop it) |
 | `scripts/tmux-session.sh` | one command to start (or reach) the tmux session that holds the team: `--seat Orca --model 'opus[1m]'` opens the seat as the session's first window under `sibling-shell.sh`, then attaches; `--install-command orca` writes a launcher so a reboot costs one word (`--install-windows` adds a Windows `orca.cmd` and a Windows Terminal profile on WSL). Loads `scripts/tmux/agents.tmux.conf` (mouse, extended keys so Shift+Enter works, stable window names). No tmux installed: the seat runs in the current terminal. |
 | `scripts/seat-merge.sh` | the seat's merge path: `seat-merge.sh <branch> <READ-sha> "<message>"` merges **origin/<branch>** (never a local branch of that name) onto a fresh origin/main with `--no-ff`, runs your format check and checks on the MERGED tree, and pushes the checked sha only when all are green. Refuses a moved branch tip, a dirty tree, the shared checkout, a missing formatter, a second run in the same worktree; yields (bounded) to a waiting pusher's ticket; redoes the merge when only board/log commits landed meanwhile; removes the builder's worktree when provably idle. Config: a `seat_merge:` block in `docs/orchestration/ORCHESTRATION.md` (`format_cmd`, `install_cmd`, repeatable `check: name \| globs \| command`, `allowed_paths`) or `SEAT_MERGE_*` env vars; see the script header. Needs `scripts/lib-builder-worktree.sh` and `scripts/lib-waiting-tickets.sh` beside it; `bootstrap.sh` and kit-init copy all three. |
+| `scripts/where-to-run.sh` | which machine takes the next session or job: the lower CPU load a core wins, a memory floor refuses, there is no session cap; `--status`, `--set-second <ssh target>`, `--check-second` |
 | `scripts/fast-path.sh` · `nightly-main.sh` · `nightly-schedule.sh` · `release-check.sh` · `gate-priority.sh` | the fast path (on by default; `[slow]` checks run at night instead of before each merge), the nightly full run on main and its cron entry, the release check, and the priority-list writer: see "Fast path and the nightly full run" below. Need `lib-fast-path.sh` and `lib-kit-home.sh` beside them. |
 | `scripts/pending-work.sh` | the seat's poll for built work that never reached main (`bash scripts/pending-work.sh [--json]`, exit 0 clean / 3 listed): rows whose board text says READ PASS / GREEN-FINAL (or your approval word) but whose branch is not on origin/main (cherry-picked and superseded branches are skipped), stalled branches, a GREEN-FINAL commit that is on no remote, and recent branches cut from a stale main. Read-only. Hooks (`pending_work:` block in ORCHESTRATION.md, or `PENDING_*` env): board and archive paths, the row-id regex, which commit prefixes are docs-only |
 | `scripts/lib-launch.sh` | the shared launcher both scripts source: detects the terminal backend — `tmux` (already inside tmux), `wsl-wt` / `wsl-conhost` (Windows + WSL), `macos-iterm` / `macos-terminal`, `gitbash-cmd`, `linux-<emulator>` (gnome-terminal, konsole, xfce4-terminal, kitty, alacritty, wezterm, foot, xterm, `$TERMINAL`, x-terminal-emulator), `tmux-detached` (SSH / headless), else `manual` (prints the commands, exits 2). Override: `--terminal` flag > `terminal:` in the team block > auto |
@@ -194,8 +195,32 @@ pass line → update the board, release the fence → deploy only via the exclus
 row claim, in wave trains. Full sessions retro, reply "retro complete", and are recycled.
 Every rule traces to a paid-for incident — see `docs/LESSONS.md`.
 
+## A second machine
+
+The kit can run sessions on two machines. There is no session cap: the CPU load decides where a launch goes, and
+available memory decides whether it may start.
+
+- **The rule.** `bash scripts/where-to-run.sh session` prints `here` or `second`: the machine with the lower load a
+  core (the 1-minute load average divided by the cores). A machine with less available memory than the larger of 15% of
+  its memory and 3072 MB takes nothing new, and nothing overrides that. `bash scripts/where-to-run.sh --status` shows
+  both machines.
+- **The launch.** `bash scripts/recycle-sibling.sh <Name>` asks that rule for a name that does not run yet.
+  `--host <ssh target>` names the second machine yourself; `--here` keeps the session on this one. A session that
+  already runs is recycled where it is.
+- **Setup.** Run `/orcastration-kit:kit-init` again and answer "an additional server", or do it by hand:
+  1. On this machine: `ssh-keygen -t ed25519` (only if you have no key), then `ssh-copy-id you@address`.
+  2. On the second machine: install `tmux`, `python3` and Claude Code, run `claude` once and sign in, and clone the
+     project to the same place under your home folder.
+  3. On this machine: `bash scripts/where-to-run.sh --set-second you@address`, then
+     `bash scripts/where-to-run.sh --check-second`. It names every step that is still missing.
+- **What works today.** Both machines must be Linux or WSL: the load reading comes from `/proc`. On another system
+  the script says so in one line and every session starts on this machine, as before. A Windows machine joins through
+  WSL. A Mac as the second machine is not supported yet. Checks (gates) still run on the machine that starts them.
+- **Attach to a session on the second machine:** `ssh you@address`, then `tmux attach`.
+
 ## What's new
 
+v0.21.0: two machines and no session cap. `scripts/where-to-run.sh` sends the next session or job to the machine with the lower CPU load a core, and a memory floor refuses a launch a machine cannot carry; `recycle-sibling.sh --host <ssh target>` starts a session on the second machine; `kit-init` walks you through adding it. `max_sessions` no longer limits anything. See "A second machine" below.
 v0.20.0: the Orcastration Station installs without Rust: a release workflow builds `observatory.exe` and the Linux bridge, and `station/scripts/install-prebuilt.sh` downloads, verifies and installs them; both installers ask for the install folder; build from source stays an equal option. See Orcastration Station below.
 
 v0.19.0: the kit runs in fast path mode by default (a check marked `[slow]` waits for the nightly full run); see Fast path below, and `bash scripts/fast-path.sh off` for strict mode.
@@ -227,7 +252,7 @@ v0.9.0: Team mode (a seat + siblings) is the default start; Solo is now Practice
 v0.8.2: the status HUD's WORK/QUIET chip shows only where the quiet-mode script exists, explains itself, and shows a failed press in red.
 v0.8.1: the guide's loop diagram fits phones, and the guide explains `LAUNCH_LIVE_RECHECK` (a refused recycle).
 v0.8.0: release trains (`assemble-train`, `audit-train`) and a `deploy_policy` setting (ask or auto-when-green),
-the gate throttle and quiet mode, a session cap (`max_sessions`), non-blocking questions, the lean
+the gate throttle and quiet mode, a session cap (`max_sessions`; replaced in v0.21.0 by placement by load), non-blocking questions, the lean
 `orient-brief` start, a recycle that refuses while the old session still has live shells, the optional
 status HUD plugin, and a guide to the whole loop: [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md). Details in `CHANGELOG.md`.
 v0.7.0: recycling in place. A recycled session now restarts in the SAME terminal tab (a respawn wrapper, `scripts/sibling-shell.sh`, runs

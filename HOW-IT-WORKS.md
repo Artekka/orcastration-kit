@@ -101,11 +101,11 @@ Each piece has the same three parts.
 
 ### Multi-account and the session cap
 
-**What it does:** Optional: one team can use several Claude Code accounts (a config directory per account, `--account N` on the launch scripts). You also pick a cap on concurrent sessions that your machine can carry, and relaunch one session at a time after a crash.
+**What it does:** Optional: one team can use several Claude Code accounts (a config directory per account, `--account N` on the launch scripts). There is no cap on concurrent sessions: a launch goes to the machine with the lower CPU load (this one, or a second one you add), and a machine short of memory takes nothing new. After a crash, relaunch one session at a time.
 
 **Why it exists:** Usage limits are per account, and memory is per machine: too many sessions together once exhausted a host and took every session down at once.
 
-**The knob:** `docs/MULTI-ACCOUNT.md`, `--account` on `scripts/start-team.sh` and `scripts/recycle-sibling.sh`, `siblings` and `max_sessions` in the team block (unset = no check; the launch scripts warn before one more session would pass it).
+**The knob:** `docs/MULTI-ACCOUNT.md`, `--account` on `scripts/start-team.sh` and `scripts/recycle-sibling.sh`, `siblings` and `second_host` in the team block, `scripts/where-to-run.sh --status`, and `--host` or `--here` on `scripts/recycle-sibling.sh`.
 
 ### Non-blocking questions
 
@@ -139,7 +139,7 @@ Nothing in the kit is sacred. This is the order to tune things, what to drop whe
 | Model per lane | `model` / `effort` | Strong model for risky rows and every READ, a cheaper one for mechanical rows |
 | Deploy policy | the `Deploy` block + `deploy_policy` | Ask first, until you trust the gate |
 | Question mode | `questions:` in `templates/ORCHESTRATION.md` | Non-blocking: keeps the team moving while you are away |
-| Session cap | `max_sessions` + `siblings` | Start at 3 to 4 on a laptop, and measure memory before raising it |
+| Sessions and machines | `siblings` + `second_host` | Start at 3 to 4 on a laptop; add sessions while `scripts/where-to-run.sh --status` shows load and memory to spare |
 
 ### What is safe to drop
 

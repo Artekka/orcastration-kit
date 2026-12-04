@@ -68,6 +68,11 @@ grep -q 'sibling-shell.sh' "$ROOT/scripts/recycle-sibling.sh" && ok || bad "recy
 bash "$BS" "$TMP/dry3" --dry-run 2>&1 | grep -q '^\[bootstrap\] CREATE scripts/sibling-shell.sh' && ok || bad "dry-run did not list sibling-shell.sh"
 grep -q 'pending-work.sh tmux-session.sh tmux/agents.tmux.conf sibling-shell.sh retro-worktrees.sh docker-cache-cap.sh gate-disk-guard.sh bottleneck-watch.sh lib-prompt-dialog.sh main-checkout-sync.sh sync-main-checkout.sh launched_window.py lib-model-tag.sh lib-git-retry.sh lib-conflict-markers.sh lib-mono-clock.sh lib-disk-sweep-launch.sh disk-sweep.sh disk-sweep-cron.sh fast-path.sh lib-fast-path.sh nightly-main.sh nightly-schedule.sh release-check.sh gate-priority.sh worktree-discard.sh lib-worktree-save.sh; do SRC' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not install sibling-shell.sh"
 grep -q 'chmod +x .*scripts/sibling-shell.sh' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not chmod sibling-shell.sh"
+# where-to-run.sh and its worker (v0.21.0): copied by both installers, the front made executable
+[ -x "$P/scripts/where-to-run.sh" ] && ok || bad "where-to-run.sh not copied or not executable"
+[ -f "$P/scripts/where_to_run.py" ] && ok || bad "where_to_run.py not copied"
+grep -q 'recycle-sibling.sh where-to-run.sh where_to_run.py ' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not copy where-to-run.sh and where_to_run.py"
+grep -q 'chmod +x .*scripts/where-to-run.sh' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not chmod where-to-run.sh"
 # lib-model-tag.sh is sourced from its own directory by lib-launch.sh and sibling-shell.sh: it must install with them
 [ -f "$P/scripts/lib-model-tag.sh" ] && ok || bad "lib-model-tag.sh was not installed"
 bash "$BS" "$TMP/dry3" --dry-run 2>&1 | grep -q '^\[bootstrap\] CREATE scripts/lib-model-tag.sh' && ok || bad "dry-run did not list lib-model-tag.sh"

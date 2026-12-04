@@ -23,7 +23,7 @@ pin "ToolSearch preload in retro" skills/retro/SKILL.md "select:SendMessage"
 pin "tested Claude Code version" $G "Tested on Claude Code 2.1.296."
 for row in "recycle-sibling.sh\` exits 3" "prints \`NO BANNER\`" "Gates never start" "The hooks do nothing" "SendMessage / ListAgents is not available"; do pin "troubleshooting: $row" $G "$row"; done
 pin "kit-init platform check" skills/kit-init/SKILL.md "**Platform check"
-pin "max_sessions in the overlay" $T "max_sessions:     8"
+pin "second_host in the overlay" $T "second_host:      <ssh-target>"
 # One way to run the kit (0.10.0): Team is the only mode. The start question's FIRST option is the team start; the
 # practice (Solo) mode is gone and must not come back in the README, kit-init, the guide or the glossary.
 K=skills/kit-init/SKILL.md; R=README.md

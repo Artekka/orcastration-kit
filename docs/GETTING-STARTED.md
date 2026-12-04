@@ -183,7 +183,7 @@ you, the seat says so.
 every deploy. Say "deploy on your own when green" to switch to `auto-when-green`: a train whose rows all passed
 their independent check and whose gate is green ships without a question, and the seat tells you what shipped.
 **Questions:** with `questions: non-blocking` the seat asks in plain text, keeps everything else moving and
-re-asks when you next type; the default `blocking` waits at the prompt. **Session cap:** `max_sessions` in the
+re-asks when you next type; the default `blocking` waits at the prompt. **No session cap:** `scripts/where-to-run.sh` places a launch by CPU load and refuses it under a memory floor, on one machine or two (README, "A second machine"). Before v0.21.0: `max_sessions` in the
 team block warns before a launch would pass the number of sessions your machine can carry.
 
 **Check the sessions can hear each other** (once, after the windows open): in the seat window ask
@@ -309,7 +309,7 @@ and it will make the change for you. For example:
 | "rename the siblings to Worker1…" | `prefix:` in the `team:` block (then recycle the old windows) |
 | "deploy on your own when the train is green" / "ask me before deploying" | `deploy_policy: auto-when-green` / `ask` in the Deploy section of `ORCHESTRATION.md` |
 | "ask me questions without blocking" / "go back to blocking questions" | `questions: non-blocking` / `blocking` in `ORCHESTRATION.md` |
-| "cap the team at 6 sessions" | `max_sessions: 6` in the `team:` block |
+| "add my second machine" | `bash scripts/where-to-run.sh --set-second you@address`, then `--check-second` |
 | "install the status HUD" / "turn the HUD off" | `claude plugin install status-hud@artekka-kits`, then `/hud off` to hide it |
 | "our tests run with `make check` now" | the Gate section of `docs/orchestration/ORCHESTRATION.md` |
 | "deploy with `npm run release`" | the Deploy section of `ORCHESTRATION.md` |
