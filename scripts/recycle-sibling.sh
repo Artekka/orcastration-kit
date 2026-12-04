@@ -112,13 +112,14 @@ if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ]; then
   launch_cap_warn 1
   if [ -f "$WHERE" ]; then
     wrc=0
-    if [ "$HERE_ONLY" = 1 ]; then wline="$(bash "$WHERE" session --on here)" || wrc=$?
-    else wline="$(bash "$WHERE" session)" || wrc=$?; fi
+    # A dry run changes nothing on disk: WTR_DRY=1 makes where-to-run.sh answer without a state folder or a cache write.
+    if [ "$HERE_ONLY" = 1 ]; then wline="$(WTR_DRY="$DRY" bash "$WHERE" session --on here)" || wrc=$?
+    else wline="$(WTR_DRY="$DRY" bash "$WHERE" session)" || wrc=$?; fi
     case "$wrc" in
       4) echo "refusing to launch ${name}: ${wline#where-to-run: }. Nothing was launched." >&2; exit 73 ;;
       0) case "$HERE_ONLY:$wline" in
            0:"where-to-run: second "*)
-             HOST="$(bash "$WHERE" --second-host 2>/dev/null)" || HOST=""
+             HOST="$(WTR_DRY="$DRY" bash "$WHERE" --second-host 2>/dev/null)" || HOST=""
              case "$HOST" in ''|-*|*[!A-Za-z0-9._@:-]*) HOST=""; echo "recycle: ${wline}, but no ssh target for the second machine is known; launching ${name} here" >&2 ;;
                *) echo "recycle: ${wline}: launching ${name} on ${HOST} (--here keeps it on this machine)" >&2 ;; esac ;;
          esac ;;
@@ -130,7 +131,7 @@ if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ]; then
   [ -n "$HOST" ] || where_note here
 fi
 if [ -n "$HOST" ]; then
-  rrepo="$(bash "$WHERE" --second-repo 2>/dev/null)" || rrepo=""
+  rrepo="$(WTR_DRY="$DRY" bash "$WHERE" --second-repo 2>/dev/null)" || rrepo=""
   [ -n "$rrepo" ] || { echo "recycle: cannot tell where the project is on ${HOST} (scripts/where-to-run.sh --second-repo); set second_repo in the team block" >&2; exit 70; }
   # The far side gets every argument except the ones that name THIS machine's choices (--host, --repo, --dry-run),
   # plus --here so it never hops again. $rrepo may hold a literal $HOME for the far shell to expand: double quotes.

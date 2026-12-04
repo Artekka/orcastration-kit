@@ -209,8 +209,23 @@ def state_dir():
     d = os.environ.get("WTR_DIR")
     if not d:
         raise Stop(70, "where-to-run: no state folder (WTR_DIR); run this through scripts/where-to-run.sh")
-    os.makedirs(d, exist_ok=True)
     return d
+
+
+def dry():
+    """WTR_DRY=1: a launcher's dry run asks. The answer is the same; nothing is written, not even the state folder."""
+    return os.environ.get("WTR_DRY") == "1"
+
+
+def write_state(name, text):
+    if dry():
+        return
+    d = state_dir()
+    os.makedirs(d, exist_ok=True)
+    tmp = os.path.join(d, name + ".%d.tmp" % os.getpid())
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, os.path.join(d, name))
 
 
 def valid(reading):
@@ -243,10 +258,7 @@ def second_reading(host):
         return None
     if not valid(reading):
         return None
-    tmp = cache + ".%d.tmp" % os.getpid()
-    with open(tmp, "w") as f:
-        json.dump({"host": host, "at": now(), "reading": reading}, f)
-    os.replace(tmp, cache)
+    write_state("second.json", json.dumps({"host": host, "at": now(), "reading": reading}))
     return reading
 
 
@@ -277,10 +289,7 @@ def note(machine):
     except OSError:
         pass
     keep.append("%d %s" % (now(), machine))
-    tmp = path + ".%d.tmp" % os.getpid()
-    with open(tmp, "w") as f:
-        f.write("\n".join(keep) + "\n")
-    os.replace(tmp, path)
+    write_state("notes", "\n".join(keep) + "\n")
 
 
 def per_core(reading, machine):

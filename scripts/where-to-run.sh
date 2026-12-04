@@ -36,12 +36,15 @@
 #   still start here) · 70 broken setup
 # Seams (same-user, for tests; not a security boundary): WTR_DIR (the state folder), WTR_PROC_ROOT (a fake /proc),
 # WTR_SSH (the ssh program), WTR_REPO (the project folder), WTR_NOW (epoch), WTR_DSTATE_GAP (seconds between the two
-# D-state looks, default 1).
+# D-state looks, default 1), WTR_DRY=1 (a launcher's dry run asks: the same answer, nothing is written).
 set -u
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 command -v python3 >/dev/null 2>&1 || { echo "where-to-run: python3 is not installed, so placement by load is off; sessions still start on this machine" >&2; exit 69; }
-if [ -z "${WTR_DIR:-}" ]; then
+if [ -z "${WTR_DIR:-}" ] && [ "${WTR_DRY:-}" = 1 ]; then
+  # A launcher's dry run asks: read the state folder if it is there, make and heal nothing (kit_home may do both).
+  export WTR_DIR="${KIT_RUNTIME_DIR:-$HOME/.orcastration-kit/runtime}/where-to-run"
+elif [ -z "${WTR_DIR:-}" ]; then
   # shellcheck source=lib-kit-home.sh
   . "$HERE/lib-kit-home.sh"
   if [ -n "${KIT_RUNTIME_DIR:-}" ]; then RT="$KIT_RUNTIME_DIR"; else RT="$(kit_home)" || exit 70; RT="$RT/runtime"; fi
