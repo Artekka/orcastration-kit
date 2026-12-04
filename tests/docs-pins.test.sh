@@ -158,5 +158,10 @@ for sc in pending-work.sh bottleneck-watch.sh main-checkout-sync.sh; do
   pin "orchestrate poll names $sc" $O "bash scripts/$sc"
   [ -f "$ROOT/scripts/$sc" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL the poll names scripts/$sc but it does not ship"; }
 done
+pin "falsify: mutate the guarded value itself" skills/falsify/SKILL.md "| **Mutate the guarded value itself** —"
+pin "falsify: a refusal case is refused for its own reason" skills/falsify/SKILL.md "**A refusal case is refused for its own reason.** It asserts the message names the bad input"
+pin "falsify: print the plant at the moment of the read" skills/falsify/SKILL.md "Print the planted or measured value at the moment the check reads it"
+pin "falsify: mutants run on a copy, never the working tree" skills/falsify/SKILL.md "Run on a \`git archive <sha>\` copy or a throwaway worktree, never the working tree"
+pin "falsify: name the second paths before predicting red" skills/falsify/SKILL.md "Before predicting red, name every second path doing the same work"
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
