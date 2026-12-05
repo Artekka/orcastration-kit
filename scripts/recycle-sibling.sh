@@ -24,7 +24,7 @@
 #
 # Usage:
 #   scripts/recycle-sibling.sh [--dry-run] [--mode normal|accept-edits|auto] [--account N|DIR]
-#                              [--model M] [--effort E] [--new-tab] [--force|--force-children]
+#                              [--model M] [--effort E] [--new-tab] [--force|--force-children] [--discard-input]
 #                              [--terminal BACKEND|auto|list] [--repo DIR] [--host TARGET | --here] [--brief-current]
 #                              <Name> [prompt]
 #     prompt defaults to /orcastration-kit:orient, or /orcastration-kit:orchestrate for the seat.
@@ -55,6 +55,12 @@
 #     it is SIGTERMed, so the script REFUSES (exit 3) and lists them while any are running. Wait for them,
 #     or have the session stop them; --force (alias --force-children) recycles anyway. Subagents are invisible to this check: the
 #     session's "retro complete" must say none are running. --dry-run lists the live shells too.
+#     Unsent input: text typed in the old session's input box and not yet sent would be lost, so the script reads the
+#     box first (the old claude's tmux pane, from its own environment; scripts/input_box.py parses it) and REFUSES
+#     (exit 74, nothing killed or launched), printing the first 80 characters. --discard-input recycles anyway, for a
+#     caller who checked. The box is read twice: before anything is touched, and again right before the hand-off file
+#     or the new window. A box that cannot be read (not in tmux, a failed capture, a dialog on screen) warns and goes
+#     on, so a hung session can still be recycled. A dry run does not read it.
 #   scripts/recycle-sibling.sh Orca          # seat self-recycle
 #   scripts/recycle-sibling.sh Sib2 --model 'sonnet[1m]' --effort high
 #   DRY_RUN=1 scripts/recycle-sibling.sh <Name>   # same as --dry-run; prints `mode: in-place|new-tab`
@@ -72,7 +78,7 @@ orig_args=("$@")   # the detached copy of a self-recycle re-runs with exactly th
 
 usage() { sed -n '/^# Usage:/,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
-DRY=0; [ -z "${DRY_RUN:-}" ] || DRY=1; FORCE_NEW_TAB=0; FORCE=0; BRIEF_CURRENT=0; REPO=""; MODE=""; TERM_OPT=""; ACCOUNT=""; MODEL=""; EFFORT=""; MODEL_SET=0; EFFORT_SET=0; HOST=""; HERE_ONLY=0; args=()
+DRY=0; [ -z "${DRY_RUN:-}" ] || DRY=1; FORCE_NEW_TAB=0; FORCE=0; BRIEF_CURRENT=0; DISCARD_INPUT=0; REPO=""; MODE=""; TERM_OPT=""; ACCOUNT=""; MODEL=""; EFFORT=""; MODEL_SET=0; EFFORT_SET=0; HOST=""; HERE_ONLY=0; args=()
 # A flag whose value is missing is exit 64 like a bad value (`${1:?}` would exit 1).
 need_value() { [ "$1" -ge 2 ] || { echo "$2 needs a value: $3" >&2; exit 64; }; }
 while [ $# -gt 0 ]; do
@@ -84,6 +90,7 @@ while [ $# -gt 0 ]; do
     --here) HERE_ONLY=1 ;;
     --force|--force-children) FORCE=1 ;;
     --brief-current) BRIEF_CURRENT=1 ;;
+    --discard-input) DISCARD_INPUT=1 ;;
     --repo) shift; REPO="${1:?--repo needs a directory}" ;;
     --mode) shift; MODE="${1:?--mode needs normal|accept-edits|auto}" ;;
     --account) shift; ACCOUNT="${1:?--account needs a number (1, 2, 3...) or a config directory}" ;;
@@ -320,6 +327,42 @@ if [ -n "$brief_stale" ]; then
   } >&2
   exit 3
 fi
+# Unsent text in the old session's input box (see "Unsent input" in the header). Pure parser (input_box.py); the capture is
+# the one tmux call. Read before the first side effect and once more right before it (the callers below).
+check_input() {
+  local pid envs sock pane shot text rc why box
+  [ "$DRY" -eq 0 ] || return 0
+  box="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/input_box.py"
+  for pid in $old; do
+    kill -0 "$pid" 2>/dev/null || continue
+    envs="$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null || true)"
+    sock="$(sed -n 's/^TMUX=//p' <<<"$envs")"; sock="${sock%,*,*}"
+    pane="$(sed -n 's/^TMUX_PANE=//p' <<<"$envs")"
+    why=""
+    if [ -z "$sock" ] || [ -z "$pane" ]; then why="claude ${pid} is not in a tmux pane"
+    elif ! command -v tmux >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then why="tmux or python3 is missing"
+    elif ! shot="$(timeout 5 tmux -S "$sock" capture-pane -p -e -t "$pane" 2>/dev/null)"; then why="tmux capture-pane failed for pane ${pane}"
+    else
+      rc=0
+      text="$(printf '%s\n' "$shot" | python3 -I "$box")" || rc=$?
+      case "$rc" in
+        10) ;;
+        11) why="no input box on the screen of pane ${pane} (a dialog may be open)" ;;
+        0)
+          if [ "$DISCARD_INPUT" = 1 ]; then
+            echo "WARNING: --discard-input: recycling '${name}' over unsent text in its input box: ${text}" >&2
+          else
+            echo "refusing to recycle '${name}': its input box (tmux pane ${pane}) holds unsent text, which a recycle would lose. It starts: ${text}" >&2
+            echo "Wait until it is sent or cleared; a caller who checked passes --discard-input. Nothing was killed or launched." >&2
+            exit 74
+          fi ;;
+        *) why="the input box parser failed with exit ${rc}" ;;
+      esac
+    fi
+    [ -z "$why" ] || echo "WARNING: the input box of '${name}' was not read (${why}); unsent text there would be lost" >&2
+  done
+}
+check_input
 
 if [ "$detach" = yes ]; then
   # The copy's stdout/stderr go to a log, because this process (and the seat's tool call that holds it)
@@ -339,6 +382,7 @@ if [ "$mode" = in-place ]; then
   # A detached copy waits a beat first, so the seat's own tool call (which printed the log path and
   # returned) can reach its transcript before the SIGTERM below ends that session.
   [ -z "${RECYCLE_DETACHED:-}" ] || sleep "${RECYCLE_DETACH_DELAY:-2}"
+  check_input   # again, right before the hand-off file and the SIGTERM
   rc=0; launch_recycle_inplace "$name" "$prompt" "$old" "$wrapper_pid" || rc=$?
   case "$rc" in
     0) echo "fresh ${name}: ${LAUNCH_FRESH} · mode: in-place$(launch_account_note) · model ${LAUNCH_MODEL} · SIGTERM old: ${old} · $(date '+%H:%M:%S %Z')"
@@ -353,6 +397,7 @@ if [ "$LAUNCH_FORCED" = 1 ] && [ "$LAUNCH_AVAILABLE" = 0 ]; then
 fi
 if [ "$LAUNCH_BACKEND" = manual ]; then manual_help; exit 2; fi
 
+check_input   # again, right before the new window (after an in-place timeout the old claude may be gone: skipped)
 if ! launch_open "$name" "$prompt" "$old"; then
   echo "no fresh '$name' process appeared; the old one is left running: ${old:-none}" >&2
   exit 1
