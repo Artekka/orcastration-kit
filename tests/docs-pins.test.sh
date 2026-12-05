@@ -14,6 +14,9 @@ T=templates/ORCHESTRATION.md; O=skills/orchestrate/SKILL.md; G=docs/GETTING-STAR
 pin "evidence dir in the overlay" $T "evidence dir:   ~/.orcastration-kit/scratch/<YYYY>/<Month>/<row>/"
 grep -n 'evidence dir:' "$ROOT/$T" | grep -q '/tmp' && { fail=$((fail+1)); echo "FAIL the evidence dir names /tmp"; } || pass=$((pass+1))
 pin "evidence dir in the brief template" templates/briefs/_TEMPLATE.md "the evidence dir (ORCHESTRATION.md), never \`/tmp\`"
+pin "secrets: list files, not folders" $T "**List the credential FILES, not the folders they live in.**"
+pin "secrets: the human runs the ssh step" $T "runs in their own terminal; a session asks for it and never reads the key itself"
+pin "secrets: the guard is off until uncommented" $T "the guard stays OFF until the human removes the \`#\`"
 pin "questions key, default blocking" $T "questions:      blocking"
 pin "question modes table" $O "| \`blocking\` (default) |"
 pin "non-blocking keeps a HUMAN QUEUE" $O "\`HUMAN QUEUE\` line"

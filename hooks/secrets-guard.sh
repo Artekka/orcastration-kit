@@ -210,6 +210,23 @@ expand() {  # ~ and $HOME -> the home directory; trailing / dropped (the as-writ
   printf '%s' "${p%/}"
 }
 hit=""
+names_path() {  # <text> <path form>: the text holds the path itself, not a longer name that starts with it (secrets vs secretsfile):
+  # after the match comes the end of the text or a character that cannot continue a file name ("/", a space, a quote, ; | ...)
+  local rest="$1" form="$2" after c
+  while [[ $rest == *"$form"* ]]; do
+    after="${rest#*"$form"}"; c="${after:0:1}"
+    if [ -z "$c" ] || [[ ! $c =~ [A-Za-z0-9_.@%+~-] ]]; then return 0; fi
+    rest="$after"
+  done
+  return 1
+}
+git_ignored() {  # <normalized entry> <search root>: does git ignore the entry? Grep skips ignored files too, so a sweep over a root
+  # that holds an ignored entry reads nothing from it (a root outside any repo, or an entry git tracks, is not ignored).
+  local x="$1" root="$2"
+  [ "$root" != / ] && [ -d "$root" ] || return 1
+  [ -d "$x" ] && x="$x/"
+  git -C "$root" check-ignore -q -- "$x" 2>/dev/null
+}
 guarded() {  # <normalized absolute path> [sweep] [no patterns]: inside, equal to, or (sweep) above a listed entry?
   local p="$1" sweep="${2:-0}" nopat="${3:-0}" x e
   while IFS=$'\t' read -r x e; do
@@ -217,7 +234,7 @@ guarded() {  # <normalized absolute path> [sweep] [no patterns]: inside, equal t
     case "$x" in
       *\**) [ "$nopat" = 1 ] && continue; case "$p" in $x) hit="$e"; return 0 ;; esac ;;
       *) case "$p" in "$x"|"$x"/*) hit="$e"; return 0 ;; esac
-         [ "$sweep" = 1 ] && { [ "$p" = / ] || case "$x" in "$p"/*) true ;; *) false ;; esac; } && { hit="$e"; return 0; } ;;
+         [ "$sweep" = 1 ] && { [ "$p" = / ] || case "$x" in "$p"/*) true ;; *) false ;; esac; } && { git_ignored "$x" "$p" && continue; hit="$e"; return 0; } ;;
     esac
   done <<<"$nentries"
   return 1
@@ -326,9 +343,10 @@ case "$tool" in
     [ -z "$what" ] && while IFS= read -r e; do
       [ -n "$e" ] || continue
       x="$(expand "$e")"; case "$x" in *\**) continue ;; esac   # patterns are checked on real paths only
+      case "$x" in /*) ;; *) continue ;; esac                    # a relative entry would match any text holding it: entries start with / or ~
       for form in "$x" "~/${x#"$home"/}" "\$HOME/${x#"$home"/}"; do
         case "$form" in "~/$x"|"\$HOME/$x") continue ;; esac     # x was not under home: skip the made-up forms
-        case "$body" in *"$form"*) hit="$e"; what="a command naming $form"; break 2 ;; esac
+        names_path "$body" "$form" && { hit="$e"; what="a command naming $form"; break 2; }
       done
     done <<<"$entries"
     # 2. a word of the command, normalized (relative ones against the working directory and each cd target),

@@ -81,6 +81,12 @@ variable, a symlink or a script is not seen).
 The block above is commented out on purpose: the guard stays OFF until the human removes the `#` from the
 `never_read:` line and from the entries they keep (replace the examples with real paths).
 
+**List the credential FILES, not the folders they live in.** Good entries: `~/.config/<app>/token.json`,
+`~/.netrc`, `~/.ssh/id_ed25519`, a locked archive, `*.pem`. Do not list `~/.claude/` or `~/.ssh/` as a folder:
+a session needs its own Claude Code settings and logs, and a listed `~/.ssh/` refuses every `ssh` command that
+names a host from `~/.ssh/config`. Anything that needs a listed key (an ssh login, a token) is a step the human
+runs in their own terminal; a session asks for it and never reads the key itself.
+
 To let ONE file under a listed path through (a key a tool must read), the human adds its exact path under
 `allow_read:`; it stays allowed until the line is removed. Only that file passes (Read, a Grep of that file, a
 Bash command naming it only as `NAME=<file> <program>`, `export NAME=<file>; <program>` or `cat <file> | wc -c`);

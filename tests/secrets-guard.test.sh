@@ -389,5 +389,34 @@ vwant deny Bash '{"command":"cd '"$H"' && cat .vault/token"}'
 vwant deny Bash '{"command":"cd /opt/x && cd '"$H"'/proj/src && cat ../../.vault/token"}'
 vwant deny Bash '{"command":"cd / && cat '"${H#/}"'/.vault/token"}'
 vwant allow Bash '{"command":"cd '"$H"'/proj && cat src/a.ts"}'
+# --- F2: a sweep (Grep) over a root that holds a listed entry git ignores is not refused: Grep skips ignored files too.
+#     A root that is no repo, or an entry git does not ignore, still refuses.
+R="$H/repo"; mkdir -p "$R/src" "$R/vault"; echo k > "$R/.env"; echo k > "$R/vault/token"; echo s > "$R/src/a.ts"; echo k > "$R/token.key"
+git -C "$R" init -q . ; printf '.env\nvault/\n' > "$R/.gitignore"
+IC="$TMP/ign.md"; printf '## Secrets\n\nnever_read:\n  - %s/.env\n  - %s/vault/\n' "$R" "$R" > "$IC"
+iwant() { SECRETS_GUARD_CONF="$IC" want "$@"; }
+iwant allow Grep '{"pattern":"KEY","path":"'"$R"'"}'
+iwant allow Grep '{"pattern":"KEY","path":"'"$R"'/src"}'
+iwant deny  Grep '{"pattern":"KEY","path":"'"$R"'/vault"}'
+iwant deny  Read '{"file_path":"'"$R"'/.env"}'
+iwant deny  Grep '{"pattern":"KEY","path":"'"$H"'"}'
+UC="$TMP/unign.md"; printf '## Secrets\n\nnever_read:\n  - %s/token.key\n' "$R" > "$UC"
+SECRETS_GUARD_CONF="$UC" want deny Grep '{"pattern":"KEY","path":"'"$R"'"}'
+# --- F3: a relative entry is dropped from the text check too (entries start with / or ~; a bare name would hit any text holding it)
+RC="$TMP/rel.md"; printf '## Secrets\n\nnever_read:\n  - secrets\n  - .env\n  - ~/.config/msm/secrets/\n' > "$RC"
+rwant() { SECRETS_GUARD_CONF="$RC" want "$@"; }
+rwant allow Bash '{"command":"ls secrets-old && cat notes.env.md"}'
+rwant allow Bash '{"command":"git log --oneline -- docs/secrets"}'
+rwant deny  Bash '{"command":"cat ~/.config/msm/secrets/api.key"}'
+cwant() { SECRETS_GUARD_CONF="$CONF" want "$@"; }
+# --- F4: the text check is a path match, not a prefix match: after the entry comes / or the end of the word
+cwant allow Bash '{"command":"cat ~/.config/msm/secretsfile"}'
+cwant allow Bash '{"command":"ls ~/.config/msm/secrets.old"}'
+cwant allow Bash '{"command":"cat '"$H"'/.config/msm/secrets-backup/x"}'
+cwant deny  Bash '{"command":"ls ~/.config/msm/secrets/"}'
+cwant deny  Bash '{"command":"cat ~/.config/msm/secrets; echo done"}'
+cwant deny  Bash '{"command":"cat \"$HOME/.config/msm/secrets\""}'
+cwant deny  Bash '{"command":"cat ~/.config/msm/secretsfile ~/.config/msm/secrets/api.key"}'
+cwant deny  Bash '{"command":"tar cf x.tar ~/.config/msm/secrets.tar.gpg"}'
 echo "secrets-guard: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
