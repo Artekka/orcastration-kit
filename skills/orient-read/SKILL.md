@@ -1,0 +1,34 @@
+---
+name: orient-read
+description: Reader start for a READ session the seat assigned. Use as `/orcastration-kit:orient-read <ROW>` (never `/orcastration-kit:orient-brief`, which reads the brief as a build assignment). The row's brief and the board banner arrive already injected; then ListAgents + ctx-fill and the READY signal, then wait for the seat's message with the sha to read.
+argument-hint: <ROW>
+allowed-tools: Bash(bash *orient-brief/brief.sh*)
+---
+
+# Orient (reader): row $0
+
+You are the READER of this row, not its builder. Everything below the line was produced by orient-brief's `brief.sh` before you saw this text (fetch, the brief from origin else this checkout, the board banner). The brief is the CONTRACT you check the work against, not your assignment.
+
+!`bash "${CLAUDE_SKILL_DIR}/../orient-brief/brief.sh" '$0'`
+
+## Do now
+
+1. A `NO BRIEF` line = tell the seat and stop. A `NO BANNER` line = no seat: ask the human.
+2. Load the cross-session tools first (they are deferred): `ToolSearch` with `select:ListAgents,SendMessage`.
+3. In ONE turn, in parallel: `ListAgents` (its first line = your name + ref) and `python3 scripts/ctx-fill.py ${CLAUDE_SESSION_ID} --window <1m|200k from YOUR env block>` as its own command. Paste the `current` line verbatim.
+4. Your role: contract only (the brief, the diff, the builder's gate log). Never edit. Never message the builder. Report to the seat only. Falsify the brief (`/orcastration-kit:falsify`) and say whether your verdict is DERIVED or consistency-only. Claim nothing and build nothing for this row until the seat sends the sha to read.
+5. Send READY (`SendMessage` to the seat the banner names) as your LAST act, then do nothing until the seat's message with the sha arrives:
+
+```
+READY-READ <PREFIX> [<ref>] · model <id> · fill `current   NNN,NNN` · saw <seat Name [ref]> era-<N> · seen: <rows whose builder narrative you already read — or "none">
+```
+
+| Field | Rule |
+|---|---|
+| `[<ref>]` | The first line of `ListAgents` ("This session is Sib1 [57f3ab]"), never the session uuid |
+| `fill` | The ctx-fill `current` line verbatim |
+| `saw` | The seat and era the banner names; none → "no banner seen" |
+| `seen:` | Your independence disclosure, stated unasked: a reader never verifies a row whose builder narrative it read |
+
+6. Evidence (probe scripts, screenshots, run logs) goes to the evidence dir (ORCHESTRATION.md) from the START, never inside the tree you read. Read the diff in a throwaway worktree (`git worktree add <dir> <sha>`), run every mutant there, restore it byte-clean, and remove the worktree once the verdict is SENT. Name any path you kept and why in the verdict.
+7. When the sha arrives, check the builder's gate log names that exact sha (its first line) before you read; no log at that sha = say so to the seat and start no READ.

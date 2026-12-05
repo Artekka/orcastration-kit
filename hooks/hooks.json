@@ -53,6 +53,11 @@
           },
           {
             "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/recycle-after-write-guard.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/secrets-guard.sh\"",
             "timeout": 10
           }
@@ -74,6 +79,17 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/secrets-guard.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/clock-time-guard.py\" || true",
             "timeout": 10
           }
         ]

@@ -27,7 +27,7 @@ import json, os, sys
 root = sys.argv[1]
 d = json.load(open(os.path.join(root, "hooks", "hooks.json")))
 cmds = [h["command"] for ev in d["hooks"].values() for blk in ev for h in blk["hooks"]]
-blocking = ("discard-guard", "pkill-full-guard", "prettier-dir-guard", "conflict-marker-guard", "sendmessage-sha-guard")
+blocking = ("discard-guard", "pkill-full-guard", "prettier-dir-guard", "conflict-marker-guard", "sendmessage-sha-guard", "recycle-after-write-guard")
 missing = [f for f in sorted(os.listdir(os.path.join(root, "hooks"))) if f.endswith((".py", ".sh")) and not any(f in c for c in cmds)]
 if missing:
     print("not registered in hooks.json:", missing); sys.exit(1)

@@ -10,7 +10,7 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
 P="$TMP/proj"; mkdir -p "$P/docs/orchestration" "$P/src" "$TMP/home"
-git -C "$P" init -q . && git -C "$P" -c user.email=t@example.test -c user.name=t commit -q --allow-empty -m init
+git -C "$P" init -q . && git -C "$P" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m init
 cp "$ROOT/templates/ORCHESTRATION.md" "$P/docs/orchestration/ORCHESTRATION.md"; : > "$P/docs/orchestration/.kit-hooks"
 echo x > "$P/src/a.ts"; echo y > "$P/cert.pem"
 call() {  # <tool> <json tool_input> -> deny | allow, from the real lookup (no SECRETS_GUARD_CONF seam)
