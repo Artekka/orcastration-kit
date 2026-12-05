@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What is typed and unsent in the Claude CLI input box of a captured tmux pane (`capture-pane -p -e`).
 
-The box, as the CLI (2.1.337) draws it: a rule of "─" at column 0, the input lines, a second rule. The first line starts
+The box, as Claude Code 2.1.322 draws it (the version the kit is tested on, see docs/GETTING-STARTED.md): a rule of "─" at column 0, the input lines, a second rule. The first line starts
 with the prompt mark ("❯" or, in shell mode, "!") and a no-break space; later lines are indented two spaces. A box taller
 than the CLI allows scrolls: its top rule reads "─── ↑ 31 more ───" and the first line has no mark. The placeholder and
 the ghost suggestion are drawn DIM (SGR 2); typed text never is.

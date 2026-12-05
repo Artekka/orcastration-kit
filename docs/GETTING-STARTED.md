@@ -15,7 +15,7 @@ Want the big picture first? [`HOW-IT-WORKS.md`](../HOW-IT-WORKS.md) explains the
 - The launch script picks how to open windows on your machine — see the per-OS notes below.
 - **A recent Claude Code** — run `claude update` first. The seat and siblings talk to each other
   with Claude Code's **built-in** SendMessage / ListAgents tools (nothing to install); they are
-  newer features, so an old version may not have them. **Tested on Claude Code 2.1.296.** The kit
+  newer features, so an old version may not have them. **Tested on Claude Code 2.1.322.** The kit
   relies on: cross-session SendMessage / ListAgents, plugin skills that run a command before the
   skill text loads (`/orcastration-kit:orient-brief`), and hooks that add context
   (PostToolUse / UserPromptSubmit, for the context guard).
@@ -39,6 +39,11 @@ window and asks you to close the old one yourself.
 Use Terminal or iTerm2. Windows open in **iTerm2** when you run the setup from iTerm2 (or it's
 running), else in **Terminal**. The first time, macOS asks whether your terminal may control
 Terminal/iTerm2 ("automation" permission) — allow it, or no windows appear.
+
+**Two safety checks need Linux or WSL and do nothing on macOS:** the `clock-time-guard` hook
+(it reads the seat name from `/proc`) and the recycle's unsent-text check (it reads the old
+session's pane from `/proc/<pid>/environ`; on macOS `recycle-sibling.sh` prints a warning that
+the input box was not read and recycles anyway).
 
 ### Linux
 

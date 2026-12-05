@@ -418,5 +418,9 @@ cwant deny  Bash '{"command":"cat ~/.config/msm/secrets; echo done"}'
 cwant deny  Bash '{"command":"cat \"$HOME/.config/msm/secrets\""}'
 cwant deny  Bash '{"command":"cat ~/.config/msm/secretsfile ~/.config/msm/secrets/api.key"}'
 cwant deny  Bash '{"command":"tar cf x.tar ~/.config/msm/secrets.tar.gpg"}'
+# --- the text check (step 1) is the only refusal here: step 2 reads "pre~/..." as one relative word that lands outside
+# the listed folder, so only the text match sees the path inside it. With step 1 switched off this case goes red.
+cwant deny  Bash '{"command":"echo pre~/.config/msm/secrets/api.key"}'
+cwant deny  Bash '{"command":"echo x$HOME/.config/msm/secrets/api.key"}'
 echo "secrets-guard: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

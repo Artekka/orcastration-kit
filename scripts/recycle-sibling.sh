@@ -59,7 +59,9 @@
 #     box first (the old claude's tmux pane, from its own environment; scripts/input_box.py parses it) and REFUSES
 #     (exit 74, nothing killed or launched), printing the first 80 characters. --discard-input recycles anyway, for a
 #     caller who checked. The box is read twice: before anything is touched, and again right before the hand-off file
-#     or the new window. A box that cannot be read (not in tmux, a failed capture, a dialog on screen) warns and goes
+#     or the new window. In a SELF-recycle the second read runs in the detached copy, after the caller is gone: an
+#     exit 74 there (text typed in the last seconds) reaches only the detach log, not the caller; the old session is
+#     left running and nothing is launched. A box that cannot be read (not in tmux, a failed capture, a dialog on screen) warns and goes
 #     on, so a hung session can still be recycled. A dry run does not read it.
 #   scripts/recycle-sibling.sh Orca          # seat self-recycle
 #   scripts/recycle-sibling.sh Sib2 --model 'sonnet[1m]' --effort high
