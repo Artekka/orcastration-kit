@@ -227,6 +227,7 @@ available memory decides whether it may start.
 
 ## What's new
 
+v0.22.0: the secrets guard (a project lists key files; sessions cannot read, search or name them), a recycle that refuses while you have typed text in the old session's input box, two more safety hooks (a write chained before a recycle; a clock time with no `date` run), the reader's start `orient-read`, and nine contributor fixes (see CHANGELOG).
 v0.21.0: two machines and no session cap. `scripts/where-to-run.sh` sends the next session or job to the machine with the lower CPU load a core, and a memory floor refuses a launch a machine cannot carry; `recycle-sibling.sh --host <ssh target>` starts a session on the second machine; `kit-init` walks you through adding it. `max_sessions` no longer limits anything. See "A second machine" below.
 v0.20.0: the Orcastration Station installs without Rust: a release workflow builds `observatory.exe` and the Linux bridge, and `station/scripts/install-prebuilt.sh` downloads, verifies and installs them; both installers ask for the install folder; build from source stays an equal option. See Orcastration Station below.
 
