@@ -353,7 +353,7 @@ check_input() {
             echo "WARNING: --discard-input: recycling '${name}' over unsent text in its input box: ${text}" >&2
           else
             echo "refusing to recycle '${name}': its input box (tmux pane ${pane}) holds unsent text, which a recycle would lose. It starts: ${text}" >&2
-            echo "Wait until it is sent or cleared; a caller who checked passes --discard-input. Nothing was killed or launched." >&2
+            echo "Wait until it is sent or erased; a caller who checked passes --discard-input. Nothing was killed or launched." >&2
             exit 74
           fi ;;
         *) why="the input box parser failed with exit ${rc}" ;;
