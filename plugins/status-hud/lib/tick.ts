@@ -53,7 +53,7 @@ export async function tick(
   for (const f of await io.list(c.statusDir)) {
     if (f.name.endsWith('.tmp') && now - f.mtimeMs > c.staleMs) await io.remove(`${c.statusDir}/${f.name}`)
   }
-  const quietMode = await quietModeOn(io, c, exists)
+  const quietMode = await quietModeOn(io, c, exists, cwd)
   if (ts.quietErr && ts.quietErr.until <= now) ts.quietErr = null
   return { now, selfId: own.id, sessions, host, quietMode, quietAvail: await quietAvailable(c, cwd, exists), quietErr: ts.quietErr }
 }

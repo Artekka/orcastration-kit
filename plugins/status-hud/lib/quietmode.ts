@@ -3,9 +3,9 @@ import type { Config } from './config'
 import { type Io, sh } from './io'
 
 /** null = not configured (the chip is hidden). */
-export async function quietModeOn(io: Io, c: Config, exists: (p: string) => Promise<boolean>): Promise<boolean | null> {
+export async function quietModeOn(io: Io, c: Config, exists: (p: string) => Promise<boolean>, cwd = ''): Promise<boolean | null> {
   if (c.quietFlagFile !== '') return exists(c.quietFlagFile)
-  if (c.quietStatusCmd !== '') return (await io.run(sh(c.quietStatusCmd), 10_000)).exitCode === 0
+  if (c.quietStatusCmd !== '') return (await io.run(sh(c.quietStatusCmd), 10_000, cwd || undefined)).exitCode === 0
   return null
 }
 

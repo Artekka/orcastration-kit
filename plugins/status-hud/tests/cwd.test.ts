@@ -37,3 +37,18 @@ test('the quiet chip\'s command runs in the session\'s directory, where its scri
   expect(w.cwds[i]).toBe('/x')
   expect(w.cwds.filter((c, j) => j !== i).every(c => c === '/home/u')).toBe(true)
 })
+
+test('the optional quiet status command runs in the session\'s directory like the on and off commands; the host commit command stays on home (any session may take that reading, so its directory is not the same twice)', { options: { quietModeFlagFile: '', quietModeStatusCmd: 'bash g.sh status', commitCmd: 'bash g.sh commit' } }, async ($, on) => {
+  const w = world(on)
+  w.files.set('/x/scripts/quiet-mode.sh', '')
+  await $.session.start(START)
+  await w.clock.advance(500)
+  await $.ui.mount({ plugin: 'status-hud', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  await w.clock.advance(3000)
+  await w.clock.advance(3000)
+  const at = (cmd: string) => w.ran.map((a, i) => (a[2] === cmd ? w.cwds[i] : null)).filter(c => c !== null)
+  expect(at('bash g.sh status').length).toBeGreaterThan(0)
+  expect(at('bash g.sh status').every(c => c === '/x')).toBe(true)
+  expect(at('bash g.sh commit').every(c => c === '/home/u')).toBe(true)
+  expect(w.cwds.filter((c, i) => w.ran[i]?.[2] !== 'bash g.sh status').every(c => c === '/home/u')).toBe(true)
+})
