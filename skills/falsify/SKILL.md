@@ -33,7 +33,7 @@ EOF
 git diff --numstat; git diff | grep '^[-+]' | grep -v '^[-+][-+]'
 
 # 5. RUN + OBSERVE UNFILTERED — read the FAIL names and counts in the raw output.
-#    Run on a `git archive <sha>` copy or a throwaway worktree, never the working tree or a `cp` of it; after any killed run, `git status` the tree.
+#    Run in the tree you mutated (steps 3-6 edit the working tree and restore it byte-clean), never in a `cp` of it that is not the tree the gate reads; after any killed run, `git status` the tree and restore before anything else.
 <test command> > <evidence dir>/mutant-N.log 2>&1   # the FULL log; same flags, env and mode as the gate
 grep -c '<fail marker>' <evidence dir>/mutant-N.log  # count reds from the whole file, then read them
 #    never score from tail/head, a summary list, or the exit code: a cut hides reds past it
