@@ -72,11 +72,14 @@ matched against the whole path. It is a speed bump for an agent, not a sandbox (
 variable, a symlink or a script is not seen).
 
 ```
-never_read:
-  - <e.g. ~/.config/<app>/secrets/>
-  - <e.g. ~/.config/<app>/secrets.tar.gpg>
-  - <e.g. *.pem>
+# never_read:
+#   - <e.g. ~/.config/<app>/secrets/>
+#   - <e.g. ~/.config/<app>/secrets.tar.gpg>
+#   - <e.g. *.pem>
 ```
+
+The block above is commented out on purpose: the guard stays OFF until the human removes the `#` from the
+`never_read:` line and from the entries they keep (replace the examples with real paths).
 
 To let ONE file under a listed path through (a key a tool must read), the human adds its exact path under
 `allow_read:`; it stays allowed until the line is removed. Only that file passes (Read, a Grep of that file, a
