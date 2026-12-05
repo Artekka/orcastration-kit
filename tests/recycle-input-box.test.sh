@@ -132,4 +132,25 @@ eq "R7 nothing launched" 0 "$(nlaunch)"
 eq "R7 two captures" 2 "$(cat "$SB/count")"
 stop_fake "$n"
 
+# R8. in place (the old claude runs under a sibling-shell wrapper): text typed after the first read refuses at the read right before
+#     the hand-off file and the SIGTERM; the old claude lives and no hand-off file was written
+sandbox; n=$(nameFor R8); FORBID=(FAKE_TERM_MODE=forbid "SB=$SB")
+cat > "$SB/bin/tmux" <<'T'
+#!/usr/bin/env bash
+case "$*" in *capture-pane*)
+  c=$(( $(cat "$SB/count" 2>/dev/null || echo 0) + 1 )); echo "$c" > "$SB/count"
+  if [ "$c" -ge 2 ]; then cat "$SB/late.txt"; else cat "$SB/early.txt"; fi ;; esac
+exit 0
+T
+chmod +x "$SB/bin/tmux"
+printf '%b\n' "${RULE}\n❯${NB}\x1b[2mTry x\x1b[0m\n${RULE}" > "$SB/early.txt"
+printf '%b\n' "${RULE}\n❯${NB}typed before the hand-off\n${RULE}" > "$SB/late.txt"
+stand_in_wrapper "w$n" "$n" "" "TMUX=$SB/fake.sock,1,0" "TMUX_PANE=%7"
+recycle "${FORBID[@]}" -- "$n"
+eq "R8 in place: the read before the hand-off refuses" 74 "$RC"; has "R8 shows the late text" "typed before the hand-off" "$ERR"
+alive "$SCPID" && ok || bad "R8 the old claude was killed"
+eq "R8 two captures" 2 "$(cat "$SB/count")"
+eq "R8 no hand-off file" 0 "$(ls "$SB/state" 2>/dev/null | grep -c '\.next$')"
+kill -KILL "$SCPID" 2>/dev/null
+
 finish
