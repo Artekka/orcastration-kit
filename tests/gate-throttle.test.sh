@@ -188,14 +188,34 @@ has "--log dirty: the log says why" "REFUSED dirty=1" "$(cat "$TMP/dirty.log")";
 (cd "$L" && timeout 20 bash "$GT" bash -c 'echo plain-ran' 2>/dev/null) | grep -q plain-ran && ok || bad "a plain run (no --log) on a dirty tree still runs"
 rm -f "$L/untracked"
 
-# 11a2. --log: a tree that changes DURING the run makes it void (exit 66): an edit or a commit while the gate runs
-err="$(cd "$L" && timeout 20 bash "$GT" --log "$TMP/void.log" bash -c 'echo mid > probe.txt; exit 0' 2>&1 >/dev/null)"; rc=$?
+# 11a2. --log: a tree that changes DURING the run makes it void (exit 66): an edit to a tracked file, or a commit, while the gate runs
+echo base > "$L/tracked.txt"; git -C "$L" add tracked.txt; git -C "$L" -c user.name=t -c user.email=t@example.com commit -q -m tracked
+err="$(cd "$L" && timeout 20 bash "$GT" --log "$TMP/void.log" bash -c 'echo mid >> tracked.txt; exit 0' 2>&1 >/dev/null)"; rc=$?
 [ "$rc" -eq 66 ] && ok || bad "--log changed tree: want exit 66, got $rc"
 has "--log changed tree: the log says VOID" "VOID: the tree changed during the run" "$(cat "$TMP/void.log")"
-has "--log changed tree: the log names the path" "probe.txt" "$(cat "$TMP/void.log")"
+has "--log changed tree: the log names the path" "tracked.txt" "$(cat "$TMP/void.log")"
 [ "$(tail -n 1 "$TMP/void.log")" = "exit 66" ] && ok || bad "--log changed tree: last line is not 'exit 66'"
 has "--log changed tree: stderr says VOID" "VOID" "$err"
-rm -f "$L/probe.txt"
+git -C "$L" checkout -q -- tracked.txt
+# a NEW untracked file made by the run is a warning, not a void: the code that was tested did not change
+err="$(cd "$L" && timeout 20 bash "$GT" --log "$TMP/new.log" bash -c 'echo out > build-output.txt; exit 0' 2>&1 >/dev/null)"; rc=$?
+[ "$rc" -eq 0 ] && ok || bad "--log new untracked file: want exit 0, got $rc"
+has "--log new untracked file: a WARNING line" "WARNING: the run left 1 new untracked path(s)" "$(cat "$TMP/new.log")"
+hasnt "--log new untracked file: no VOID" "VOID" "$(cat "$TMP/new.log")"
+has "--log new untracked file: the log names it" "build-output.txt" "$(cat "$TMP/new.log")"
+rm -f "$L/build-output.txt"
+# a log file INSIDE the repo (not ignored) is no change: not at the start (the redirect made it), not at the end (the run filled it),
+# and a log left by an earlier run does not refuse the next one
+err="$(cd "$L" && timeout 20 bash "$GT" --log "$L/gate-in-repo.log" bash -c 'echo ran-in-repo; exit 0' 2>&1 >/dev/null)"; rc=$?
+[ "$rc" -eq 0 ] && ok || bad "--log inside the repo: want exit 0, got $rc ($err)"
+sed -n 2p "$L/gate-in-repo.log" | grep -Eq 'dirty=0$' && ok || bad "--log inside the repo: the log itself was counted: $(sed -n 2p "$L/gate-in-repo.log")"
+hasnt "--log inside the repo: no VOID" "VOID" "$(cat "$L/gate-in-repo.log")"; hasnt "--log inside the repo: no WARNING" "WARNING" "$(cat "$L/gate-in-repo.log")"
+err="$(cd "$L" && timeout 20 bash "$GT" --log "$L/gate-in-repo.log" bash -c 'echo ran-again; exit 0' 2>&1 >/dev/null)"; rc=$?
+[ "$rc" -eq 0 ] && ok || bad "--log inside the repo, a log from an earlier run: want exit 0, got $rc ($err)"
+# ...but another untracked file beside it still refuses at the start
+: > "$L/stray"; (cd "$L" && timeout 20 bash "$GT" --log "$L/gate-in-repo.log" bash -c 'true' 2>/dev/null); rc=$?
+[ "$rc" -eq 65 ] && ok || bad "--log inside the repo, a stray untracked file: want exit 65, got $rc"
+rm -f "$L/stray" "$L/gate-in-repo.log"
 (cd "$L" && timeout 20 bash "$GT" --log "$TMP/void2.log" bash -c 'git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m mid' 2>/dev/null); rc=$?
 [ "$rc" -eq 66 ] && ok || bad "--log commit during the run: want exit 66, got $rc"
 (cd "$L" && timeout 20 bash "$GT" --log "$TMP/void3.log" bash -c 'exit 3' 2>/dev/null); rc=$?

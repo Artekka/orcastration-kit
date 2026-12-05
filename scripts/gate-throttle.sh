@@ -11,8 +11,10 @@
 #            ends with "exit <code>". The slot line stays on stderr.
 #            A tree with any changed or untracked path is REFUSED (exit 65, the log says why, the command
 #            does not run): gate evidence must name a committed tree. A plain run (no --log) is not checked.
-#            A tree that CHANGED during the run (another commit, or any changed or untracked path at the end)
-#            makes the run VOID (exit 66, the log says why): someone edited the tree the gate was testing.
+#            A tree that CHANGED during the run (another commit, or a changed tracked file at the end)
+#            makes the run VOID (exit 66, the log says why): someone edited the tree the gate was testing. A new
+#            untracked file at the end is a WARNING line in the log, not a void. The --log file itself is never
+#            counted (it may live inside the repo).
 # Killed while queued: a TERM, INT or HUP before the slot is held (an outer `timeout` counts the wait) prints
 #            "KILLED WHILE QUEUED after <N>s: the command never ran" on stderr and in the --log file, and exits
 #            143 (130 on INT, 129 on HUP). Without it an empty log and timeout's 124 read like a real timeout. Bound the work inside the
@@ -74,10 +76,20 @@ if [ "${1:-}" = --log ]; then
 fi
 [ $# -ge 1 ] || { echo "usage: gate-throttle.sh [--log <file>] <command> [args...]" >&2; exit 64; }
 # The command, logged when --log was given: commit and dirty count first, read now, exit code last.
+# The tree's changed paths, the --log file itself left out (it lives in the tree when the caller puts it there: the redirect
+# creates it before the first count and the run fills it before the last, and it is no edit of the code under test).
+# Args: --untracked-files=no|all.
+tree_status() {
+  local top abs spec=()
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
+  abs="$(cd "$(dirname "$log")" 2>/dev/null && pwd -P)/$(basename "$log")"
+  case "$abs" in "$top"/*) spec=(-- ":/" ":(top,exclude)${abs#"$top"/}") ;; esac
+  git status --porcelain "$1" "${spec[@]}" 2>/dev/null
+}
 run() {
   [ -z "$log" ] && { "$@"; return $?; }
   local rc dirty
-  dirty="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+  dirty="$(tree_status --untracked-files=all | wc -l | tr -d ' ')"
   if [ "${dirty:-0}" != 0 ]; then
     { echo "SHA $(git rev-parse HEAD 2>/dev/null || echo none)"
       echo "REFUSED dirty=$dirty: commit (or ignore) every changed and untracked path first; gate evidence names a committed tree"
@@ -85,18 +97,24 @@ run() {
     echo "gate-throttle: REFUSED: $dirty uncommitted or untracked path(s); --log is gate evidence, commit first" >&2
     return 65
   fi
-  local sha after_sha after_dirty
+  local sha after_sha after_dirty after_new
   sha="$(git rev-parse HEAD 2>/dev/null || echo none)"
   {
     echo "SHA $sha"
-    echo "started $(date +%H:%M:%S) dirty=$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+    echo "started $(date +%H:%M:%S) dirty=$(tree_status --untracked-files=all | wc -l | tr -d ' ')"
     "$@"; rc=$?
     after_sha="$(git rev-parse HEAD 2>/dev/null || echo none)"
-    after_dirty="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+    # VOID only for a HEAD change or an edit to a tracked file: those change the code the gate tested. A new untracked file
+    # (a build output, a scratch file the run wrote) is a warning, not a void.
+    after_dirty="$(tree_status --untracked-files=no | wc -l | tr -d ' ')"
+    after_new="$(tree_status --untracked-files=all | wc -l | tr -d ' ')"
     if [ "$after_sha" != "$sha" ] || [ "${after_dirty:-0}" != 0 ]; then
-      echo "VOID: the tree changed during the run (HEAD $sha -> $after_sha, dirty=$after_dirty at the end; command exit $rc): this run proves nothing; rerun on a tree nobody edits"
-      git status --porcelain 2>/dev/null | head -n 10
+      echo "VOID: the tree changed during the run (HEAD $sha -> $after_sha, tracked changes=$after_dirty at the end; command exit $rc): this run proves nothing; rerun on a tree nobody edits"
+      tree_status --untracked-files=no | head -n 10
       rc=66
+    elif [ "${after_new:-0}" != 0 ]; then
+      echo "WARNING: the run left $after_new new untracked path(s) in the tree (not a void: HEAD and every tracked file are unchanged)"
+      tree_status --untracked-files=all | head -n 10
     fi
     echo "exit $rc"
   } > "$log" 2>&1
