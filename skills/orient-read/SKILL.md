@@ -15,7 +15,7 @@ You are the READER of this row, not its builder. Everything below the line was p
 
 1. A `NO BRIEF` line = tell the seat and stop. A `NO BANNER` line = no seat: ask the human.
 2. Load the cross-session tools first (they are deferred): `ToolSearch` with `select:ListAgents,SendMessage`.
-3. In ONE turn, in parallel: `ListAgents` (its first line = your name + ref) and `python3 scripts/ctx-fill.py ${CLAUDE_SESSION_ID} --window <1m|200k from YOUR env block>` as its own command. Paste the `current` line verbatim.
+3. In ONE turn, in parallel: `ListAgents` (its first line = your name + ref) and `python3 scripts/ctx-fill.py ${CLAUDE_SESSION_ID}` as its own command (it reads your window from your launch line; add `--window` only if it prints UNKNOWN). Paste the `current` line verbatim.
 4. Your role: contract only (the brief, the diff, the builder's gate log). Never edit. Never message the builder. Report to the seat only. Falsify the brief (`/orcastration-kit:falsify`) and say whether your verdict is DERIVED or consistency-only. Claim nothing and build nothing for this row until the seat sends the sha to read.
 5. Send READY (`SendMessage` to the seat the banner names) as your LAST act, then do nothing until the seat's message with the sha arrives:
 
