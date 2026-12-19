@@ -376,7 +376,7 @@ A branch whose commits are all on main by cherry-pick or squash is "landed" and 
 branches are "tool" refs (add patterns in `docs/orchestration/branch-ledger-classes.txt`). `drop <branch> "<reason>"` is a dry
 run; `--apply` writes `refs/kit-keep/dropped/<branch>` and a `drops.tsv` line first, then deletes the origin branch (leased on the
 sha it saw), every worktree on it (the shared removal check; never `--force`) and the local branch, and prints the undo command.
-`drop --class landed "<reason>" --apply` clears every landed branch at once.
+`drop --class landed "<reason>" --apply` drops every landed branch at once.
 
 **Known limits of a save:** partial staging is flattened (the patch is taken against HEAD, so staged and unstaged edits come back
 as one unstaged change). Work inside a submodule and a rebase or merge in progress are not saved: such a tree is kept instead.

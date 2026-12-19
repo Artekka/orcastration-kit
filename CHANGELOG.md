@@ -23,7 +23,7 @@ Ported from the project the kit grew in (its changes since 0.22.0), made project
 **Launch**
 - **Changed: on WSL with tmux installed the team opens in a detached tmux session** (`tmux attach -t <repo>`), not Windows Terminal tabs: a session in a tmux pane is recycled in place. `terminal: wsl-wt` keeps tabs. kit-init recommends installing tmux on WSL and offers the one-word start (`tmux-session.sh --install-command`).
 - **Changed: `where-to-run.sh` decides on the CPU busy share** (percent of total compute, from `/proc/stat`), not the load average; an older second machine falls back to the load rule. ssh calls set keepalive, so a dead link ends in about 15 s.
-- **Changed: `ctx-fill.py` with no uuid measures the caller's own session** (from the session registry), also after `/clear`.
+- **Changed: `ctx-fill.py` with no uuid measures the caller's own session** (from the session registry), also after the session started over in the same terminal.
 - **Added: `recycle-sibling.sh` refuses an `orient-brief`/`orient-read` launch whose brief is not on origin** (exit 3; `RECYCLE_BRIEF_REASON` overrides).
 
 **Gate, merge, nightly**
