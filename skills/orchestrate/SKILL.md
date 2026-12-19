@@ -63,6 +63,7 @@ The seat chooses a session's model at launch; a recycled session **never inherit
 | Copy changes, mechanical sweeps, searches that only locate code | small tier, 200K window — `haiku` (never writes facts, see below) |
 
 - Launch: `bash scripts/recycle-sibling.sh <Name> [prompt] --model <m> [--effort <e>]`; `start-team.sh --model <m>` gives the whole team one model. The default when you pass nothing is the team block's `model:` in `ORCHESTRATION.md`, else `opus[1m]`.
+- **Where a launch goes** (no session cap; load and memory decide): `bash scripts/where-to-run.sh session` names the machine before a launch, and `recycle-sibling.sh` with neither `--host` nor `--here` asks it itself. The memory floor refuses a NEW session (exit 73) and nothing overrides it; a recycle of a running session adds none, so it is never refused or moved. Use the same script with `gate`, `browser` or `suite` before a heavy job.
 - **The small model never writes facts** — log entries, board entries, verdicts, measured numbers, SHAs. Small models invent them. Give it text to move, not claims to make.
 - Put the model on the row's brief so the builder, the verifier and the next seat can see what the lane was given.
 
@@ -85,6 +86,7 @@ The seat chooses a session's model at launch; a recycled session **never inherit
   - `bash scripts/pending-work.sh`: built work that never reached main. Exit 3 lists rows; route each one (merge, verify, fix round, or drop with a board note).
   - `bash scripts/bottleneck-watch.sh`: anything past its time budget (merge 55 min, gate 70, no merge on main 90, a pane stuck on a permission prompt, low free disk; budgets are env vars). Exit 3 = act this poll on every `OUTLIER:` line. It names what to CHECK and never kills; the seat decides.
   - `bash scripts/main-checkout-sync.sh`: fast-forwards the shared main checkout to origin/main so a fresh session loads current skills and scripts. It never stashes or forces, prints one line, and always exits 0.
+- **A long background job the seat starts runs detached:** `setsid nohup <command> > <log> 2>&1 < /dev/null &` (a nightly run, a sweep, a report job). A plain `&` child dies with the seat's shell at its next recycle. Read its log at the poll.
 - A correction that changes a builder's next hour goes in a **top-of-board banner**, not only a message.
 - **A knob beats etiquette** (LESSON 54). Before telling siblings "don't run X", check whether the toolchain runs X for them; if so the rule is unachievable — ship an env knob and announce it. "I didn't run X" ≠ "X didn't run".
 - **Keep a builder's hedges when you summarize** (LESSON 52). "A small piece of evidence" stays exactly that on the board.
@@ -107,6 +109,8 @@ Every hand-off edge (downstream consumes upstream output) and every high-risk cl
 **Validator seat (recommended):** one sibling (ORCHESTRATION.md → Validator) that **never builds** — READ, re-read, train/merge verification, falsification, measurement. A terminal that never builds is independent of every row. Others may READ when it's busy. Never hand the validator a build or fix round.
 
 **The contract also carries** (each omission has produced a wrong verdict): authorized exceptions you approved (fence extensions, bundled work) · "rebuild any enumeration from scratch, don't check the builder's" · for "output unchanged" claims, "compile/build base + head and compare" · the environment's false-signal shapes (killed background run = NON-result; crash after passing summaries ≠ red; pass summary + non-zero exit = REAL failure; never pipe the gate) · reference gate counts for main and the branch's base.
+
+**READ hand-off check (before the sha goes to a reader):** the builder's gate log names that exact sha, and origin's branch is at it: `git ls-remote origin refs/heads/<branch>` prints the sha. A different sha or no branch = the builder pushes first; origin not answering = wait and ask again. A reader handed an unpushed or ungated sha reads a tree no one else can see.
 
 Verdicts: **PASS** → reconcile. **DEVIATES/BROKEN** → findings to the SAME builder (fix-roundtrip) → scoped delta re-read; downstream blocked until PASS (LESSON 18). The subagent `verifier` (`/orcastration-kit:verify-feature`) remains the fallback when no independent sibling is free — say so on the row. **Context independence first, then model:** launch the verifier session on its lane's model (§3a — top tier for the high-risk classes) with `--model`; never trade a fresh context for a model match.
 
@@ -174,4 +178,5 @@ Retro-before-clear is a **handshake** (LESSON 24): order → explicit "retro com
 | `non-blocking` (the human opted in) | While any sibling work is in flight, never block: ask in plain text (options, a recommendation, what waits on it), send a push notification, and keep everything that does not depend on the answer moving. Keep open questions on a `HUMAN QUEUE` line in the banner; lead your next reply with it when the human types anything. A blocking prompt is still fine when the human is at the terminal and nothing else waits |
 
 - **Permission requests are a command, not prose.** First check the rule is not already there (`jq '.permissions.allow' .claude/settings.local.json`), then give ONE idempotent command the human pastes as `! <command>`, e.g. `jq '.permissions.allow |= (. + ["Bash(npm test:*)"] | unique)' .claude/settings.local.json > .claude/s.tmp && mv .claude/s.tmp .claude/settings.local.json`, plus one line on what it allows. Sessions never edit permission settings themselves, and never ask a sibling to run what their own permissions blocked.
+- **An answer is not applied until a row builds it.** Every answer that approves a change (a pick, a yes, a ruling on a design) gets a build row, or a note on an existing row, the same hour. At the poll, an answer older than an hour with no row is a finding: mint the row or write why none is needed.
 - The seat writes: board, briefs, reconciles, deploys, logs. It does **not** write feature code.

@@ -166,5 +166,21 @@ pin "falsify: a refusal case is refused for its own reason" skills/falsify/SKILL
 pin "falsify: print the plant at the moment of the read" skills/falsify/SKILL.md "Print the planted or measured value at the moment the check reads it"
 pin "falsify: one rule, the mutant runs in the tree it mutated" skills/falsify/SKILL.md "Run in the tree you mutated (steps 3-6 edit the working tree and restore it byte-clean)"
 pin "falsify: name the second paths before predicting red" skills/falsify/SKILL.md "Before predicting red, name every second path doing the same work"
+# 0.23.0 skills port: falsify restores without a raw git restore, proves a written fix red in a throwaway tree, and scores a
+# failed build VOID; the seat and the reader check origin's branch before a READ; an answer needs a row; long jobs run detached.
+F=skills/falsify/SKILL.md
+pin "falsify: red proof of a written fix in a throwaway worktree" $F "RED PROOF of a fix already written: in a THROWAWAY worktree"
+pin "falsify: put back a file of your own tree with worktree-discard" $F "bash scripts/worktree-discard.sh <your tree> -- <file>"
+[ -f "$ROOT/scripts/worktree-discard.sh" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL falsify names scripts/worktree-discard.sh but it does not ship"; }
+pin "falsify: restore from the saved bytes" $F "cp <evidence dir>/mutant-N.orig <file>"
+grep -qF -- 'git checkout -- <file> &&' "$ROOT/$F" && { fail=$((fail+1)); echo "FAIL falsify still restores with a raw git checkout (the discard guard refuses it on the dirty file)"; } || pass=$((pass+1))
+pin "falsify: a runner starts and ends on an empty status" $F "starts on an empty \`git status --porcelain\` and must end on one"
+pin "falsify: no raw restore inside a scratch runner" $F "Never put a raw restore in a scratch runner script"
+pin "falsify: a failed build scores VOID" $F "a failed build scores VOID"
+pin "orchestrate: READ hand-off checks origin's branch" $O "git ls-remote origin refs/heads/<branch>"
+pin "orient-read: the reader checks origin's branch" skills/orient-read/SKILL.md "git ls-remote origin refs/heads/<branch>"
+pin "orchestrate: an answer is not applied until a row builds it" $O "An answer is not applied until a row builds it."
+pin "orchestrate: long background jobs run detached" $O "setsid nohup <command> > <log> 2>&1 < /dev/null &"
+pin "orchestrate: where-to-run names the machine" $O "bash scripts/where-to-run.sh session"
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
