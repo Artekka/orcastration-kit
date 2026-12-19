@@ -13,7 +13,7 @@ The only authoritative source is the session's OWN system-prompt environment blo
 transcript CAN prove is a lower bound: a session that reached N tokens has a window >= N.
 
 Usage:
-    python3 scripts/ctx-fill.py                    # this session (from $CLAUDE_CODE_SESSION_ID)
+    python3 scripts/ctx-fill.py                    # this session (its claude registry id; see detect())
     python3 scripts/ctx-fill.py <session-uuid>     # a specific session
     python3 scripts/ctx-fill.py <path/to/x.jsonl>  # a specific transcript file
     python3 scripts/ctx-fill.py --all              # every session of this project, newest first
@@ -416,20 +416,48 @@ def run_on_host(host, rest):
     return r.returncode
 
 
+REGISTRY_SOURCE = "the claude session registry"
+
+
+def find_own_uuid_command():
+    """The ONE command that prints the caller's own session uuid on this machine: the first `claude` ancestor's live
+    registry file (<config>/sessions/<pid>.json) names the session, keyed by pid, so a twin started from the same folder
+    never answers. The path is derived from this file's own place."""
+    lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), "launched_window.py")
+    return "python3 " + shlex.quote(lib) + " | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"session_id\"])'"
+
+
+def no_source_hint():
+    return (
+        "Run this in the SAME shell as your Claude session; it prints your uuid (empty or None = no claude ancestor here):\n"
+        "  " + find_own_uuid_command() + "\n"
+        "or read the uuid from the scratchpad path in your own system prompt, or run /status in the session;\n"
+        "then: python3 scripts/ctx-fill.py <uuid>"
+    )
+
+
 def detect():
     """This session's transcript from an authoritative source -- or refuse. Never guess
-    (e.g. "most recently modified jsonl"): measuring the wrong object is not measuring."""
+    (e.g. "most recently modified jsonl"): measuring the wrong object is not measuring.
+
+    1. The first `claude` ancestor's live registry id (<config>/sessions/<pid>.json, scripts/launched_window.py): kept
+       current per pid, so a /clear, a resume or a twin's shell cannot make it name another session.
+    2. Only when there is no registry reading (no /proc, as on macOS, or no claude ancestor): CLAUDE_CODE_SESSION_ID, with
+       a warning. It is set once at launch and inherited by child processes, so after a /clear it can name the earlier
+       session; it never overrides the registry."""
+    reg = launched_window.from_env().get("session_id")
+    if isinstance(reg, str) and UUID_RE.match(reg):
+        path = find(reg)
+        if path:
+            return path, REGISTRY_SOURCE
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-    if UUID_RE.match(sid):
+    if not reg and UUID_RE.match(sid):
         path = find(sid)
         if path:
+            print("WARNING: no claude session registry here, so the id comes from CLAUDE_CODE_SESSION_ID; it is set at launch "
+                  "and can name an earlier session after a /clear. Pass the uuid to be sure.", file=sys.stderr)
             return path, "CLAUDE_CODE_SESSION_ID"
-    sys.exit(
-        "REFUSING TO GUESS: no authoritative session id in the environment.\n"
-        "Pass it explicitly:  python3 scripts/ctx-fill.py <uuid>\n"
-        "Your uuid is the path segment after the project slug in your scratchpad directory\n"
-        "(named in your own system prompt), or run /status in the session."
-    )
+    sys.exit("REFUSING TO GUESS: no authoritative session id (never the newest transcript).\n" + no_source_hint())
 
 
 def main():
