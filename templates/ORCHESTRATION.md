@@ -142,7 +142,7 @@ fail open on anything they cannot read. A human can still run those commands in 
 `interface` is `cli` or `station` (default `cli`). `station` means you chose the optional Orcastration Station window (the README section of that name); nothing in the kit's scripts reads it, and `cli` changes nothing. `kit-init` sets it with `scripts/station-interface.sh`.
 `second_host` (a `<placeholder>` or no key = one machine): the ssh target of a second machine that may take
 sessions, for example `you@192.168.1.20`. There is no session cap: `scripts/where-to-run.sh` sends a new session
-to the machine with the lower CPU load a core and refuses a launch on a machine under its memory floor (set it
+to the machine with the lower CPU busy share (percent of its total compute) and refuses a launch on a machine under its memory floor (set it
 with `scripts/where-to-run.sh --set-second <target>`, check it with `--check-second`; `second_repo` names the
 project folder there when it differs). An old `max_sessions` key is still read and limits nothing. Each
 session holds several GB of RAM; on WSL, Windows kills the whole VM when it runs out of commit, with

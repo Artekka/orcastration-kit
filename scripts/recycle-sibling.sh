@@ -39,7 +39,7 @@
 #     Two machines (v0.21.0): --host TARGET runs this whole recycle ON that ssh target (its own tmux, its
 #     own claude; the project is cloned there, see scripts/where-to-run.sh --check-second). --here keeps
 #     it on this machine. With neither, scripts/where-to-run.sh places a name that does NOT run here: the
-#     machine with the lower CPU load a core takes it. There is no session cap. The memory floor refuses
+#     machine with the lower CPU busy share takes it. There is no session cap. The memory floor refuses
 #     a NEW session (exit 73, nothing overrides it); a recycle of a session that runs here replaces it,
 #     adds none, and is never moved or refused. A name that runs on the second machine is recycled THERE
 #     (one ssh call asks; --here for such a name is refused, exit 73). A where-to-run.sh that gives no

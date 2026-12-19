@@ -322,10 +322,10 @@ has "busy share decides, not the load: second" "where-to-run: second (" "$OUT"
 has "the reason prints CPU percent" "CPU: here 80%, second 10%" "$OUT"
 run $H WTR_BUSY_PCT=80 -- session --on here
 eq "--on the machine 70 points busier: exit 3" 3 "$RC"; has "the refusal names both percents" "CPU 80% against 10%" "$OUT$ERR"
-second_busy 40 0.10 8 $((32 * GB)) $((20 * GB))
+fresh; second_busy 40 0.10 8 $((32 * GB)) $((20 * GB))
 run $H WTR_BUSY_PCT=60 -- session --on here
 eq "--on a machine 20 points busier (under the 25-point gap): exit 0" 0 "$RC"
-second_busy 10 0.10 8 $((32 * GB)) $((20 * GB))
+fresh; second_busy 10 0.10 8 $((32 * GB)) $((20 * GB))
 run $H WTR_BUSY_PCT=45 -- session --on here
 eq "--on a machine under 50% busy is never refused: exit 0" 0 "$RC"
 # tasks waiting on the disk raise the load, not the busy share: load 30 on 8 cores at 5% busy is a quiet machine

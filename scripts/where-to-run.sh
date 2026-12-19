@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # where-to-run.sh (orcastration-kit): WHERE does the next session or job start, this machine or the second one?
-# There is no session cap. The CPU load a core decides where a launch goes; a memory floor decides whether it may start.
+# There is no session cap. CPU (the busy share of a machine's total compute) decides where a launch goes; a memory floor
+# decides whether it may start.
 #
 # Usage:
 #   where-to-run.sh <kind>                    print `where-to-run: <here|second> (<reason>)`; 0, or 4 when no machine may take it
 #   where-to-run.sh <kind> --on <here|second> may <kind> start on that machine? 0 = yes, 3 = REFUSED (it is the busier
 #                                             machine), 4 = REFUSED by the memory floor (nothing overrides it)
-#   where-to-run.sh note <kind> <here|second> a launch was just started there: it counts as load until the load average sees it
-#   where-to-run.sh --status                  both machines: load a core, available memory, sessions
+#   where-to-run.sh note <kind> <here|second> a launch was just started there: it counts as load until the CPU reading sees it
+#   where-to-run.sh --status                  both machines: CPU percent, tasks waiting for a core when full, noted launches,
+#                                             available memory, sessions
 #   where-to-run.sh --probe                   this machine's reading as one JSON line (what the second machine is asked for)
 #   where-to-run.sh --second-host             print the second machine's ssh target (empty when none is set)
 #   where-to-run.sh --second-repo             print the project folder on the second machine
@@ -26,8 +28,15 @@
 # WTR_N_STALE_S seconds, so many questions in a minute make one call. No reading (the machine is off, no key) = the
 # launch is allowed here with a WARNING line. Only what was measured can refuse. A machine that did not answer is not
 # asked again for WTR_N_STALE_S seconds, so a second machine that is off costs one wait a minute, not one a launch.
-# LOAD = (the 1-minute load average minus tasks in D state, gate-throttle.sh's own rule) plus the launches noted in the
-# last WTR_N_PENDING_S seconds, divided by the machine's cores. The lower number takes the job; an exact tie stays here.
+# CPU = the machine's BUSY share of its total compute, 0 to 100 percent, from /proc/stat over a window of at least 2 s
+# (the last read is kept in the state folder, so most calls do not wait). A load average is a queue length: it counts tasks
+# that wait for the disk, so a machine with 30 such tasks at 5% busy read as full; the busy share never passes 100%.
+# The DECISION adds the launches noted in the last WTR_N_PENDING_S seconds (WTR_N_NOTE_LOAD each, as cores) to the busy
+# share; the printed "CPU N%" is the measured share alone, and the noted launches print as words ("noted: 1 gate").
+# A machine with no busy reading (no /proc/stat, or a second machine on kit 0.22 or older) is judged by the old rule, the
+# 1-minute load average minus tasks in D state, a core, and printed as "load a core 0.25".
+# The lower number takes the job; an exact tie stays here. --on refuses a machine at WTR_N_BUSY (50%) or more that is also
+# WTR_N_GAP (25 points) or more above the other one.
 # MEMORY FLOOR = a machine with less available memory than the larger of WTR_N_FLOOR_PCT percent of its memory and
 # WTR_N_FLOOR_MB takes nothing new.
 #
@@ -38,7 +47,8 @@
 #   still start here) · 70 broken setup
 # Seams (same-user, for tests; not a security boundary): WTR_DIR (the state folder), WTR_PROC_ROOT (a fake /proc),
 # WTR_SSH (the ssh program), WTR_REPO (the project folder), WTR_NOW (epoch), WTR_DSTATE_GAP (seconds between the two
-# D-state looks, default 1), WTR_DRY=1 (a launcher's dry run asks: the same answer, nothing is written).
+# D-state looks, default 1), WTR_BUSY_PCT (a fixed busy reading of this machine), WTR_BUSY_WINDOW (seconds, default 2),
+# WTR_BUSY_MAX_AGE (seconds a kept read stays a window, default 60), WTR_DRY=1 (a launcher's dry run asks: the same answer, nothing is written).
 set -u
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
