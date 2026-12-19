@@ -2,6 +2,37 @@
 
 Newest first.
 
+## 0.23.0 - 2026-12-18
+
+Ported from the project the kit grew in (its changes since 0.22.0), made project-neutral, each behavior change test-first.
+
+**Cleanup and sweeps**
+- **Added: `scripts/branch-ledger.sh`.** Every branch on origin that is not on the default branch carries ONE state: `fix <owner>`, `merging <who>` or `parked <ref>` (a board row, a question; `BRANCH_LEDGER_PARK_CHECK` can check it), or it shows in `report` (no state, a fix round or merge older than 24 h, a parked ref that closed). A branch whose commits all reached main by cherry-pick or squash is "landed"; mutant, verdict, read, probe and wip branches are "tool" refs. `drop <branch> "<reason>"` is a dry run; `--apply` writes `refs/kit-keep/dropped/<branch>` and a log line first, leases the origin delete, removes worktrees only through the shared removal check and prints the undo command. The seat's poll runs `report`. Why: one project counted hundreds of unmerged branches nobody owned, each with a worktree on disk.
+- **Added: disk-sweep rule 2b, test temp leftovers.** Folders a killed test run left in the temp folder and `/dev/shm`, by the project's own fixed prefixes (`KIT_SWEEP_TEST_TMP_PREFIXES` or `disk_sweep_test_tmp_prefixes:`), idle 24 h (never under 6), never a symlink, a file or a nested folder. No prefix set = nothing removed.
+- **Changed: `retro-worktrees.sh` keeps an EMPTY worktree** (its branch has no commit of its own) for `RETRO_EMPTY_KEEP_HOURS` (default 24): it was made ahead for the next builder, and its tip on main made it read as merged.
+- **Changed: worktree cleanup keeps a tree a live Claude session stands in** (new `scripts/live_session_cwds.py`; unreadable = kept). Every sweep and merge cleanup uses it.
+- **Added: `scripts/mem-logger.sh`** (optional): one memory sample a minute for 14 days, with the Windows commit numbers on WSL; `--unit-command` prints the systemd user unit install. GETTING-STARTED documents it and an optional root cron line that drops the page cache on WSL.
+
+**Hooks** (new ones only with `safety_guards: on`)
+- **discard-guard** reads an untracked script a command runs and refuses a raw restore inside it; it follows `cd` and `git -C` to `$HOME`, `~` or a variable set earlier in the same command.
+- **pkill-full-guard** also refuses a `kill` fed from `pgrep -f` or `ps | grep`.
+- **git-guard** closes two bypasses of its existing refusals: `git add *`, `..`, `/`, `$PWD` count as add-all; `--autostash` and autostash config count as stash. No new refusal class (three candidates wait for an owner decision).
+- **Every blocking hook writes one line per block** to `~/.orcastration-kit/hook-blocks.log` (`KIT_HOOK_BLOCK_LOG`).
+- **New: `bash-rules-guard`** (a background run that writes before its gate call; an edit and its commit joined by `;`; a status read after `<tool> | tail`), **`ask-seat-only`** (only the seat opens a question dialog; sibling-shell also starts non-seat sessions without it), **`write-rules-guard`** (the `log:` file is append-only; a haiku session does not write the log, the board or the status doc), **`launch-load-guard`** (a `recycle-sibling.sh --here/--host` naming the busier machine needs `WHERE_REASON`; a machine under its memory floor is refused).
+
+**Launch**
+- **Changed: on WSL with tmux installed the team opens in a detached tmux session** (`tmux attach -t <repo>`), not Windows Terminal tabs: a session in a tmux pane is recycled in place. `terminal: wsl-wt` keeps tabs. kit-init recommends installing tmux on WSL and offers the one-word start (`tmux-session.sh --install-command`).
+- **Changed: `where-to-run.sh` decides on the CPU busy share** (percent of total compute, from `/proc/stat`), not the load average; an older second machine falls back to the load rule. ssh calls set keepalive, so a dead link ends in about 15 s.
+- **Changed: `ctx-fill.py` with no uuid measures the caller's own session** (from the session registry), also after `/clear`.
+- **Added: `recycle-sibling.sh` refuses an `orient-brief`/`orient-read` launch whose brief is not on origin** (exit 3; `RECYCLE_BRIEF_REASON` overrides).
+
+**Gate, merge, nightly**
+- **nightly-main:** last night's reds run first; a red that repeats says `REPEAT`; a check that did not run is a `NOT RUN` line and counts as red; TERM/INT/HUP writes a `STOPPED` report (exit 2); `NIGHTLY_BUDGET_S`; a run killed with no report gets `DIED` at the next start; the run lock is no longer inherited by checks.
+- **bottleneck-watch** judges the nightly report in fast path mode: none and no schedule, older than `BUDGET_NIGHTLY_H`, or red with no board row naming it.
+- **seat-merge:** new `generated: path | command` key: a conflict only on listed generated paths takes main's copy, regenerates and commits on top; any other conflict is still refused.
+
+**Skills:** falsify restores a mutant from saved bytes (the old `git checkout --` step was refused by the kit's own discard guard) and adds runner rules; orchestrate names the launch check, detached long jobs, the pushed-sha check before a READ and "an answer is applied only by a row"; orient-read checks the branch on origin.
+
 ## 0.22.0 — 2026-12-05
 
 **Merged from contributors** (merge button, authorship kept; all by @MilesBrown34): the lean board (PR 17: closed rows move to the archive at seat start and the banner is capped), the audit-train skill's regen check (PR 20), the falsify skill's checklist of rules and break designs (PR 19), the **secrets guard** (PR 21: a project lists key files under `never_read:` and sessions can no longer read, search or name them), skill and agent checks plus a skill-usage counter (PR 22), the gate log that cannot claim a pass for a tree it did not test (PR 23), the hook time test (PR 24), the status HUD that keeps updating after a session deletes its own worktree (PR 25) and a restart on the same row that no longer resumes from a stale brief (PR 26).
