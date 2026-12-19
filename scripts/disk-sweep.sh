@@ -40,6 +40,12 @@
 #        index.html beside an assets folder, whatever the folder is called) are removed first.
 #  2. headless browser leftovers in the temp folder (KIT_SWEEP_TMP, else $TMPDIR, else /tmp): playwright-artifacts-*,
 #     playwright_chromiumdev_profile-*, .org.chromium.Chromium.*. Kept when a live process holds one or a file changed in 6 h.
+#  2b. test temp leftovers: folders a killed or crashed test run left behind (a test's exit hook never ran). ONLY direct children of
+#     the temp folder and of KIT_SWEEP_SHM (default /dev/shm, a RAM disk on Linux) whose name starts with one of the project's own
+#     fixed prefixes: KIT_SWEEP_TEST_TMP_PREFIXES (a colon list), else `disk_sweep_test_tmp_prefixes:` in the team block (space or
+#     colon list); none set = one "skipped" line. A prefix must be 2+ characters with no glob character and no slash. Only real
+#     folders (never a symlink, never a file), only when no file inside changed in KIT_SWEEP_TEST_TMP_HOURS (default 24, never under
+#     6: the longest test run must be over), and only when no live process holds it.
 #  3. Docker build cache, trimmed with `docker builder prune --max-used-space <cap>` when it is over the cap:
 #     cap = max(KIT_SWEEP_CACHE_CAP GB (default 20), 1.5 x the largest image), at most 40% of the free disk.
 #     The freed number is Docker's own count before and after.
@@ -50,7 +56,7 @@
 # Report: KIT_SWEEP_REPORT_DIR (default ~/.orcastration-kit/disk-sweep/reports/<repo>-<id>/) / <date>-<time>[-dry-run].txt.
 # Its first six lines: free space before and after (df), freed per class, kept per reason, what needs a decision, saved bundles.
 #
-# Config (env): KIT_SWEEP_SCRATCH, KIT_SWEEP_TMP, KIT_SWEEP_DOCKER (default docker), KIT_SWEEP_CACHE_CAP (GB), KIT_SWEEP_URGENT_PCT,
+# Config (env): KIT_SWEEP_SCRATCH, KIT_SWEEP_TMP, KIT_SWEEP_SHM, KIT_SWEEP_TEST_TMP_PREFIXES, KIT_SWEEP_TEST_TMP_HOURS, KIT_SWEEP_DOCKER (default docker), KIT_SWEEP_CACHE_CAP (GB), KIT_SWEEP_URGENT_PCT,
 # KIT_SWEEP_PROTECTED (colon list never touched), KIT_SWEEP_REPORT_DIR, KIT_SWEEP_SAVE_DIR.
 # Test seams: KIT_SWEEP_DF (a df stand-in), KIT_SWEEP_DISK_PCT, KIT_SWEEP_RM (the deleter, called with one path),
 # KIT_SWEEP_DOCKER_TIMEOUT (seconds per docker call, default 30), KIT_SWEEP_PROC_CHECK=none (as on a machine with no /proc and no
@@ -513,6 +519,45 @@ sweep_headless() {
   done
 }
 
+# ── test temp leftovers (rule 2b) ──────────────────────────────────────────────────────────────────────────────────────────
+test_tmp_prefixes() {
+  local p="${KIT_SWEEP_TEST_TMP_PREFIXES:-}"
+  [ -n "$p" ] || p=$(sed -n 's/^[[:space:]]*disk_sweep_test_tmp_prefixes:[[:space:]]*//p' "$MAIN/docs/orchestration/ORCHESTRATION.md" 2>/dev/null | head -n1)
+  printf '%s\n' "$p" | tr ': ' '\n\n' | sed '/^$/d'
+}
+sweep_test_tmp() {
+  local hours="${KIT_SWEEP_TEST_TMP_HOURS:-24}" mins pre root p kb good=() roots=()
+  [[ "$hours" =~ ^[0-9]+$ ]] || hours=24
+  [ "$hours" -ge 6 ] || hours=6
+  mins=$(( hours * 60 ))
+  while IFS= read -r pre; do
+    case "$pre" in
+      *'*'*|*'?'*|*'['*|*']'*|*/*|?) out "refused test temp prefix '$pre' (2+ characters, no glob character, no slash)" ;;
+      *) good+=("$pre") ;;
+    esac
+  done < <(test_tmp_prefixes)
+  if [ "${#good[@]}" = 0 ]; then out "skipped: no test temp prefixes (KIT_SWEEP_TEST_TMP_PREFIXES or disk_sweep_test_tmp_prefixes: in the team block)"; return; fi
+  [ -d "$TMPROOT" ] && roots+=("$TMPROOT")
+  root="${KIT_SWEEP_SHM:-/dev/shm}"; root=${root%/}
+  [ -n "$root" ] && [ -d "$root" ] && [ ! -L "$root" ] && [ "$root" != "$TMPROOT" ] && roots+=("$root")
+  for root in ${roots[@]+"${roots[@]}"}; do
+    for pre in "${good[@]}"; do
+      for p in "$root/$pre"*; do
+        [ -e "$p" ] || [ -L "$p" ] || continue
+        if [ -L "$p" ]; then keep test-temp "$p" "it is a symlink"; continue; fi
+        [ -d "$p" ] || continue
+        p=$(cd "$(dirname "$p")" && pwd -P)/$(basename "$p")
+        if [ "$held_ok" != 1 ]; then keep test-temp "$p" "live processes cannot be checked"; continue; fi
+        if held "$p"; then keep test-temp "$p" "a live process holds it"; continue; fi
+        if [ -n "$(find "$p" -mmin "-$mins" -print -quit 2>/dev/null)" ]; then keep test-temp "$p" "a file changed in the last $hours h"; continue; fi
+        kb=$(kb_of "$p")
+        if [ "$dry" = 0 ] && ! del_path "$p"; then keep test-temp "$p" "rm failed"; continue; fi
+        freed test-temp "$p" "$kb"
+      done
+    done
+  done
+}
+
 # ── Docker build cache ──────────────────────────────────────────────────────────────────────────────────────────────────────
 to_bytes() {  # "42.3GB" "512MB" "1.2kB" → bytes
   awk -v s="$1" 'BEGIN{ if (match(s,/[A-Za-z]+$/)) {u=substr(s,RSTART); n=substr(s,1,RSTART-1)+0} else {u="B"; n=s+0}
@@ -590,6 +635,7 @@ sweep_scratch() {
 sweep_worktrees
 sweep_saves
 sweep_headless
+sweep_test_tmp
 sweep_docker
 sweep_scratch
 

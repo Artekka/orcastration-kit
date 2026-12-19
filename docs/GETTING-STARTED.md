@@ -30,6 +30,21 @@ You open **CMD**, type `wsl`, and run `claude` inside WSL. Claude Code must be i
 faster there, and the Windows launcher requires it. Windows open in **Windows Terminal** if you
 have it, else in plain console windows.
 
+**Optional, for a host that runs many sessions (WSL):** Windows can kill the whole WSL VM when it runs out of commit memory,
+and nothing is logged inside Linux when it does. Two optional pieces help:
+- `bash scripts/mem-logger.sh start` takes one memory sample a minute (Linux numbers, Docker, and the Windows commit numbers
+  through `powershell.exe`) into `~/.orcastration-kit/mem-log/`, kept 14 days. After a crash, the last samples show what held
+  the memory. `bash scripts/mem-logger.sh --unit-command` prints one command that runs it as a systemd user unit, so it also
+  starts after a reboot (WSL needs `systemd=true` under `[boot]` in `/etc/wsl.conf`).
+- Linux keeps freed file data as page cache, and WSL hands that memory back to Windows slowly. A root cron line can drop the
+  page cache when it grows past a limit. Install it yourself, as root (the example drops it every 15 minutes when the cache
+  is over 16 GB; pick a limit that suits your machine):
+  ```
+  echo '*/15 * * * * root c=$(awk '"'"'/^Cached:/{print int($2/1048576)}'"'"' /proc/meminfo); [ "$c" -gt 16 ] && sync && echo 1 > /proc/sys/vm/drop_caches' | sudo tee /etc/cron.d/wsl-drop-cache
+  ```
+  The cron service must run (`sudo service cron start`, or systemd). The trade: file reads after a drop are slower for a
+  short while. Remove the file to stop it.
+
 Git Bash without WSL also works, less well: windows open as `cmd.exe` consoles, but Git Bash
 has no `pgrep`, so the scripts can't see which sessions are running — recycling opens the fresh
 window and asks you to close the old one yourself.
