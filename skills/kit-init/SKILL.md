@@ -62,6 +62,8 @@ Scaffold a repo for the seat + siblings workflow. Sources: `${CLAUDE_PLUGIN_ROOT
    bash scripts/start-team.sh --dry-run --siblings 0 | grep -E '^(backend|reason) '   # backend + why it was picked
    ```
 
+   **WSL without tmux** (the backend line says `wsl-wt` or `wsl-conhost` and `command -v tmux` finds nothing): before the questions, recommend tmux in one line: "Install tmux (recommended): sessions then recycle in place in one tmux window each, instead of a new Windows Terminal tab per recycle. Run `sudo apt install -y tmux` in your terminal, then say done." The human runs it (sudo asks for a password); on done, run the detection again (it now says `tmux-detached`). A no keeps tabs.
+
    | Q | Options (first = recommended) |
    |---|---|
    | "Start the team now? You can change the team size, names, permission mode or worktree setting at any time — just ask Claude to change it." | **Seat + 2 siblings (Recommended)** · **Choose how many** (follow up: 1–9) |
@@ -72,7 +74,7 @@ Scaffold a repo for the seat + siblings workflow. Sources: `${CLAUDE_PLUGIN_ROOT
    ```bash
    bash scripts/start-team.sh --siblings <N> --mode <normal|auto|accept-edits>
    ```
-   `--mode` is saved to the `team:` block (`permission_mode:`) so recycles reuse it — commit that change (explicit path). Backend `manual` (nothing here can open windows) → say so, and instead of launching show the per-window commands from `bash scripts/start-team.sh --siblings <N> --mode <mode> --dry-run` (`by hand` lines): one terminal each, in the repo. `tmux-detached` → also tell the human `tmux attach -t <session>` (the script prints it).
+   `--mode` is saved to the `team:` block (`permission_mode:`) so recycles reuse it — commit that change (explicit path). Backend `manual` (nothing here can open windows) → say so, and instead of launching show the per-window commands from `bash scripts/start-team.sh --siblings <N> --mode <mode> --dry-run` (`by hand` lines): one terminal each, in the repo. `tmux-detached` → also tell the human `tmux attach -t <session>` (the script prints it), and offer the one-word start for later (after a reboot tmux is gone): `bash scripts/tmux-session.sh --install-command orca --seat <Seat> --model '<seat model>' --prompt '/orcastration-kit:orchestrate'` (on WSL add `--install-windows`, so `orca` also works from a Windows terminal); `orca` then starts or reaches the session.
    **Platform check (say it before launching, from the dry run's `backend` line):** `gitbash-cmd` or `manual` → recycling cannot happen in place (no `pgrep`): each recycle opens a new window and the human closes the old one. `wsl-*` with a space or `;`/quote in the repo path → refused by the WSL launcher; move the repo to a plain path (`~/projects/<name>`). macOS → a seat self-recycle opens a new tab (no `setsid`). Claude Code older than the tested version (`claude --version`, GETTING-STARTED §0) → `claude update` first.
    Persist the worktree answer, and set the git guard **from the start answer — no question**: every start (seat + 1–9 siblings) → `git_guard: on` and `ctx_guard: on`. Then commit that path:
    ```bash

@@ -27,8 +27,13 @@ Want the big picture first? [`HOW-IT-WORKS.md`](../HOW-IT-WORKS.md) explains the
 You open **CMD**, type `wsl`, and run `claude` inside WSL. Claude Code must be installed
 **inside WSL** (`claude --version` works after `wsl`). Keep the repo in the Linux filesystem
 (`~/…`), not under `/mnt/c/…`, and with no spaces in its path — git and worktrees are much
-faster there, and the Windows launcher requires it. Windows open in **Windows Terminal** if you
-have it, else in plain console windows.
+faster there, and the Windows launcher requires it. **With tmux installed (recommended:
+`sudo apt install -y tmux`), the team opens in one tmux session named after the repo**: run
+`tmux attach -t <repo>` to see it. A session in tmux is recycled in place, in its own window. Without
+tmux, windows open as **Windows Terminal** tabs if you have it, else as plain console windows; each
+recycle then opens a new tab. `terminal: wsl-wt` in the team block keeps tabs even with tmux. To
+start the seat in tmux by hand (after a reboot, for example):
+`bash scripts/tmux-session.sh --seat Orca --model 'opus[1m]' --prompt '/orcastration-kit:orchestrate'`.
 
 **Optional, for a host that runs many sessions (WSL):** Windows can kill the whole WSL VM when it runs out of commit memory,
 and nothing is logged inside Linux when it does. Two optional pieces help:

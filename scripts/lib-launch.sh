@@ -10,7 +10,8 @@
 #
 #   tmux            $TMUX set (inside tmux)     tmux new-window -d -n <Name> -c <repo> 'bash -lc ...'
 #                   (first, even on WSL or a desktop: the user chose tmux)
-#   wsl-wt          WSL + wt.exe found          wt.exe new-tab -> wsl.exe -> bash -lc (conhost fallback)
+#   tmux-detached   WSL + tmux installed        (before wsl-wt: a tmux pane is recycled in place, a tab is not)
+#   wsl-wt          WSL + wt.exe, no tmux       wt.exe new-tab -> wsl.exe -> bash -lc (conhost fallback)
 #   wsl-conhost     WSL, no wt.exe              powershell Start-Process conhost.exe -> wsl.exe
 #   tmux-detached   over SSH ($SSH_CONNECTION/$SSH_TTY), tmux installed — checked before any GUI
 #   macos-iterm     macOS + ($TERM_PROGRAM=iTerm.app or iTerm2 running)   osascript: new window, write text
@@ -291,6 +292,12 @@ launch_detect() {
   # tmux first, even on WSL or a desktop: the user chose to work in tmux.
   if launch_backend_check tmux; then LAUNCH_BACKEND=tmux; LAUNCH_REASON="auto: $LAUNCH_WHY"; return; fi
   if launch_is_wsl; then
+    # WSL with tmux installed: a detached tmux session, not Windows Terminal tabs. A session in a tmux pane is recycled IN
+    # PLACE (same window, its unsent input read first); a tab is not, so each recycle would open a new tab and leave the old
+    # one. `terminal: wsl-wt` (or --terminal wsl-wt) keeps tabs. Attach with the printed `tmux attach -t <session>`.
+    if launch_backend_check tmux-detached; then
+      LAUNCH_BACKEND=tmux-detached; LAUNCH_REASON="auto: WSL (${WSL_DISTRO_NAME}) with $LAUNCH_WHY; tabs: terminal: wsl-wt"; return
+    fi
     if launch_backend_check wsl-wt; then LAUNCH_BACKEND=wsl-wt; LAUNCH_REASON="auto: $LAUNCH_WHY"; return; fi
     LAUNCH_BACKEND=wsl-conhost; LAUNCH_REASON="auto: WSL (${WSL_DISTRO_NAME}), wt.exe not found -> console windows"; return
   fi
