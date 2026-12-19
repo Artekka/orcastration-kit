@@ -279,7 +279,7 @@ A team that builds, tests and deploys all day fills a disk: worktrees nobody rem
 
 | Script | What it removes or refuses | What it always keeps |
 |---|---|---|
-| `scripts/retro-worktrees.sh --prefix <branch-prefix> [--dry-run]` (the `/retro` skill runs it as Step 4b) | worktrees of YOUR session whose branch is already on `origin/main` | an unmerged branch; a tree with uncommitted or untracked files, an unusual ignored file, a commit `origin/main` lacks, a file changed in the last 30 minutes, or a process running inside it; the worktree it runs in; every branch ref, so no commit is lost. It never uses `--force`, and an empty prefix is refused. |
+| `scripts/retro-worktrees.sh --prefix <branch-prefix> [--dry-run]` (the `/retro` skill runs it as Step 4b) | worktrees of YOUR session whose branch is already on `origin/main` | an unmerged branch; a tree with uncommitted or untracked files, an unusual ignored file, a commit `origin/main` lacks, a file changed in the last 30 minutes, or a process running inside it; an EMPTY tree (its branch has no commit of its own, made ahead for the next builder) younger than 24 hours (`RETRO_EMPTY_KEEP_HOURS`); the worktree it runs in; every branch ref, so no commit is lost. It never uses `--force`, and an empty prefix is refused. |
 | `scripts/docker-cache-cap.sh [--dry-run]` | the OLDEST Docker build-cache layers, down to `KIT_BUILD_CACHE_KEEP` (default `40GB`) | the most recently used layers; images and containers (it prunes the build cache only). Call it after a deploy that passed its health check, never before. A failure only warns. |
 | `scripts/gate-disk-guard.sh` (`gate-throttle.sh` runs it before it queues) | nothing: it REFUSES to start a gate when free space is under the minimum | the disk as it was. The minimum is `KIT_GATE_MIN_FREE_GB`, or `gate_min_free_gb:` in the team block, default 20 GB; `0` turns it off; `KIT_GATE_DISK_PATH` picks the disk (default `/`). |
 
@@ -354,8 +354,21 @@ rules protect anything in use.
 | a worktree with unsaved work, untouched 14 days, AFTER its work is saved and read back (`changes.patch`, `files.tar`, `info.txt` with the undo steps, under `~/.orcastration-kit/disk-sweep/saved/`; removed after 30 days) | a tree with a hidden edit (skip-worktree, assume-unchanged), a rebase or merge in progress, or work inside a submodule; a tree whose save fails or would leave under 5 GB free (`KIT_SWEEP_SAVE_MIN_FREE_GB`): listed under "needs a decision"; a failed save is removed and not retried until the tree changes |
 | ignored `node_modules` copied by npm or yarn, and ignored build output found by content (`index.html` + `assets/`), inside idle worktrees | pnpm's hard-linked `node_modules`; tracked folders |
 | `playwright-artifacts-*`, `playwright_chromiumdev_profile-*`, `.org.chromium.Chromium.*` in the temp folder, untouched 6 h | anything a process holds |
+| test temp folders a killed test run left behind: direct children of the temp folder and `/dev/shm` whose name starts with one of YOUR prefixes (`KIT_SWEEP_TEST_TMP_PREFIXES=myfx-:dbtest-`, or `disk_sweep_test_tmp_prefixes:` in the team block), no file changed in 24 h (`KIT_SWEEP_TEST_TMP_HOURS`, never under 6) | a symlink, a file, a nested folder, any other name, anything a process holds; with no prefix set the class does nothing |
 | Docker build cache over max(20 GB, 1.5 x the largest image), at most 40% of free space; the freed number is Docker's own | images, volumes, containers (never `docker system prune`) |
 | with `KIT_SWEEP_SCRATCH` set: `node_modules`, build output and browser profiles inside a scratch folder untouched 7 days (a line goes to `PURGED.txt` first) | a folder holding `.keep`; git checkouts |
+
+**Branches nobody owns: `scripts/branch-ledger.sh`.** The sweep keeps an unmerged worktree for 14 days and keeps every branch,
+so a team that builds faster than it merges collects hundreds of unmerged branches (one project counted over 300 worktrees).
+The ledger gives every branch on origin that is not on the default branch ONE state, or shows it:
+`set <branch> fix <owner> "<note>"`, `set <branch> merging <who> "<note>"`, `set <branch> parked <ref> "<note>"` (a board row or
+a question; `BRANCH_LEDGER_PARK_CHECK=<command>` checks the ref: exit 0 open, 1 closed). `report` (one line per branch with no
+state, a fix round or merge older than 24 h, or a closed ref, then a count line; always exit 0) belongs in the seat's poll.
+A branch whose commits are all on main by cherry-pick or squash is "landed" and needs no state; mutant, verdict, read, probe and wip
+branches are "tool" refs (add patterns in `docs/orchestration/branch-ledger-classes.txt`). `drop <branch> "<reason>"` is a dry
+run; `--apply` writes `refs/kit-keep/dropped/<branch>` and a `drops.tsv` line first, then deletes the origin branch (leased on the
+sha it saw), every worktree on it (the shared removal check; never `--force`) and the local branch, and prints the undo command.
+`drop --class landed "<reason>" --apply` clears every landed branch at once.
 
 **Known limits of a save:** partial staging is flattened (the patch is taken against HEAD, so staged and unstaged edits come back
 as one unstaged change). Work inside a submodule and a rebase or merge in progress are not saved: such a tree is kept instead.

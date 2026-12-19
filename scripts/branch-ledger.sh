@@ -32,10 +32,11 @@ command -v python3 >/dev/null 2>&1 || { echo "branch-ledger: ERROR python3 is no
 if [ -z "${BRANCH_LEDGER_DIR:-}" ]; then
   # shellcheck source=lib-kit-home.sh
   . "$HERE/lib-kit-home.sh"
-  # shellcheck source=lib-disk-sweep-launch.sh
-  . "$HERE/lib-disk-sweep-launch.sh"
-  if kh=$(kit_home 2>/dev/null) && main=$(disk_sweep_main "${BRANCH_LEDGER_REPO:-.}"); then
-    export BRANCH_LEDGER_DIR="$kh/branch-ledger/$(disk_sweep_repokey "$main")"
+  # one folder per project: the main checkout's name plus a number from its path (the disk sweep's key), so two checkouts
+  # named alike never share a ledger
+  if kh=$(kit_home 2>/dev/null) && c=$(git -C "${BRANCH_LEDGER_REPO:-.}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
+     && main=$(cd "$(dirname "$c")" && pwd -P); then
+    export BRANCH_LEDGER_DIR="$kh/branch-ledger/$(basename "$main")-$(printf '%s' "$main" | cksum | awk '{print $1 % 100000}')"
   fi
 fi
 export BRANCH_LEDGER_HERE="$HERE"
