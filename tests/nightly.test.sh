@@ -183,5 +183,69 @@ lf=$(bash -c 'cd "$1" && env HOME="$2" KIT_NIGHTLY_DIR="$3" PATH="$4" bash "$5" 
 touch -d '40 hours ago' "$st"; ns latest --repo "$SB/repo"; eq "L2 stamp, no report = exit 0" 0 "$RC"; has "L2 says NONE" "verdict: NONE" "$OUT"
 ns remove --repo "$SB/repo"; [ ! -e "$st" ] && ok || bad "L3 remove left the stamp"
 
+
+# ---- port round (0.23.0): run order, REPEAT, NOT RUN lines, a stopped run, a run that died, a stale tree registration
+nmbg() {  # env pairs... -- : starts nightly-main in the background; NMPID
+  local envs=(); while [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
+  env HOME="$SB/home" PATH="$SB/bin:$PATH" KIT_NIGHTLY_DIR="$SB/nl" FAKE_CRONTAB_FILE="$SB/cron.tab" "${envs[@]}" bash "$NM" --repo "$SB/repo" >"$SB/out" 2>"$SB/err" </dev/null &
+  NMPID=$!
+}
+waitfile() { local i; for i in $(seq 1 100); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
+newest_report() { ls -t "$SB"/nl/*/reports/*.txt 2>/dev/null | head -n1; }
+# R1: last run's reds go first, then its NOT RUN checks, then the rest (each group in config order); the report says why
+sandbox '  check: alpha | * | echo alpha >> "$ORDER_LOG"
+  check: beta | * | echo beta >> "$ORDER_LOG"; exit 1
+  check: gamma | * | echo gamma >> "$ORDER_LOG"'
+nm ORDER_LOG="$SB/order1" --; eq "R1 first run order is config order" "alpha beta gamma" "$(tr '\n' ' ' <"$SB/order1" | sed 's/ $//')"
+nm ORDER_LOG="$SB/order2" --; eq "R1 the red check goes first next run" "beta alpha gamma" "$(tr '\n' ' ' <"$SB/order2" | sed 's/ $//')"
+has "R1 the report says why" "order: 1 check(s) red in the last report went first" "$(cat "$(newest_report)")"
+# R2: a red seen on the runs before is marked REPEAT with its count
+has "R2 second red run is a REPEAT" "REPEAT (red 2 runs in a row)" "$(cat "$(newest_report)")"
+nm ORDER_LOG="$SB/order3" --; has "R2 third run counts 3" "REPEAT (red 3 runs in a row)" "$(cat "$(newest_report)")"
+# R3: a failed install lists every check it kept from running as NOT RUN, and the verdict counts them
+sandbox '  install_cmd: exit 4
+  check: unit | * | true
+  check: e2e | * | true'
+nm --; eq "R3 exit 1" 1 "$RC"; has "R3 NOT RUN unit" "NOT RUN unit (the install failed)" "$REP"; has "R3 NOT RUN e2e" "NOT RUN e2e (the install failed)" "$REP"
+has "R3 verdict counts the not-run checks" "verdict: RED (1 of 3 checks red, 2 not run)" "$REP"
+# R4: a TERM during a check: the check is stopped, the report is still written (STOPPED, what ran, what did not), exit 2
+sandbox '  check: first | * | true
+  check: hang | * | echo $$ > "$HANG_MARK.tmp"; mv "$HANG_MARK.tmp" "$HANG_MARK"; sleep 60
+  check: last | * | true'
+nmbg HANG_MARK="$SB/hang" --
+if waitfile "$SB/hang"; then ok; else bad "R4 the hanging check never started"; fi
+t0=$(date +%s); kill -TERM "$NMPID"; RC=0; wait "$NMPID" || RC=$?; t1=$(date +%s)
+eq "R4 a stopped run exits 2" 2 "$RC"; [ $((t1 - t0)) -lt 20 ] && ok || bad "R4 the stop took $((t1 - t0)) s"
+REP=$(cat "$(newest_report)"); has "R4 verdict STOPPED" "verdict: STOPPED (TERM during 'hang')" "$REP"
+has "R4 the stopped check is not run" "NOT RUN hang (stopped)" "$REP"; has "R4 the next check is not run" "NOT RUN last (stopped)" "$REP"
+hasnt "R4 the green check is not listed red" "RED first" "$REP"; eq "R4 latest.txt is the STOPPED report" "$REP" "$(cat "$SB"/nl/*/latest.txt)"
+hp=$(cat "$SB/hang"); if kill -0 "$hp" 2>/dev/null; then bad "R4 the hanging check (pid $hp) survived the stop"; pkill -KILL -P "$hp"; kill -KILL "$hp"; else ok; fi
+# R5: a run that died with no report (SIGKILL) gets a DIED report at the next start, and the new run names it
+sandbox '  check: first | * | true
+  check: hang | * | [ -e "$SB_HANG_OFF" ] || { echo $$ > "$HANG_MARK.tmp"; mv "$HANG_MARK.tmp" "$HANG_MARK"; sleep 20; }
+  check: last | * | true'
+nmbg HANG_MARK="$SB/hang" SB_HANG_OFF="$SB/off" --
+waitfile "$SB/hang" || bad "R5 the hanging check never started"
+kill -KILL "$NMPID"; wait "$NMPID" 2>/dev/null
+# the check's own processes live on (a SIGKILL runs no handler): the next run must not be blocked by them (they never hold the lock)
+died_name=$(basename "$(ls -d "$SB"/nl/*/reports/*/ | head -n1)")
+touch "$SB/off"; G -C "$SB/repo" commit -q --allow-empty -m next; G -C "$SB/repo" push -q origin main
+nm SB_HANG_OFF="$SB/off" HANG_MARK="$SB/hang" --
+eq "R5 the next run is green" 0 "$RC"
+dr="$(ls "$SB"/nl/*/reports/"$died_name".txt 2>/dev/null)"; [ -n "$dr" ] && ok || bad "R5 no DIED report for $died_name"
+DREP=$(cat "$dr" 2>/dev/null); has "R5 verdict DIED" "verdict: DIED" "$DREP"; has "R5 what never finished" "NOT RUN hang (the run died)" "$DREP"
+has "R5 later checks" "NOT RUN last (the run died)" "$DREP"; hasnt "R5 the check that finished is not listed" "NOT RUN first" "$DREP"
+has "R5 the new report names the DIED one" "a DIED report was written for $died_name" "$(cat "$(newest_report)")"
+hp=$(cat "$SB/hang" 2>/dev/null); [ -n "$hp" ] && { pkill -KILL -P "$hp" 2>/dev/null; kill -KILL "$hp" 2>/dev/null; }
+# R6: a nightly tree folder deleted by hand (git still lists it) is made again, not a fault
+sandbox '  check: unit | * | true'
+nm --; tree=$(ls -d "$SB"/nl/*/tree); rm -rf "$tree"; nm --
+eq "R6 a deleted tree is made again" 0 "$RC"; [ -e "$tree/.git" ] && ok || bad "R6 the tree was not made again"
+# R7: a time budget: checks that cannot start in time are NOT RUN, the run is STOPPED
+sandbox '  check: slow | * | sleep 2
+  check: later | * | true'
+nm NIGHTLY_BUDGET_S=1 --; eq "R7 a run over its budget exits 2" 2 "$RC"
+has "R7 verdict names the budget" "verdict: STOPPED (the time budget of 1 s ran out" "$REP"; has "R7 the later check is not run" "NOT RUN later (the time budget ran out)" "$REP"
+
 echo "nightly.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

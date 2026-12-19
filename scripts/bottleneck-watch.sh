@@ -13,10 +13,16 @@
 #   no merge on origin/main      BUDGET_NO_MERGE (90) the newest first-parent merge commit is older than that
 #   a pane waiting on a permission prompt (tmux): that session cannot read a message; the line says how to look and what to do
 #   free space on the disk of this checkout: under BUDGET_FREE_GB (20) GB
+#   the nightly full run, while the fast path is ON (scripts/fast-path.sh; its [slow] checks then run only at night, so the
+#     nightly report is main's only full verdict): no report and no schedule; the newest report older than BUDGET_NIGHTLY_H (30) h;
+#     a report that is not GREEN (RED, STOPPED, DIED, FAULT) that no board line names (a fix row cites the report's name,
+#     <date>-<sha10>). The strict mode runs every check before every merge, so the nightly is not judged there.
 # Only processes whose cwd is inside a worktree of THIS repo count: a test fixture or another project's script is not yours.
 #
 # Test seams: BOTTLENECK_REPO (the repo, default: this script's), BOTTLENECK_PS_FILE (a file of `ps -eo pid=,ppid=,stat=,etimes=,args=`
-# lines), BOTTLENECK_TMUX (replaces the tmux command), BOTTLENECK_FREE_GB (replaces df), BOTTLENECK_NO_FETCH=1 (skip the fetch).
+# lines), BOTTLENECK_TMUX (replaces the tmux command), BOTTLENECK_FREE_GB (replaces df), BOTTLENECK_NO_FETCH=1 (skip the fetch),
+# BOTTLENECK_NIGHTLY_LATEST (replaces scripts/nightly-schedule.sh; called with `latest --repo <main>`), BOTTLENECK_BOARD_FILE (the
+# board text; default origin/main's docs/orchestration/AGENT_BOARD.md, else the main checkout's copy), KIT_RUNTIME_DIR (the fast-path toggle).
 # Tmux session scanned: RECYCLE_TMUX_SESSION, else the current tmux session when $TMUX is set, else the main checkout's directory name
 # (the rule scripts/recycle-sibling.sh uses). No tmux, no server or no such session: one WARNING and no outlier.
 # Every tmux call is bounded (BOTTLENECK_TMUX_TIMEOUT seconds, default 5): a stopped or hung tmux server must not hang the poll. A
@@ -28,6 +34,7 @@ MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)") || ex
 cd "$MAIN" || exit 1
 MAIN=$(pwd -P)
 BUDGET_MERGE=${BUDGET_MERGE:-55} BUDGET_GATE=${BUDGET_GATE:-70} BUDGET_NO_MERGE=${BUDGET_NO_MERGE:-90} BUDGET_FREE_GB=${BUDGET_FREE_GB:-20}
+BUDGET_NIGHTLY_H=${BUDGET_NIGHTLY_H:-30}
 n=0
 flag() { echo "OUTLIER: $*"; n=$((n + 1)); }
 warn() { echo "WARNING: $*"; }
@@ -193,6 +200,36 @@ if [[ "$free_gb" =~ ^[0-9]+$ ]]; then
 else
   warn "free space could not be read; the disk alarm did not run."
 fi
+
+# ---- the nightly full run, while the fast path is ON. Read-only: the toggle path is resolved without making the kit folder.
+# shellcheck source=lib-fast-path.sh
+source "$HERE/lib-fast-path.sh"
+judge_nightly() {
+  local rt="${SEAT_MERGE_RUNTIME_DIR:-${KIT_RUNTIME_DIR:-$HOME/.orcastration-kit/runtime}}" nl out rc age verdict path rname board lines
+  fast_path_is_on "$rt/fast-path" || return 0
+  nl="${BOTTLENECK_NIGHTLY_LATEST:-$HERE/nightly-schedule.sh}"
+  [ -f "$nl" ] || { warn "fast path ON but $nl is missing; the nightly run was not judged."; return 0; }
+  out=$(bash "$nl" latest --repo "$MAIN" 2>/dev/null); rc=$?
+  if [ "$rc" -ne 0 ] || [ -z "$out" ]; then
+    flag "the fast path is ON and this project has no nightly report: its [slow] checks have not run on main. CHECK: bash scripts/nightly-schedule.sh status (install --apply schedules it); bash scripts/nightly-main.sh runs it now."
+    return 0
+  fi
+  IFS=$'\t' read -r age verdict path <<<"$out"
+  verdict=${verdict#verdict: }
+  if [[ "$age" =~ ^[0-9]+$ ]] && [ "$age" -gt $(( BUDGET_NIGHTLY_H * 3600 )) ]; then
+    flag "the newest nightly report ended $(( age / 3600 )) h ago (budget $BUDGET_NIGHTLY_H h): the nightly run may not be running (its verdict: $verdict). CHECK: bash scripts/nightly-schedule.sh status; the cron log beside $path."
+  fi
+  case "$verdict" in GREEN*|NONE*) return 0 ;; esac
+  # The report's own name is the last part of its evidence line (latest.txt is a copy of it).
+  rname=$(sed -n 's/^evidence: //p' "$path" 2>/dev/null | tail -n1); rname=${rname##*/}
+  [ -n "$rname" ] || rname=$(basename "$path" .txt)
+  if [ -n "${BOTTLENECK_BOARD_FILE:-}" ]; then board=$(cat "$BOTTLENECK_BOARD_FILE" 2>/dev/null)
+  else board=$(git show origin/main:docs/orchestration/AGENT_BOARD.md 2>/dev/null || cat "$MAIN/docs/orchestration/AGENT_BOARD.md" 2>/dev/null); fi
+  grep -qF -- "$rname" <<<"$board" && return 0
+  lines=$(grep -E '^(RED|NOT RUN) ' "$path" 2>/dev/null | head -n 3 | cut -c1-160 | paste -sd ';' - | sed 's/;/; /g')
+  flag "the newest nightly report ($rname) says $verdict and no board line names it: file a fix row that cites $rname.${lines:+ $lines}"
+}
+judge_nightly
 
 echo "bottleneck-watch: $n outlier(s); $said"
 [ "$n" -eq 0 ] || exit 3
