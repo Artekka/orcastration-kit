@@ -312,6 +312,61 @@ rm -f "$SB/repo/docs/orchestration/ORCHESTRATION.md"
 run -- --set-second me@tower; eq "--set-second with no team file: exit 1" 1 "$RC"
 has "--set-second with no team file: says to run the init" "init" "$ERR"
 
+# ---- CPU as a percent of the machine's total compute (its BUSY share from /proc/stat), not the load average
+# second_busy <busy %> <load1> <cores> <total kB> <avail kB>: a second machine whose kit reads the busy share
+second_busy() { printf '{"ok": true, "busy": %s, "load": %s, "cores": %s, "mem_total_kb": %s, "mem_avail_kb": %s, "sessions": 0}\n' "$1" "$2" "$3" "$4" "$5" > "$SB/second.json"; }
+# the load average says here is idle (0.40 on 8 cores) but the CPU is 80% busy: the busy share decides
+fresh; mkproc "$SB/proc" 0.40 8 $((32 * GB)) $((20 * GB)); second_busy 10 3.00 8 $((32 * GB)) $((20 * GB))
+run $H WTR_BUSY_PCT=80 -- session
+has "busy share decides, not the load: second" "where-to-run: second (" "$OUT"
+has "the reason prints CPU percent" "CPU: here 80%, second 10%" "$OUT"
+run $H WTR_BUSY_PCT=80 -- session --on here
+eq "--on the machine 70 points busier: exit 3" 3 "$RC"; has "the refusal names both percents" "CPU 80% against 10%" "$OUT$ERR"
+second_busy 40 0.10 8 $((32 * GB)) $((20 * GB))
+run $H WTR_BUSY_PCT=60 -- session --on here
+eq "--on a machine 20 points busier (under the 25-point gap): exit 0" 0 "$RC"
+second_busy 10 0.10 8 $((32 * GB)) $((20 * GB))
+run $H WTR_BUSY_PCT=45 -- session --on here
+eq "--on a machine under 50% busy is never refused: exit 0" 0 "$RC"
+# tasks waiting on the disk raise the load, not the busy share: load 30 on 8 cores at 5% busy is a quiet machine
+fresh; mkproc "$SB/proc" 30.00 8 $((32 * GB)) $((20 * GB)); second_busy 20 1.00 8 $((32 * GB)) $((20 * GB))
+run $H WTR_BUSY_PCT=5 -- session --on here
+eq "a high load with a low busy share is not busy: exit 0" 0 "$RC"
+# an older kit on the second machine sends no busy figure: its load a core is the fallback, and the answer still comes
+fresh; mkproc "$SB/proc" 0.40 8 $((32 * GB)) $((20 * GB)); second 0.80 8 $((32 * GB)) $((20 * GB))
+run $H WTR_BUSY_PCT=90 -- session
+has "a second machine with no busy figure: its load a core is compared" "where-to-run: second (" "$OUT"
+has "a second machine with no busy figure: says load a core" "second load a core 0.10" "$OUT"
+# noted launches count in the decision but are never printed as CPU: 100% busy reads 100%, not more
+fresh; mkproc "$SB/proc" 0.40 8 $((32 * GB)) $((20 * GB))
+run WTR_NOW=4000 -- note session here; run WTR_NOW=4001 -- note gate here
+run WTR_BUSY_PCT=100 WTR_NOW=4002 -- --status
+has "--status prints CPU percent" "here   CPU 100%" "$OUT"; hasnt "a figure over 100% is never printed" "125%" "$OUT"
+has "--status names the noted launches in words" "noted: 1 gate, 1 session" "$OUT"
+# a full machine with a queue says how many tasks wait for a core
+fresh; mkproc "$SB/proc" 20.00 8 $((32 * GB)) $((20 * GB)); printf '20.00 0.00 0.00 20/300 999\n' > "$SB/proc/loadavg"
+run WTR_BUSY_PCT=95 -- --status
+has "--status: a full machine with a queue" "CPU 95%, 12 tasks wait" "$OUT"
+# the reading itself: /proc/stat against the last read kept in the state folder (no sleep when it is 2 to 60 s old)
+fresh; mkproc "$SB/proc" 0.40 8 $((32 * GB)) $((20 * GB))
+printf 'cpu  1150 0 0 750 100 0 0 0\ncpu0 1 1 1 1 1\n' > "$SB/proc/stat"
+printf '{"ts": 990, "total": 1000, "idle": 600}\n' > "$SB/rt/busy-window.json"
+run WTR_NOW=1000 -- --probe
+has "--probe: busy from /proc/stat over the kept window (dt 1000, idle 250: 75%)" '"busy": 75.0' "$OUT"
+has "the new read is kept for the next call" '"total": 2000' "$(cat "$SB/rt/busy-window.json")"
+run WTR_NOW=1001 -- --probe
+has "a read under 2 s old gives its figure again" '"busy": 75.0' "$OUT"
+printf '{"ts": 100, "total": 1000, "idle": 600}\n' > "$SB/rt/busy-window.json"
+run WTR_NOW=1000 WTR_BUSY_WINDOW=0 -- --probe
+has "a kept read over 60 s old is not a window (counters did not move: no figure)" '"busy": null' "$OUT"
+fresh; mkproc "$SB/proc" 0.40 8 $((32 * GB)) $((20 * GB))
+run WTR_BUSY_WINDOW=0 -- --probe
+has "no /proc/stat: no busy figure, the load rule stays" '"busy": null' "$OUT"
+fresh; mkproc "$SB/proc" 0.40 8 $((32 * GB)) $((20 * GB)); printf 'cpu  1150 0 0 750 100 0 0 0\n' > "$SB/proc/stat"
+printf '{"ts": 990, "total": 1000, "idle": 600}\n' > "$SB/rt/busy-window.json"
+run WTR_DRY=1 WTR_DIR="$SB/rt" WTR_NOW=1000 -- --probe
+eq "WTR_DRY: the kept read is not rewritten" '{"ts": 990, "total": 1000, "idle": 600}' "$(cat "$SB/rt/busy-window.json")"
+
 # ---- usage
 run -- nonsense; eq "an unknown kind: exit 64" 64 "$RC"
 run -- ; eq "no argument: exit 64" 64 "$RC"
