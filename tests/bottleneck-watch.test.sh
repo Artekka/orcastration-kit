@@ -12,6 +12,18 @@ TMP="$(mktemp -d)"
 cleanup() { for p in $(cat "$TMP/pids" 2>/dev/null); do kill "$p" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
 export HOME="$TMP/home"; mkdir -p "$HOME"
+# The nightly report reader (nightly-schedule.sh latest) is a fake: by default a fresh GREEN report, so the other cases judge nothing
+# about the nightly. The nightly cases below point BOTTLENECK_NIGHTLY_LATEST at their own fakes. The fast-path state lives in KIT_RUNTIME_DIR.
+nl_fake() {  # <file> <exit> <age s> <verdict line> <report body file or "">: a fake `nightly-schedule.sh latest`
+  local f=$1 rc=$2 age=$3 v=$4 body=${5:-}
+  if [ -n "$body" ]; then printf '#!/usr/bin/env bash\nprintf "%%s\\t%%s\\t%%s\\n" %q %q %q\nexit %s\n' "$age" "$v" "$body" "$rc" > "$f"
+  else printf '#!/usr/bin/env bash\nexit %s\n' "$rc" > "$f"; fi
+  chmod +x "$f"
+}
+mkdir -p "$TMP/nl" "$TMP/rt"; printf 'verdict: GREEN (2 checks)\n' > "$TMP/nl/green.txt"
+nl_fake "$TMP/nl/latest-green" 0 3600 "verdict: GREEN (2 checks)" "$TMP/nl/green.txt"
+export BOTTLENECK_NIGHTLY_LATEST="$TMP/nl/latest-green" KIT_RUNTIME_DIR="$TMP/rt" BOTTLENECK_BOARD_FILE="$TMP/board.md"
+: > "$TMP/board.md"
 pass=0; fail=0
 ok()  { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL $*"; }
@@ -155,6 +167,29 @@ chmod +x "$HANG"; t0=$(date +%s)
 out="$(cd "$M" && timeout 20 env BOTTLENECK_REPO="$M" BOTTLENECK_PS_FILE=/dev/null BOTTLENECK_NO_FETCH=1 BOTTLENECK_FREE_GB=500 BUDGET_NO_MERGE=100000 BOTTLENECK_TMUX="$HANG" BOTTLENECK_TMUX_TIMEOUT=1 RECYCLE_TMUX_SESSION=kit bash "$BW" 2>&1; echo "rc=$?")"
 el=$(( $(date +%s) - t0 ))
 has "a hung capture-pane: the poll still finishes clean" "0 outlier(s)" "$out"; [ "$el" -lt 12 ] && ok || bad "a hung capture-pane held the poll for ${el}s"
+
+
+# ---- the nightly report, judged while the fast path is ON (its full checks run only at night)
+printf 'nightly full run · main @ abcdef1234\nverdict: RED (1 of 2 checks red)\nRED full gate (exit 1): FAIL a.test > b\nevidence: /x/reports/2026-12-18-abcdef1234\n' > "$TMP/nl/red.txt"
+nl_fake "$TMP/nl/latest-red" 0 3600 "verdict: RED (1 of 2 checks red)" "$TMP/nl/red.txt"
+nl_fake "$TMP/nl/latest-old" 0 $((31 * 3600)) "verdict: GREEN (2 checks)" "$TMP/nl/green.txt"
+nl_fake "$TMP/nl/latest-none" 1 0 "" ""
+out="$(run)"; has "N0 a fresh GREEN nightly is quiet" "0 outlier(s)" "$out"
+ENVV="BUDGET_NO_MERGE=100000 BOTTLENECK_NIGHTLY_LATEST=$TMP/nl/latest-red"
+out="$(run)"; has "N1 a RED nightly no row names is an OUTLIER" "OUTLIER: the newest nightly report (2026-12-18-abcdef1234) says RED (1 of 2 checks red)" "$out"
+has "N1 it shows the red line" "RED full gate (exit 1)" "$out"; has "N1 exit 3" "rc=3" "$out"
+echo "| S3-4 | fix the nightly red 2026-12-18-abcdef1234 | OPEN |" > "$TMP/board.md"
+out="$(run)"; has "N2 a board row that names the report silences it" "0 outlier(s)" "$out"; : > "$TMP/board.md"
+ENVV="BUDGET_NO_MERGE=100000 BOTTLENECK_NIGHTLY_LATEST=$TMP/nl/latest-old"
+out="$(run)"; has "N3 a report older than 30 h is an OUTLIER" "OUTLIER: the newest nightly report ended 31 h ago (budget 30 h)" "$out"
+ENVV="BUDGET_NO_MERGE=100000 BUDGET_NIGHTLY_H=40 BOTTLENECK_NIGHTLY_LATEST=$TMP/nl/latest-old"
+out="$(run)"; has "N3 the budget is an env value" "0 outlier(s)" "$out"
+ENVV="BUDGET_NO_MERGE=100000 BOTTLENECK_NIGHTLY_LATEST=$TMP/nl/latest-none"
+out="$(run)"; has "N4 no nightly report and none scheduled is an OUTLIER" "OUTLIER: the fast path is ON and this project has no nightly report" "$out"
+printf 'strict since 2026-12-18 10:00:00\n' > "$TMP/rt/fast-path"
+ENVV="BUDGET_NO_MERGE=100000 BOTTLENECK_NIGHTLY_LATEST=$TMP/nl/latest-red"
+out="$(run)"; has "N5 strict mode: the nightly is not judged" "0 outlier(s)" "$out"; rm -f "$TMP/rt/fast-path"
+ENVV="BUDGET_NO_MERGE=100000"
 
 echo "bottleneck-watch: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
