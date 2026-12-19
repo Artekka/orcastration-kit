@@ -194,6 +194,7 @@ The seat merges a READ-passed branch with `bash scripts/seat-merge.sh <branch> <
 - `yield_max_s` / `yield_poll_s`: the merge waits (at most `yield_max_s`, default 3600, polling every `yield_poll_s`, default 5) while another session holds a "waiting pusher" ticket, so a retrying push is not starved.
 - `marker_exempt`: repeatable, a path prefix the committed-conflict-marker scan skips (default none; a doc that quotes markers on purpose). The scan runs on every merge before the format check and refuses a merged tree that holds markers. It is read before the merge, so a branch cannot exempt its own markers.
 - `idle_minutes`: the builder's worktree is removed after a merge only if nothing in it changed this recently (default 30).
+- `generated`: repeatable, `path | command`: a file a command writes (a bundle, an index). A merge that conflicts ONLY on listed paths that both sides still hold is not refused: main's copy is taken, the command runs on the merged tree, and its output is committed on top ("chore: regenerate ..."); the checks then run on that tree. Any other conflicted path, a path one side deleted, a failing command, or a command that writes an unlisted path still refuses. Read before the merge, so a branch cannot list its own paths.
 - `SEAT_MERGE_LOG_DIR` (env only): where a refused run keeps its check log; defaults to `logs/` under the runtime dir.
 - `SEAT_MERGE_RUNTIME_DIR` (env only): where the lock and tickets live; defaults to `KIT_RUNTIME_DIR`, else `~/.orcastration-kit/runtime`.
 
@@ -208,6 +209,7 @@ seat_merge:
   yield_poll_s:   5
   idle_minutes:   30
   marker_exempt:  docs/quoted-markers/
+  generated:      docs/index.json | node scripts/build-docs-index.js
 ```
 
 Keep comments out of the block: a comment line ends it, and a trailing comment becomes part of the value.
