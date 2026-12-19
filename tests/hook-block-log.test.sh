@@ -78,7 +78,7 @@ line="$(head -n1 "$GL" 2>/dev/null)"; IFS=$'\t' read -r t hook kind sess cwd rea
 eq "git-guard hook field" "git-guard" "${hook:-}"; eq "git-guard kind" "deny" "${kind:-}"; eq "git-guard session" "sess-9" "${sess:-}"
 has "git-guard reason" "git stash is blocked" "${reason:-}"
 # 8. every blocking hook is wired to the log (python: run(); bash: kit_block_log before its deny line)
-for h in clock-time-guard conflict-marker-guard discard-guard pkill-full-guard prettier-dir-guard recycle-after-write-guard sendmessage-sha-guard bash-rules-guard ask-seat-only; do
+for h in clock-time-guard conflict-marker-guard discard-guard pkill-full-guard prettier-dir-guard recycle-after-write-guard sendmessage-sha-guard bash-rules-guard ask-seat-only write-rules-guard; do
   grep -q 'load_lib("blocklog")' "$ROOT/hooks/$h.py" && ok || bad "$h.py does not run through blocklog"
 done
 for h in git-guard worktree-guard secrets-guard; do

@@ -140,7 +140,8 @@ the command runs), `pkill-full-guard` (`pkill -f`, or a `kill` fed from `pgrep -
 `prettier-dir-guard` (`prettier --write` on a directory), `conflict-marker-guard` (a commit or `--continue` that would
 commit a conflict marker), `sendmessage-sha-guard` (a message naming a sha git cannot resolve), `bash-rules-guard` (a background run that writes before its
 gate call, an edit and its commit joined by `;` or a newline, a status read after `<tool> | tail`; each names its escape variable)
-`ask-seat-only` (an `AskUserQuestion` dialog from any session but the seat, or an unnamed
+`write-rules-guard` (a Write or a line-changing Edit of the `log:` file, which is append-only, and a
+haiku writer of the log, the board or the status doc), `ask-seat-only` (an `AskUserQuestion` dialog from any session but the seat, or an unnamed
 session the human started by hand; siblings and subagents send the question to the seat; it fails CLOSED) and `recycle-after-write-guard` (one command that writes a file and then calls `recycle-sibling.sh`: a failed write would be lost with the session). An eighth, `clock-time-guard`, blocks a seat reply that states a clock time with no `date` run in the turn (the seat is the `seat:` key). They need python3 and
 fail open on anything they cannot read. A human can still run those commands in their own terminal.
 `interface` is `cli` or `station` (default `cli`). `station` means you chose the optional Orcastration Station window (the README section of that name); nothing in the kit's scripts reads it, and `cli` changes nothing. `kit-init` sets it with `scripts/station-interface.sh`.
