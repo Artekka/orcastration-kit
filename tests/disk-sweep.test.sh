@@ -265,6 +265,41 @@ sandbox; mkdir -p "$SB/tmp/playwright-artifacts-9"; age "$SB/tmp" 1
 ( cd "$SB/tmp/playwright-artifacts-9" && exec sleep 60 ) & HOLDERS+=($!); h=$!; sleep 0.3
 out="$(ds -- --apply)"; kill "$h" 2>/dev/null; wait "$h" 2>/dev/null; there "a leftover a live process holds stays" "$SB/tmp/playwright-artifacts-9"
 
+# ── G2. test temp leftovers: folders a killed test run left in the temp folder and in /dev/shm, by the project's own prefixes ──
+sandbox; mkdir -p "$SB/shm"
+mkdir -p "$SB/tmp/myfx-old" "$SB/tmp/myfx-new" "$SB/tmp/other-old" "$SB/tmp/deep/myfx-nested" "$SB/shm/myfx-ram" "$SB/shm/keepme"
+echo x > "$SB/tmp/myfx-old/f"; echo x > "$SB/tmp/myfx-new/f"; echo x > "$SB/tmp/other-old/f"; echo x > "$SB/shm/myfx-ram/f"
+echo x > "$SB/tmp/myfx-file"; mkdir -p "$SB/target"; echo keep > "$SB/target/f"; ln -s "$SB/target" "$SB/tmp/myfx-link"
+mkdir -p "$SB/tmp/myfx-deepnew/sub"; echo x > "$SB/tmp/myfx-deepnew/sub/f"
+age "$SB/tmp" 2; age "$SB/shm" 2; touch "$SB/tmp/myfx-new/f" "$SB/tmp/myfx-deepnew/sub/f"
+out="$(ds -- --apply)"
+has "no prefix set: one skipped line" "skipped: no test temp prefixes" "$out"; there "no prefix set: nothing goes" "$SB/tmp/myfx-old"
+out="$(ds KIT_SWEEP_TEST_TMP_PREFIXES="myfx-:zz-" KIT_SWEEP_SHM="$SB/shm" -- --dry-run)"
+has "dry run names the old test folder" "would remove" "$out"; there "dry run removes nothing" "$SB/tmp/myfx-old"
+out="$(ds KIT_SWEEP_TEST_TMP_PREFIXES="myfx-:zz-" KIT_SWEEP_SHM="$SB/shm" -- --apply)"
+gone "an old folder with a listed prefix goes" "$SB/tmp/myfx-old"; gone "... in /dev/shm too" "$SB/shm/myfx-ram"
+there "a fresh one stays" "$SB/tmp/myfx-new"; there "a folder with a file changed deep inside in the last day stays" "$SB/tmp/myfx-deepnew/sub/f"
+there "another name stays" "$SB/tmp/other-old"; there "another name in /dev/shm stays" "$SB/shm/keepme"
+there "only direct children: a nested match stays" "$SB/tmp/deep/myfx-nested"; there "a FILE with the prefix stays" "$SB/tmp/myfx-file"
+there "a symlink with the prefix stays" "$SB/tmp/myfx-link"; there "the symlink's target is never touched" "$SB/target/f"
+has "the summary names the class" "test-temp" "$out"
+sandbox; mkdir -p "$SB/tmp/a-old"; age "$SB/tmp" 2
+out="$(ds KIT_SWEEP_TEST_TMP_PREFIXES="*:a:x/y:a-" -- --apply)"
+has "a prefix with a glob character is refused" "refused test temp prefix '*'" "$out"; has "a one-letter prefix is refused" "refused test temp prefix 'a'" "$out"
+has "a prefix with a slash is refused" "refused test temp prefix 'x/y'" "$out"; gone "a valid prefix beside refused ones still works" "$SB/tmp/a-old"
+sandbox; mkdir -p "$SB/tmp/myfx-held"; age "$SB/tmp" 2
+( cd "$SB/tmp/myfx-held" && exec sleep 60 ) & HOLDERS+=($!); h=$!; sleep 0.3
+out="$(ds KIT_SWEEP_TEST_TMP_PREFIXES="myfx-" -- --apply)"; kill "$h" 2>/dev/null; wait "$h" 2>/dev/null
+there "a test folder a live process holds stays" "$SB/tmp/myfx-held"
+sandbox; mkdir -p "$SB/tmp/myfx-8h"; echo x > "$SB/tmp/myfx-8h/f"; find "$SB/tmp/myfx-8h" -exec touch -d '8 hours ago' {} +
+out="$(ds KIT_SWEEP_TEST_TMP_PREFIXES="myfx-" -- --apply)"; there "8 h old: kept under the default 24 h" "$SB/tmp/myfx-8h"
+out="$(ds KIT_SWEEP_TEST_TMP_PREFIXES="myfx-" KIT_SWEEP_TEST_TMP_HOURS=7 -- --apply)"; gone "KIT_SWEEP_TEST_TMP_HOURS=7 removes an 8 h old folder" "$SB/tmp/myfx-8h"
+sandbox; mkdir -p "$SB/tmp/myfx-3h"; echo x > "$SB/tmp/myfx-3h/f"; find "$SB/tmp/myfx-3h" -exec touch -d '3 hours ago' {} +
+out="$(ds KIT_SWEEP_TEST_TMP_PREFIXES="myfx-" KIT_SWEEP_TEST_TMP_HOURS=1 -- --apply)"; there "the age never drops below 6 h" "$SB/tmp/myfx-3h"
+sandbox; mkdir -p "$SB/tmp/team-old"; age "$SB/tmp" 2; mkdir -p "$SB/work/docs/orchestration"
+printf 'team:\n  disk_sweep_test_tmp_prefixes: team- other-\n' > "$SB/work/docs/orchestration/ORCHESTRATION.md"
+out="$(ds -- --apply)"; gone "the prefixes may come from the team block" "$SB/tmp/team-old"
+
 # ── H. Docker build cache: the freed number is Docker's own before/after ──────────────────────────────────────────────────────
 FDK="$TMP/fakedocker"; DCALLS="$TMP/docker.calls"; DSTATE="$TMP/docker.state"
 cat > "$FDK" <<DK
