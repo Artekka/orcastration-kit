@@ -12,6 +12,11 @@ One pass per mutant. Test command = the project's gate from `docs/orchestration/
 ```bash
 # 0. COMMIT GREEN FIRST — refuse, don't just look. A restore to HEAD deletes uncommitted work.
 git diff HEAD --quiet || { echo 'UNCOMMITTED — commit GREEN first'; exit 1; }
+# RED PROOF of a fix already written: in a THROWAWAY worktree at the commit that has the tests and not the fix. Never a commit +
+# soft reset, a stash, or a hand-reverted fix in your own tree. Remove the throwaway tree after.
+git worktree add --detach <evidence dir>/red-tree <red-commit>   # run the tests there; then: git worktree remove <evidence dir>/red-tree
+# A file of YOUR OWN tree to put back (a mutant left by a killed run, a probe edit): save, then discard. Never a raw `git checkout --`:
+bash scripts/worktree-discard.sh <your tree> -- <file>...   # refuses the main checkout and a tree another session is in; prints the undo
 
 # 1. BASELINE — run the exact command you will use per mutant; read the pass COUNT, not "it passed".
 <test command>            # same command, flags and directory for every mutant
@@ -23,10 +28,11 @@ git diff HEAD --quiet || { echo 'UNCOMMITTED — commit GREEN first'; exit 1; }
 #    First list every check and fixture that reads the state the mutant changes (plants included); each is in it.
 #    Before predicting red, name every second path doing the same work (fallback, later pass) and the input that defeats it.
 
-# 3. APPLY — anchored, with a match-count assert. Never a bare sed you hope matched.
+# 3. APPLY — anchored, with a match-count assert. Never a bare sed you hope matched. Save the original bytes first (step 6 restores them).
 python3 - <<'EOF'   # or any tool that can assert the count
-P, OLD, NEW = "<file>", "<exact old text>", "<mutant text>"
-s = open(P).read(); assert s.count(OLD) == 1, s.count(OLD); open(P, "w").write(s.replace(OLD, NEW))
+P, OLD, NEW, ORIG = "<file>", "<exact old text>", "<mutant text>", "<evidence dir>/mutant-N.orig"
+b = open(P, "rb").read(); open(ORIG, "wb").write(b); s = b.decode()
+assert s.count(OLD) == 1, s.count(OLD); open(P, "w").write(s.replace(OLD, NEW))
 EOF
 
 # 4. DIFF-VERIFY — the mutant is exactly the intended change, nothing else.
@@ -38,8 +44,9 @@ git diff --numstat; git diff | grep '^[-+]' | grep -v '^[-+][-+]'
 grep -c '<fail marker>' <evidence dir>/mutant-N.log  # count reds from the whole file, then read them
 #    never score from tail/head, a summary list, or the exit code: a cut hides reds past it
 
-# 6. RESTORE byte-clean + RE-GREEN
-git checkout -- <file> && git diff HEAD --quiet && echo CLEAN
+# 6. RESTORE byte-clean + RE-GREEN. Copy the saved bytes back: no git command, so it cannot discard an edit you did not make
+#    (the kit's discard guard refuses a raw `git checkout -- <file>` on the dirty file, and it should).
+cp <evidence dir>/mutant-N.orig <file> && git diff HEAD --quiet && echo CLEAN
 <test command>                     # back to the exact baseline count
 ```
 
@@ -97,6 +104,10 @@ A falsify that skips one of these has proved nothing, in either direction:
 - **A scan for undefined VALUES can't see ABSENT keys.** State the guard as an obligation: what each variant owes, asserted present, tied to the live registry.
 
 ## Batteries (3+ mutants)
+
+- **A runner script starts on an empty `git status --porcelain` and must end on one.** It refuses a dirty or untracked target before it mutates anything, and a non-empty status at the end is a failed run, not a result.
+- **Never put a raw restore in a scratch runner script** (`git checkout -- <file>`, `git restore`, `git reset --hard`), not even with `ALLOW_DISCARD=1` inside it. A hook sees only the outer `bash runner.sh`; in the project this kit came from, such a runner erased the uncommitted GREEN change it was meant to test. Restore from the saved bytes (step 6) or through `scripts/worktree-discard.sh`.
+- **A mutant judged through a build output** (the check reads a built bundle, not the source): a failed build scores VOID, never RED or GREEN. A build that fails can leave the previous output in place, and the check then judges the wrong build. On a failed build, restore the source FIRST, then go to the next mutant; a bare `continue` leaves the mutant applied.
 
 - **Foreground, chunked to the command timeout. Never background** — a killed run skips the per-mutant restore and leaves a mutant applied.
 - After ANY killed or timed-out battery, before trusting the tree: `git diff HEAD --stat`.

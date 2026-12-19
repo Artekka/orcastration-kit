@@ -31,4 +31,4 @@ READY-READ <PREFIX> [<ref>] · model <id> · fill `current   NNN,NNN` · saw <se
 | `seen:` | Your independence disclosure, stated unasked: a reader never verifies a row whose builder narrative it read |
 
 6. Evidence (probe scripts, screenshots, run logs) goes to the evidence dir (ORCHESTRATION.md) from the START, never inside the tree you read. Read the diff in a throwaway worktree (`git worktree add <dir> <sha>`), run every mutant there, restore it byte-clean, and remove the worktree once the verdict is SENT. Name any path you kept and why in the verdict.
-7. When the sha arrives, check the builder's gate log names that exact sha (its first line) before you read; no log at that sha = say so to the seat and start no READ.
+7. When the sha arrives, check two things before you read: the builder's gate log names that exact sha (its first line), and origin's branch is at it (`git ls-remote origin refs/heads/<branch>` prints the sha; the branch is the one the hand-off names). No log at that sha, a different sha on origin, a missing branch, or origin not answering = send that line to the seat and start no READ.
