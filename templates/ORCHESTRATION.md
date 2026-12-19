@@ -138,7 +138,9 @@ refuse the accidents that shared checkouts keep producing, each with ONE stderr 
 (`git checkout -- <path>`, `git restore`, `git reset --hard` over uncommitted edits, or any raw restore inside an untracked script
 the command runs), `pkill-full-guard` (`pkill -f`, or a `kill` fed from `pgrep -f` / `ps | grep`),
 `prettier-dir-guard` (`prettier --write` on a directory), `conflict-marker-guard` (a commit or `--continue` that would
-commit a conflict marker), `sendmessage-sha-guard` (a message naming a sha git cannot resolve) and `recycle-after-write-guard` (one command that writes a file and then calls `recycle-sibling.sh`: a failed write would be lost with the session). A seventh, `clock-time-guard`, blocks a seat reply that states a clock time with no `date` run in the turn (the seat is the `seat:` key). They need python3 and
+commit a conflict marker), `sendmessage-sha-guard` (a message naming a sha git cannot resolve), `bash-rules-guard` (a background run that writes before its
+gate call, an edit and its commit joined by `;` or a newline, a status read after `<tool> | tail`; each names its escape variable)
+and `recycle-after-write-guard` (one command that writes a file and then calls `recycle-sibling.sh`: a failed write would be lost with the session). An eighth, `clock-time-guard`, blocks a seat reply that states a clock time with no `date` run in the turn (the seat is the `seat:` key). They need python3 and
 fail open on anything they cannot read. A human can still run those commands in their own terminal.
 `interface` is `cli` or `station` (default `cli`). `station` means you chose the optional Orcastration Station window (the README section of that name); nothing in the kit's scripts reads it, and `cli` changes nothing. `kit-init` sets it with `scripts/station-interface.sh`.
 `second_host` (a `<placeholder>` or no key = one machine): the ssh target of a second machine that may take
