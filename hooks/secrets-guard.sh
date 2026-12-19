@@ -364,6 +364,8 @@ esac
 case "$what" in *"$nowd"*) why="With a never_read list in force, a path the hook cannot place is refused rather than passed." ;; esac
 
 reason="Blocked by orcastration-kit secrets guard: $what. $why If the work needs a key, stop and ask the human (through the seat under a banner); it is theirs to supply. The human can remove the entry, or let one file through by its exact path under allow_read."
+# one line in the shared block log (hooks/lib/blocklog.sh); a helper that cannot load changes nothing
+. "$(dirname "${BASH_SOURCE[0]}")/lib/blocklog.sh" 2>/dev/null && kit_block_log secrets-guard deny "$reason" "$input"
 reason="$(printf '%s' "$reason" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason"
 exit 0

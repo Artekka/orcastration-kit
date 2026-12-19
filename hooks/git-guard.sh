@@ -222,6 +222,8 @@ case "$rule" in
   *) exit 0 ;;
 esac
 reason="Blocked by orcastration-kit git guard. $why This guard is on because docs/orchestration/ORCHESTRATION.md sets git_guard: on. A human can still run the command in their own terminal, or turn the guard off with git_guard: off (or by asking Claude to)."
+# one line in the shared block log (hooks/lib/blocklog.sh); a helper that cannot load changes nothing
+. "$(dirname "${BASH_SOURCE[0]}")/lib/blocklog.sh" 2>/dev/null && kit_block_log git-guard deny "$reason" "$input"
 reason="$(printf '%s' "$reason" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason"
 exit 0
