@@ -183,7 +183,8 @@ if [ -n "$HOST" ]; then
   rcmd="bash \"${rrepo}/scripts/recycle-sibling.sh\" --here ${fwd[*]}"
   if [ "$DRY" -eq 1 ]; then echo "[dry-run] would run on ${HOST}: ${rcmd}"; exit 0; fi
   where_note second
-  exec "${RECYCLE_SSH:-ssh}" -n -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "bash -lc $(printf '%q' "$rcmd")"
+  # keepalive: a second machine that drops off mid-recycle ends the call in about 15 s instead of hanging the caller
+  exec "${RECYCLE_SSH:-ssh}" -n -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$HOST" "bash -lc $(printf '%q' "$rcmd")"
 fi
 
 manual_help() {

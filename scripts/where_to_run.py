@@ -301,7 +301,9 @@ def second_repo():
 def ssh(host, remote, stdin_text, timeout):
     """Run one command on the second machine. Returns (exit code, stdout, stderr). No password prompt (BatchMode)."""
     prog = os.environ.get("WTR_SSH") or "ssh"
-    argv = [prog, "-o", "BatchMode=yes", "-o", "ConnectTimeout=%d" % n("WTR_N_SSH_S"), host, remote]
+    # Keepalive: a machine that drops off mid-call (asleep, off the network) ends the call in about 15 s instead of never.
+    argv = [prog, "-o", "BatchMode=yes", "-o", "ConnectTimeout=%d" % n("WTR_N_SSH_S"), "-o", "ServerAliveInterval=5",
+            "-o", "ServerAliveCountMax=3", host, remote]
     try:
         out = subprocess.run(argv, input=stdin_text, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:

@@ -412,7 +412,8 @@ def run_on_host(host, rest):
     The session uuid you pass must belong to a session running there, so the transcript is read where it lives.
     """
     cmd = 'python3 "' + remote_repo() + '/scripts/ctx-fill.py" ' + " ".join(shlex.quote(a) for a in rest)
-    r = subprocess.run(["ssh", "-n", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, cmd])
+    r = subprocess.run(["ssh", "-n", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=5",
+                        "-o", "ServerAliveCountMax=3", host, cmd])  # keepalive: a dropped link ends in ~15 s, not never
     return r.returncode
 
 
