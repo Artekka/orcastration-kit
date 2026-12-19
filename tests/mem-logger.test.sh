@@ -55,7 +55,7 @@ kill -0 "$other" 2>/dev/null && ok || bad "stop signalled an unrelated process"
 
 # ── --unit-command prints one install command and changes nothing; usage ─────────────────────────────────────────────────────
 out="$(bash "$ML" --unit-command 2>&1; echo "rc=$?")"
-has "unit command: systemd user unit" "systemctl --user enable --now orcastration-mem-logger" "$out"; has "unit command names the script" "$ML" "$out"
+has "unit command: systemd user unit" "systemctl --user enable --now orcastration-mem-logger" "$out"; has "unit command names the script (shell-quoted)" "$(printf %q "$ML")" "$out"
 has "unit command exits 0" "rc=0" "$out"; [ ! -e "$HOME/.config/systemd" ] && ok || bad "--unit-command changed something"
 out="$(bash "$ML" bogus 2>&1; echo "rc=$?")"; has "unknown verb: usage" "usage:" "$out"; has "unknown verb: exit 2" "rc=2" "$out"
 
