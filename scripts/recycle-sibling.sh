@@ -51,6 +51,10 @@
 #     at its top (what is done, where to pick up, who owns what). A restart onto a different row, or from a
 #     session whose start prompt named no row, is never checked. --brief-current recycles anyway (the brief
 #     already says where to resume). --dry-run says which applies.
+#     Brief not pushed: a prompt that STARTS with `orient-brief <ROW>` or `orient-read <ROW>` needs the brief on
+#     origin's default branch (fetched first): a session in another worktree or on the second machine reads it
+#     there. Until then the script REFUSES (exit 3, nothing killed or launched). No origin remote: not checked.
+#     RECYCLE_BRIEF_REASON="<why>" launches anyway and prints one line with the reason.
 #     Live work: the old session's live shells (background gate runs, loops) die or run on orphaned when
 #     it is SIGTERMed, so the script REFUSES (exit 3) and lists them while any are running. Wait for them,
 #     or have the session stop them; --force (alias --force-children) recycles anyway. Subagents are invisible to this check: the
@@ -280,6 +284,26 @@ if [ -n "$brief_row" ] && [ -n "$old" ] && [ -z "${RECYCLE_DETACHED:-}" ]; then
   fi
 fi
 
+# Brief not pushed (see Usage): a prompt that STARTS with orient-brief or orient-read <ROW> needs
+# docs/orchestration/briefs/<ROW>.md on origin's default branch, fetched first, because a session in another worktree or on
+# the second machine reads the brief from there (a recycle chained to a push that failed started on a missing brief). Only a
+# leading command counts: prose that names it mid-text is no brief launch. No origin remote, or a ref that cannot be read:
+# not checked (fail open; one note when an origin is set). RECYCLE_BRIEF_REASON="<why>" lets it pass with one line. The
+# detached copy of a self-recycle skips it, like the other checks.
+brief_launch_row="$(printf '%s\n' "$prompt" | head -n1 | sed -nE 's#^[[:space:]]*/?([A-Za-z0-9_.-]+:)?orient-(brief|read)[[:space:]]+([A-Za-z0-9][A-Za-z0-9._-]*).*$#\3#p')"
+brief_unpushed=""; brief_push_ref=""
+if [ -n "$brief_launch_row" ] && [ -z "${RECYCLE_DETACHED:-}" ] && git -C "$REPO" remote get-url origin >/dev/null 2>&1; then
+  if command -v timeout >/dev/null 2>&1; then timeout 20 git -C "$REPO" fetch -q origin 2>/dev/null
+  else git -C "$REPO" fetch -q origin 2>/dev/null; fi || echo "recycle-sibling: brief check: the fetch failed; judging the last fetched origin" >&2
+  brief_push_ref="$(git -C "$REPO" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  [ -n "$brief_push_ref" ] || brief_push_ref=origin/main
+  if ! git -C "$REPO" rev-parse -q --verify "$brief_push_ref^{commit}" >/dev/null 2>&1; then
+    echo "recycle-sibling: brief check skipped: $brief_push_ref cannot be read in $REPO" >&2
+  elif ! git -C "$REPO" cat-file -e "$brief_push_ref:docs/orchestration/briefs/$brief_launch_row.md" 2>/dev/null; then
+    brief_unpushed=1
+  fi
+fi
+
 if [ "$DRY" -eq 1 ]; then
   echo "[dry-run] nothing will be launched or killed"
   launch_describe_env
@@ -291,6 +315,9 @@ if [ "$DRY" -eq 1 ]; then
     if [ "$FORCE" = 1 ]; then echo "           --force: a real run recycles anyway"; else echo "           a real run refuses (exit 3) without --force"; fi
   else
     echo "live work  none"
+  fi
+  if [ -n "$brief_unpushed" ]; then
+    echo "brief      ${brief_launch_row}: not on ${brief_push_ref} yet; a real run refuses (exit 3) unless RECYCLE_BRIEF_REASON=\"<why>\" is set"
   fi
   if [ -n "$brief_stale" ]; then
     echo "brief      ${brief_row}: no commit since '${name}' started (brief ${brief_stale%%|*}, session ${brief_stale#*|}); a real run refuses (exit 3) without --brief-current"
@@ -322,6 +349,15 @@ if [ -n "$live" ] && [ "$FORCE" = 0 ]; then
   exit 3
 fi
 
+if [ -n "$brief_unpushed" ] && [ -n "${RECYCLE_BRIEF_REASON:-}" ]; then
+  echo "recycle-sibling: allowed on the stated reason: ${RECYCLE_BRIEF_REASON} (RECYCLE_BRIEF_REASON: docs/orchestration/briefs/${brief_launch_row}.md is not on ${brief_push_ref})" >&2
+elif [ -n "$brief_unpushed" ]; then
+  {
+    echo "refusing to launch '${name}': the prompt sends the session to the brief of ${brief_launch_row}, and docs/orchestration/briefs/${brief_launch_row}.md is not on ${brief_push_ref} yet."
+    echo "Fix: push the brief (check it with git ls-remote origin), then run this again. A launch that needs no pushed brief: RECYCLE_BRIEF_REASON=\"<why>\"."
+  } >&2
+  exit 3
+fi
 if [ -n "$brief_stale" ]; then
   {
     echo "refusing to recycle '${name}': docs/orchestration/briefs/${brief_row}.md has had no commit since its session started (brief ${brief_stale%%|*}, session ${brief_stale#*|}), so the fresh session would restart the row from the brief's old steps."
