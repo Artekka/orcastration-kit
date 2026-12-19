@@ -107,6 +107,22 @@ sandbox; tree s5e307/a 1; ta="$TREE"; tree s5e307/b 1; tb="$TREE"; echo d > "$tb
 out="$(rw --prefix s5e307/)"; has "several trees: the clean ones go, the dirty one stays" "retro-worktrees: removed 2, kept 1" "$out"
 [ ! -d "$ta" ] && [ -d "$tb" ] && [ ! -d "$tc" ] && ok || bad "wrong set removed"
 
+# an EMPTY tree (its branch has no commit of its own: made ahead for the next builder) reads as merged, because its tip is
+# origin/main. It is kept while the worktree is younger than RETRO_EMPTY_KEEP_HOURS (default 24); an older one goes as before.
+sandbox; tree s5e307/a 0
+out="$(rw --prefix s5e307/)"
+has "a fresh empty tree is kept" "has no commit of its own" "$out"; has "fresh empty: summary" "retro-worktrees: removed 0, kept 1" "$out"
+[ -d "$TREE" ] && ok || bad "a fresh empty tree was removed"
+touch -d '2 days ago' "$(git -C "$TREE" rev-parse --absolute-git-dir)/commondir"
+out="$(rw --prefix s5e307/)"
+has "an empty tree older than 24 h is removed" "retro-worktrees: removed 1, kept 0" "$out"; [ ! -d "$TREE" ] && ok || bad "an old empty tree was kept"
+sandbox; tree s5e307/a 0
+out="$(cd "$SB/work" && RETRO_EMPTY_KEEP_HOURS=0 bash "$RW" --prefix s5e307/ 2>&1)"
+has "RETRO_EMPTY_KEEP_HOURS=0 keeps no empty tree" "retro-worktrees: removed 1, kept 0" "$out"
+# a tree whose branch HAS its own commit (merged) is not an empty tree, however young
+sandbox; tree s5e307/a 1
+out="$(rw --prefix s5e307/)"; hasnt "a merged tree with its own commit is not held as empty" "no commit of its own" "$out"
+
 # never --force: a git shim on PATH records every `worktree remove` and passes everything through to the real git
 sandbox; tree s5e307/a 1; REAL_GIT="$(command -v git)"; mkdir -p "$SB/shim"
 printf '#!/usr/bin/env bash\n[ "${1:-}" = worktree ] && [ "${2:-}" = remove ] && echo "$*" >> "%s/git.calls"\nexec "%s" "$@"\n' "$SB" "$REAL_GIT" > "$SB/shim/git"; chmod +x "$SB/shim/git"
