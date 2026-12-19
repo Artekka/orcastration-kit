@@ -272,4 +272,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:  # one line in the shared block log per block (hooks/lib/blocklog.py); a logger that cannot load changes nothing
+        _run = load_lib("blocklog").run
+    except Exception:
+        _run = None
+    sys.exit(_run(main, "recycle-after-write-guard") if _run else main())

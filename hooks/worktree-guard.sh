@@ -73,6 +73,8 @@ esac
 
 repo="$(basename -- "$main")"
 reason="Blocked by orcastration-kit: this repo enforces one git worktree per session, and $rel is in the MAIN checkout ($main). Create or use your own worktree, then make this edit there: git worktree add ../$repo-<session> -b <branch> (or the EnterWorktree tool if available). Board, log and status-doc files stay editable in place. The user can turn enforcement off by setting worktrees: advised in docs/orchestration/ORCHESTRATION.md, or by asking Claude to change it."
+# one line in the shared block log (hooks/lib/blocklog.sh); a helper that cannot load changes nothing
+. "$(dirname "${BASH_SOURCE[0]}")/lib/blocklog.sh" 2>/dev/null && kit_block_log worktree-guard deny "$reason" "$input"
 reason="$(printf '%s' "$reason" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason"
 exit 0
