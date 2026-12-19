@@ -424,5 +424,12 @@ gen_seed
 G -C "$SB/other" pull -q; G -C "$SB/other" rm -q gen/out.txt; G -C "$SB/other" commit -qm "main: drop out"; G -C "$SB/other" push -q origin main; G -C "$SB/merge" pull -q; before=$(omain)
 sm "SEAT_MERGE_GENERATED=$GEN" -- feat "$BSHA" "m"; eq "T35 a generated path one side deleted is refused" 1 "$RC"; has "T35 says deleted" "gen/out.txt (deleted on one side)" "$ERR"; eq "T35 main untouched" "$before" "$(omain)"
 
+# T36: a push lost to a board-only commit is redone, generated conflict included: the redo takes main's copy and regenerates again
+gen_seed; race docs/orchestration/BOARD.md
+sm "SEAT_MERGE_GENERATED=$GEN" SEAT_MERGE_CHECKS="race | * | bash $SB/bin/race.sh" -- feat "$BSHA" "merge: feat"
+eq "T36 exit 0" 0 "$RC"; has "T36 redone" "merge redone" "$OUT"
+eq "T36 the redone merge keeps the READ sha" "$BSHA" "$(git -C "$SB/origin.git" rev-parse main~1^2)"
+eq "T36 the generated file is rebuilt" "$(printf 'base\nbee\nsea')" "$(git -C "$SB/origin.git" show main:gen/out.txt)"
+
 echo "seat-merge: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -55,6 +55,14 @@
 #     marker_exempt: repeatable: a path prefix the conflict-marker scan skips (default none). Env SEAT_MERGE_MARKER_EXEMPT
 #                   (newline-separated).
 #     idle_minutes: a builder worktree with a file changed this recently is kept (default 30). Env SEAT_MERGE_IDLE_MINUTES.
+#     generated:    repeatable: `path | command`, a file that a command writes (a bundle, a lock-step index, a docs listing).
+#                   When a merge conflicts ONLY on listed paths that both sides still hold, the conflict is not refused: main's
+#                   copy is taken, the merge is committed, every listed command runs once on the merged tree, and what they
+#                   rewrote is committed on top as "chore: regenerate <paths> after merging origin/<branch>". The checks then run
+#                   on that tree. Refused as before: any other conflicted path (named), a listed path one side deleted (a
+#                   decision, not a stale output), a command that fails, or one that writes a path the list does not name. The
+#                   command runs in the worktree as it is (it must bring what it needs; install_cmd has not run yet). Read before
+#                   the merge like the rest, so a branch cannot list its own paths. Env SEAT_MERGE_GENERATED (newline-separated).
 # Env only: SEAT_MERGE_LOG_DIR (where a refused run keeps its check log), SEAT_MERGE_REPO (the directory to run in; a test seam), SEAT_MERGE_RUNTIME_DIR (default KIT_RUNTIME_DIR, the
 #   runtime dir gate-throttle.sh and quiet-mode.sh share, else ~/.orcastration-kit/runtime (lib-kit-home.sh); the lock and the tickets
 #   live there, never inside the worktree),
@@ -158,6 +166,7 @@ ALLOWED_PATHS="${SEAT_MERGE_ALLOWED_PATHS:-$(conf_one allowed_paths)}"
 # Path prefixes the conflict-marker scan skips (files that hold markers on purpose, such as a doc that quotes them). One per
 # `marker_exempt:` line, or newline-separated in the env variable.
 MARKER_EXEMPT="${SEAT_MERGE_MARKER_EXEMPT:-$(conf_get marker_exempt)}"
+GENERATED="${SEAT_MERGE_GENERATED:-$(conf_get generated)}"
 [ -n "$ALLOWED_PATHS" ] || ALLOWED_PATHS="docs/orchestration/ docs/timeline/build-log.md docs/AI_CONTEXT.md"
 yield_max="${SEAT_MERGE_YIELD_MAX_S:-$(conf_one yield_max_s)}"; yield_max="${yield_max:-3600}"
 yield_poll="${SEAT_MERGE_YIELD_POLL_S:-$(conf_one yield_poll_s)}"; yield_poll="${yield_poll:-5}"
@@ -260,14 +269,64 @@ git checkout -q --detach origin/main || die "cannot detach at origin/main"
 # The conflict-marker exempt list was read above from THIS tree's config (origin/main, before the merge), never from the merged
 # tree, so a branch cannot exempt its own markers.
 CONFLICT_MARKERS_EXEMPT_TEXT="$MARKER_EXEMPT"; export CONFLICT_MARKERS_EXEMPT_TEXT
-if ! mout=$(git merge --no-ff -q -m "$msg" "$tip" 2>&1); then
-  git merge --abort >/dev/null 2>&1
+mbase=$(git rev-parse HEAD)
+# gen_cmd <path>: the command of a `generated:` line whose path is exactly <path>, or nothing.
+gen_cmd() {
+  local l p c
+  while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    p=$(sed -E 's/^[[:space:]]*//; s/[[:space:]]*\|.*$//' <<<"$l"); c=$(sed -E 's/^[^|]*\|[[:space:]]*//; s/[[:space:]]*$//' <<<"$l")
+    [ "$p" = "$1" ] && [ -n "$c" ] && { printf '%s\n' "$c"; return 0; }
+  done <<<"$GENERATED"
+  return 1
+}
+# merge_tip <refuse function>: merges $tip onto the detached HEAD. Sets mcommit (the merge commit) and merged (the commit to check
+# and push: the merge, or the regenerate commit on top of it). Refuses through $1: die before the merge is committed (it is aborted,
+# the tree is clean), guard_refuse after (the worktree stays detached with the reset hint), push_refuse in the push retry.
+merge_tip() {
+  local refuse=$1 mout conflicted p not=() cmds=() c log changed other=() wrote=()
+  if mout=$(git merge --no-ff -q -m "$msg" "$tip" 2>&1); then mcommit=$(git rev-parse HEAD); merged=$mcommit; return 0; fi
   if grep -q 'untracked working tree files' <<<"$mout"; then
-    die "an untracked file is in the way (not a conflict): $(grep -E '^[[:space:]]' <<<"$mout" | tr -s '[:space:]' ' '). Move it away, then re-run."
+    git merge --abort >/dev/null 2>&1
+    "$refuse" "an untracked file is in the way (not a conflict): $(grep -E '^[[:space:]]' <<<"$mout" | tr -s '[:space:]' ' '). Move it away, then re-run."
   fi
-  die "merge conflict merging origin/$branch ${tip:0:9} onto origin/main (merge aborted, nothing pushed). Rebase the branch onto origin/main in its own worktree."
-fi
-merged=$(git rev-parse HEAD)
+  conflicted=$(git -c core.quotePath=false diff --name-only --diff-filter=U 2>/dev/null)
+  if [ -z "$GENERATED" ] || [ -z "$conflicted" ]; then
+    git merge --abort >/dev/null 2>&1
+    "$refuse" "merge conflict merging origin/$branch ${tip:0:9} onto origin/main (merge aborted, nothing pushed). Rebase the branch onto origin/main in its own worktree."
+  fi
+  while IFS= read -r p; do
+    if ! c=$(gen_cmd "$p"); then not+=("$p"); continue; fi
+    if ! git cat-file -e ":2:$p" 2>/dev/null || ! git cat-file -e ":3:$p" 2>/dev/null; then not+=("$p (deleted on one side)"); continue; fi
+    printf '%s\n' ${cmds[@]+"${cmds[@]}"} | grep -qxF -- "$c" || cmds+=("$c")
+  done <<<"$conflicted"
+  if [ "${#not[@]}" -gt 0 ]; then
+    git merge --abort >/dev/null 2>&1
+    "$refuse" "merge conflict merging origin/$branch ${tip:0:9} onto origin/main (merge aborted, nothing pushed); not generated: $(printf '%s, ' "${not[@]}" | sed 's/, $//'). Rebase the branch onto origin/main in its own worktree."
+  fi
+  # Every conflicted path is a listed output that both sides hold: take main's copy (ours: HEAD is origin/main) and commit the merge.
+  while IFS= read -r p; do git checkout -q --ours -- "$p" && git add -- "$p" || { git merge --abort >/dev/null 2>&1; "$refuse" "could not take main's copy of $p."; }; done <<<"$conflicted"
+  git commit -q --no-edit -m "$msg" >/dev/null 2>&1 || { git merge --abort >/dev/null 2>&1; "$refuse" "could not commit the merge after taking main's copy of the generated paths."; }
+  mcommit=$(git rev-parse HEAD); merged=$mcommit
+  [ "$refuse" = die ] && refuse=guard_refuse   # from here on the worktree holds an unpushed merge
+  for c in "${cmds[@]}"; do
+    if ! log=$(bash -c "$c" 2>&1 </dev/null); then
+      "$refuse" "the generator failed on the merged tree: '$c': $(printf '%s\n' "$log" | tail -n 3 | tr '\n' ' ')"
+    fi
+  done
+  changed=$(git -c core.quotePath=false status --porcelain --untracked-files=all | cut -c4-)
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    if gen_cmd "$p" >/dev/null; then wrote+=("$p"); else other+=("$p"); fi
+  done <<<"$changed"
+  [ "${#other[@]}" -eq 0 ] || "$refuse" "a generator wrote paths the generated: list does not name: $(printf '%s, ' "${other[@]}" | sed 's/, $//')."
+  if [ "${#wrote[@]}" -gt 0 ]; then
+    git add -- "${wrote[@]}" && git commit -q -m "chore: regenerate $(printf '%s, ' "${wrote[@]}" | sed 's/, $//') after merging origin/$branch" >/dev/null 2>&1 \
+      || "$refuse" "could not commit the regenerated paths."
+    merged=$(git rev-parse HEAD)
+  fi
+  echo "seat-merge: the merge had a conflict on generated paths only ($(printf '%s' "$conflicted" | tr '\n' ' ' | sed 's/ $//')): took main's copy, then ran the generator(s); ${#wrote[@]} path(s) rewritten"
+}
 
 reset_hint() {
   echo "seat-merge: this worktree is detached on an UNPUSHED merge (${merged:0:9}); never push it by hand. Reset it: cd \"$wt\" && git checkout --detach origin/main"
@@ -280,6 +339,8 @@ guard_refuse() {
   } >&2
   exit 1
 }
+
+merge_tip die
 
 # ---- committed conflict markers, listed up front, BEFORE the format check (a file with markers usually fails the formatter first
 # and would hide the cause). The scan reads the MERGED tree (this worktree is at it). rc 2 = git itself failed: refuse, never "none".
@@ -308,7 +369,7 @@ fi
 
 # ---- the configured checks, on the merged tree
 # The net diff of the merge (merged^1..merged) is the tree under test.
-touched=$(git -c core.quotePath=false diff --no-renames --name-only "$merged^1" "$merged")
+touched=$(git -c core.quotePath=false diff --no-renames --name-only "$mbase" "$merged")
 glog=$(mktemp "${TMPDIR:-/tmp}/seat-merge-check-XXXXXX") || guard_refuse "cannot make a temp file for the check log."
 touched_matches() {  # <globs>: does any changed path match any pattern? (a pattern's * matches any characters, '/' included)
   local g p rc=1
@@ -435,22 +496,20 @@ push_refuse() {  # $1 = why. Nothing was pushed.
   } >&2
   exit 1
 }
-checked=$merged; base=$(git rev-parse "$merged^1"); tries=0
+checked=$merged; base=$mbase; tries=0
 until git_net seat-merge push origin "$merged":main; do
   git_net seat-merge fetch origin || push_refuse "fetch failed after the rejected push."
-  [ "$(git rev-parse origin/main)" != "$(git rev-parse "$merged^1")" ] || push_refuse "origin/main did not move, so this is not a lost race."
+  [ "$(git rev-parse origin/main)" != "$mbase" ] || push_refuse "origin/main did not move, so this is not a lost race."
   tries=$((tries + 1))
   [ "$tries" -le 3 ] || push_refuse "origin/main moved again on each of 3 retries; run seat-merge.sh again."
   fp=$(foreign_paths "$base..origin/main")
   [ -z "$fp" ] || push_refuse "origin/main moved during the checks by commits outside the allowed paths ($(printf '%s' "$fp" | head -3 | tr '\n' ' ')); the checks ran on a tree without them. Re-run seat-merge.sh."
   git checkout -q --detach origin/main || push_refuse "cannot detach at the new origin/main."
   git merge-base --is-ancestor "$tip" origin/main && push_refuse "origin/$branch ${tip:0:9} is already in the new origin/main."
-  if ! git merge --no-ff -q -m "$msg" "$tip" >/dev/null 2>&1; then
-    git merge --abort >/dev/null 2>&1
-    push_refuse "the merge redone onto the new origin/main hit a conflict (or an untracked file in the way) and was aborted."
-  fi
-  new=$(git rev-parse HEAD)
-  [ "$(git rev-parse "$new^2")" = "$tip" ] || push_refuse "the redone merge's second parent is not the READ sha ${tip:0:9}."
+  mbase=$(git rev-parse HEAD)
+  merge_tip push_refuse >/dev/null
+  new=$merged
+  [ "$(git rev-parse "$mcommit^2")" = "$tip" ] || push_refuse "the redone merge's second parent is not the READ sha ${tip:0:9}."
   # The redone tree may differ from the checked one only in the allowed paths, or the checks no longer vouch for it.
   outside=$(git diff --no-renames --name-only "$checked" "$new" | not_allowed)
   [ -z "$outside" ] || push_refuse "the redone merge differs from the checked one outside the allowed paths ($(printf '%s' "$outside" | head -3 | tr '\n' ' '))."
