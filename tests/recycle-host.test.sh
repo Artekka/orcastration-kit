@@ -58,6 +58,7 @@ reset; recycle "${W[@]}" -- --host u@box "$n" --model 'sonnet[1m]' --effort high
 eq "--host: exit 0 (the exit of the ssh call)" 0 "$RC"
 s="$(slog)"
 has "--host: ssh got the target" "u@box" "$s"
+has "--host: ssh drops a link that went dead (keepalive)" "ServerAliveInterval=5" "$s"
 has "--host: ssh never asks for a password" "BatchMode=yes" "$s"
 has "--host: the far side is told to stay there" "--here" "$s"
 has "--host: the name goes over" "$n" "$s"

@@ -134,6 +134,7 @@ run $H WTR_NOW=1100 -- session
 eq "a reading 100 s old is read again" 2 "$(calls)"
 has "the probe is piped to python3 on the second machine" "python3" "$(cat "$SB/argv")"
 has "ssh never asks for a password" "BatchMode=yes" "$(cat "$SB/argv")"
+has "ssh drops a link that went dead (keepalive), so a probe cannot hang past its timeout" "ServerAliveInterval=5 -o ServerAliveCountMax=3" "$(cat "$SB/argv")"
 
 # ---- WTR_DRY=1 (a dry run of a launcher asks): the answer is the same and nothing is written, not even the state folder
 fresh; rm -rf "$SB/rt"; second 1.00 8 $((32 * GB)) $((20 * GB))
