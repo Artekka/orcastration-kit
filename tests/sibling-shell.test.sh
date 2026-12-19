@@ -173,4 +173,34 @@ printf '500 (bash) S 1 0 0 0\n' > "$fakep/500/stat"; : > "$fakep/500/cmdline"
 printf '501 (claude) S 500 0 0 0\n' > "$fakep/501/stat"; { printf 'claude\0'; cat "$SB/stub/argv.1"; } > "$fakep/501/cmdline"
 eq "W13b a tag without [1m] reads as a 200K window" 200k "$(python3 "$ROOT/scripts/launched_window.py" --proc-root "$fakep" --pid 501 | python3 -c 'import json,sys; print(json.load(sys.stdin)["window"])')"
 
+# 14. Only the seat asks the human: with the safety guards on (the .kit-hooks marker + safety_guards: on) every name but the team
+#     block's seat starts without the AskUserQuestion tool (one `=` token: the flag is variadic and would eat the prompt).
+team_repo() {  # <safety_guards value> <seat>: a repo in the sandbox with the team block; cwd moves into it
+  mkdir -p "$SB/repo/docs/orchestration"; git -C "$SB/repo" init -q 2>/dev/null
+  : > "$SB/repo/docs/orchestration/.kit-hooks"
+  printf 'team:\n  seat:             %s\n  safety_guards:    %s\n' "$2" "$1" > "$SB/repo/docs/orchestration/ORCHESTRATION.md"
+  cd "$SB/repo" || exit 1
+}
+sandbox; n=$(nameFor W14); team_repo on Seat1
+W "$n" --model haiku go
+eq "W14 a sibling starts without AskUserQuestion" "--name|$n|--model|haiku|--disallowedTools=AskUserQuestion|go|" "$(argv_of 1)"
+W Seat1 --model haiku go
+eq "W14 the seat keeps it" "--name|Seat1|--model|haiku|go|" "$(argv_of 2)"
+mkdir -p sub && cd sub && W "$n" --model haiku go
+eq "W14 from a subfolder of the project: still read" "--name|$n|--model|haiku|--disallowedTools=AskUserQuestion|go|" "$(argv_of 3)"
+cd "$SB/repo" && W "$n" --model haiku --effort high go
+eq "W14 with --effort: the flag sits right before the prompt" "--name|$n|--model|haiku|--effort|high|--disallowedTools=AskUserQuestion|go|" "$(argv_of 4)"
+cd "$ROOT" || exit 1
+sandbox; n=$(nameFor W14b); team_repo off Seat1
+W "$n" --model haiku go
+eq "W14b safety guards off: no flag" "--name|$n|--model|haiku|go|" "$(argv_of 1)"
+rm "$SB/repo/docs/orchestration/.kit-hooks"; printf 'team:\n  seat: Seat1\n  safety_guards: on\n' > "$SB/repo/docs/orchestration/ORCHESTRATION.md"
+W "$n" --model haiku go
+eq "W14b no .kit-hooks marker: no flag" "--name|$n|--model|haiku|go|" "$(argv_of 2)"
+cd "$ROOT" || exit 1
+sandbox; n=$(nameFor W14c); team_repo on ""
+W "$n" --model haiku go
+eq "W14c no seat named: no flag (nobody could ask)" "--name|$n|--model|haiku|go|" "$(argv_of 1)"
+cd "$ROOT" || exit 1
+
 finish

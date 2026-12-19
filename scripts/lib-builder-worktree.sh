@@ -11,6 +11,12 @@
 #   The order is the safety order: every check fails closed (a git or find error keeps the tree).
 #   `git worktree remove` deletes IGNORED files a plain status omits, hence the ignored / skip-worktree / ahead / recent checks.
 #
+#   After the recent-file check, a process whose cwd is inside the tree and a LIVE Claude Code session that stands in it
+#   (scripts/live_session_cwds.py) keep it; BW_EXEMPT_PIDS (space-separated pids) is ignored by both checks.
+#   Seams (tests): BW_PROC_ROOT (default /proc; both checks read it), BW_CLAUDE_CONFIG_DIRS (the helper's account folders),
+#   BW_LIVE_SESSIONS_FILE (a fake session list in the helper's "<pid><tab><folder>" shape; set, the helper is not run). A set
+#   seam prints one TEST SEAM SET line on stderr.
+#
 # worktree_remove_clean <path>
 #   `git worktree remove <path>` (never --force) after unlinking the tree's untracked node_modules SYMLINKS, which a plain remove
 #   refuses as untracked files. Only a symlink whose name is exactly node_modules goes, and `rm` on a link never touches its target.
@@ -33,8 +39,13 @@ _bw_rebuildable() {
   esac
   return 1
 }
+_BW_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"   # live_session_cwds.py sits beside this file
 worktree_removal_blocker() {
   local path=$1 br=$2 exempt=${3:-} detached=${4:-} first line st dirty ign hidden ahead idle recent cwdlink target sdirs cls kind rest
+  local proc=${BW_PROC_ROOT:-/proc} sessions scwd pid k seams=""
+  # a test seam left set in a real merge or sweep decides removals from a fake state: say so, loudly.
+  for k in BW_LIVE_SESSIONS_FILE BW_PROC_ROOT BW_CLAUDE_CONFIG_DIRS; do [ -z "${!k+x}" ] || seams+=" $k=${!k}"; done
+  [ -z "$seams" ] || echo "builder-worktree: TEST SEAM SET (${seams# }): the busy check reads that, not this host's live processes and sessions" >&2
   first=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
   if [ ! -d "$path" ]; then echo "its directory is gone (git worktree prune removes the entry)"; return 0; fi
   path=$(cd "$path" && pwd -P)
@@ -105,10 +116,38 @@ worktree_removal_blocker() {
     echo "find could not scan it, so it cannot be shown idle"; return 0
   fi
   if [ -n "$recent" ]; then echo "a file changed in the last $idle min (${recent#"$path"/})"; return 0; fi
-  for cwdlink in /proc/[0-9]*/cwd; do
+  for cwdlink in "$proc"/[0-9]*/cwd; do
     target=$(readlink "$cwdlink" 2>/dev/null) || continue
-    case "$target" in "$path"|"$path"/*) echo "a process (pid $(basename "$(dirname "$cwdlink")")) has its cwd inside it"; return 0 ;; esac
+    pid=$(basename "$(dirname "$cwdlink")")
+    case " ${BW_EXEMPT_PIDS:-} " in *" $pid "*) continue ;; esac
+    case "$target" in "$path"|"$path"/*) echo "a process (pid $pid) has its cwd inside it"; return 0 ;; esac
   done
+  # A LIVE Claude Code session that stands in the tree (scripts/live_session_cwds.py: its transcript's last "cwd"). A session is
+  # no process cwd between two commands, so the scan above misses an idle builder, and a cleanup removed its tree (its shell fell
+  # back to the main checkout). BW_EXEMPT_PIDS counts for sessions too (a session closing its own tree). The helper failing (it
+  # could not read the session registry) keeps the tree: fail closed, as every check here. Nothing is signaled.
+  if [ -n "${BW_LIVE_SESSIONS_FILE:-}" ]; then
+    if ! sessions=$(cat -- "$BW_LIVE_SESSIONS_FILE" 2>/dev/null); then
+      echo "the live-session check could not run, so no session can be ruled out"; return 0
+    fi
+  elif command -v python3 >/dev/null 2>&1; then
+    if ! sessions=$(BW_PROC_ROOT="$proc" python3 -B "$_BW_DIR/live_session_cwds.py" 2>/dev/null); then
+      echo "the live-session check could not run, so no session can be ruled out"; return 0
+    fi
+  else sessions=""; fi  # no python3: the process scan and the recent-file check above are the only signs (as before this check)
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    # only "<digits><tab><non-empty>" is a session line; anything else is a cannot-tell keep, never skipped (a skip would let the
+    # tree be removed).
+    if ! [[ "$line" =~ ^([0-9]+)$'\t'(.+)$ ]]; then
+      echo "a live session (pid ?) could not be read (a malformed session list line), so it may stand in it"; return 0
+    fi
+    pid=${BASH_REMATCH[1]} scwd=${BASH_REMATCH[2]}
+    case " ${BW_EXEMPT_PIDS:-} " in *" $pid "*) continue ;; esac
+    if [ "$scwd" = "?" ]; then echo "a live session (pid $pid) could not be read, so it may stand in it"; return 0; fi
+    [ -d "$scwd" ] && scwd=$(cd "$scwd" 2>/dev/null && pwd -P || printf '%s' "$scwd")
+    case "$scwd" in "$path"|"$path"/*) echo "a live session (pid $pid) stands in it"; return 0 ;; esac
+  done <<< "$sessions"
   return 0
 }
 

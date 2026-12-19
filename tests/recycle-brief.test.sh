@@ -111,4 +111,36 @@ recycle "${FORBID[@]}" -- "$n" "$(P ROW-C)"
 hasnt "B8 not refused" "has had no commit since" "$ERR"
 stop_fake
 
+# B9. A brief launch needs its brief PUSHED: a prompt that starts with orient-brief or orient-read <ROW> is refused (exit 3) while
+#     docs/orchestration/briefs/<ROW>.md is not on origin's default branch (fetched first). A session on another machine or
+#     in another worktree reads the brief from origin; a recycle chained to a push that failed started on a missing brief.
+sandbox; n=$(nameFor B9); git -C "$SB/repo" init -q -b main
+git init -q --bare -b main "$SB/origin.git"; git -C "$SB/repo" remote add origin "$SB/origin.git"
+brief_commit ROW-P 0; git -C "$SB/repo" push -q origin main; git -C "$SB/repo" remote set-head origin main >/dev/null 2>&1
+brief_commit ROW-Q 0   # committed here, never pushed
+recycle "${FORBID[@]}" -- --dry-run "$n" "$(P ROW-Q)"
+has "B9 dry run: an unpushed brief is named" "brief      ROW-Q: not on origin/main yet" "$OUT"
+recycle "${FORBID[@]}" -- "$n" "$(P ROW-Q)"
+eq "B9 an unpushed brief: exit 3" 3 "$RC"
+has "B9 says the brief is not on origin" "docs/orchestration/briefs/ROW-Q.md is not on origin/main" "$ERR"
+has "B9 says what to do" "push the brief" "$ERR"
+eq "B9 nothing launched" 0 "$(nlaunch)"
+recycle "${FORBID[@]}" -- "$n" "/orcastration-kit:orient-read ROW-Q"
+eq "B9 an orient-read launch is checked too" 3 "$RC"
+recycle "${FORBID[@]}" -- --dry-run "$n" "$(P ROW-P)"
+hasnt "B9 a pushed brief is not named as unpushed" "not on origin" "$OUT"
+recycle "${FORBID[@]}" -- "$n" "$(P ROW-P)"
+hasnt "B9 a pushed brief: not refused" "is not on origin" "$ERR"
+recycle "${FORBID[@]}" -- "$n" "please read /orcastration-kit:orient-brief ROW-Q later"
+hasnt "B9 prose that names the command mid-text is no brief launch" "is not on origin" "$ERR"
+recycle "${FORBID[@]}" RECYCLE_BRIEF_REASON="the brief travels in the message" -- "$n" "$(P ROW-Q)"
+hasnt "B9 RECYCLE_BRIEF_REASON lets it pass" "refusing" "$ERR"
+has "B9 and says it passed on the stated reason" "allowed on the stated reason: the brief travels in the message" "$ERR"
+# the push lands on origin after this repo's last fetch: the check fetches first, so it passes
+git clone -q "$SB/origin.git" "$SB/other" && cp "$SB/repo/docs/orchestration/briefs/ROW-Q.md" "$SB/other/docs/orchestration/briefs/" \
+  && git -C "$SB/other" add docs/orchestration/briefs/ROW-Q.md && git -C "$SB/other" -c user.name=t -c user.email=t@t commit -qm q \
+  && git -C "$SB/other" push -q origin main
+recycle "${FORBID[@]}" -- --dry-run "$n" "$(P ROW-Q)"
+hasnt "B9 a brief pushed from elsewhere is seen after the fetch" "not on origin" "$OUT"
+
 finish

@@ -142,12 +142,12 @@ commit a conflict marker), `sendmessage-sha-guard` (a message naming a sha git c
 gate call, an edit and its commit joined by `;` or a newline, a status read after `<tool> | tail`; each names its escape variable)
 `write-rules-guard` (a Write or a line-changing Edit of the `log:` file, which is append-only, and a
 haiku writer of the log, the board or the status doc), `ask-seat-only` (an `AskUserQuestion` dialog from any session but the seat, or an unnamed
-session the human started by hand; siblings and subagents send the question to the seat; it fails CLOSED) and `recycle-after-write-guard` (one command that writes a file and then calls `recycle-sibling.sh`: a failed write would be lost with the session). An eighth, `clock-time-guard`, blocks a seat reply that states a clock time with no `date` run in the turn (the seat is the `seat:` key). They need python3 and
+session the human started by hand; siblings and subagents send the question to the seat; it fails CLOSED) and `recycle-after-write-guard` (one command that writes a file and then calls `recycle-sibling.sh`: a failed write would be lost with the session). An eighth, `clock-time-guard`, blocks a seat reply that states a clock time with no `date` run in the turn (the seat is the `seat:` key). A ninth, `launch-load-guard`, asks `scripts/where-to-run.sh` before a `recycle-sibling.sh --here` or `--host` launch and refuses one that names the busier machine unless the command states `WHERE_REASON="<why>"`, and one that names a machine under its memory floor (a `--here` recycle of a session that runs here passes). They need python3 and
 fail open on anything they cannot read. A human can still run those commands in their own terminal.
 `interface` is `cli` or `station` (default `cli`). `station` means you chose the optional Orcastration Station window (the README section of that name); nothing in the kit's scripts reads it, and `cli` changes nothing. `kit-init` sets it with `scripts/station-interface.sh`.
 `second_host` (a `<placeholder>` or no key = one machine): the ssh target of a second machine that may take
 sessions, for example `you@192.168.1.20`. There is no session cap: `scripts/where-to-run.sh` sends a new session
-to the machine with the lower CPU load a core and refuses a launch on a machine under its memory floor (set it
+to the machine with the lower CPU busy share (percent of its total compute) and refuses a launch on a machine under its memory floor (set it
 with `scripts/where-to-run.sh --set-second <target>`, check it with `--check-second`; `second_repo` names the
 project folder there when it differs). An old `max_sessions` key is still read and limits nothing. Each
 session holds several GB of RAM; on WSL, Windows kills the whole VM when it runs out of commit, with

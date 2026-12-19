@@ -19,8 +19,8 @@ REPO_RE = re.compile(r"^[A-Za-z0-9._/$~ -]+$")
 DEFAULTS = {
     "WTR_N_FLOOR_PCT": 15.0,   # the memory floor: this share of the machine's memory ...
     "WTR_N_FLOOR_MB": 3072.0,  # ... or this many MB, whichever is larger, must be available
-    "WTR_N_BUSY": 0.50,        # --on refuses a machine at this load a core or more ...
-    "WTR_N_GAP": 0.25,         # ... when it is also this much above the other machine
+    "WTR_N_BUSY": 0.50,        # --on refuses a machine at this share of its compute (0.50 = 50% busy) or more ...
+    "WTR_N_GAP": 0.25,         # ... when it is also this much above the other machine (0.25 = 25 percentage points)
     "WTR_N_STALE_S": 60.0,     # a reading of the second machine older than this is read again
     "WTR_N_PENDING_S": 120.0,  # a noted launch counts as load for this long
     "WTR_N_NOTE_LOAD": 1.0,    # how much load one noted launch counts as
@@ -103,10 +103,97 @@ def cores():
     return c or os.cpu_count() or 1
 
 
+def cpu_times():
+    """(total, idle) jiffies of the machine from the first line of /proc/stat, or None. idle counts iowait too: a core waiting
+    on the disk is not busy."""
+    try:
+        v = [int(x) for x in read(os.path.join(PROC, "stat")).splitlines()[0].split()[1:]]
+    except (OSError, IndexError, ValueError):
+        return None
+    if len(v) < 5:
+        return None
+    return sum(v), v[3] + v[4]
+
+
+def busy_between(a, b):
+    """The busy share (0 to 100) between two (total, idle) reads, or None when the counters did not move forward."""
+    if b[0] - a[0] <= 0 or b[1] < a[1]:
+        return None
+    return max(0.0, min(100.0, 100.0 * (1.0 - (b[1] - a[1]) / float(b[0] - a[0]))))
+
+
+def busy_percent():
+    """The share of the machine's total compute that was busy, 0 to 100, over a window of at least WTR_BUSY_WINDOW seconds
+    (default 2: a shorter window can read 0% between two bursts). A load average is a queue length (it counts tasks that
+    wait for a core or for the disk), so it can pass the thread count and read a quiet machine as full; this never does.
+    The last read is kept in the state folder (busy-window.json): a read 2 to WTR_BUSY_MAX_AGE (60) s old is the window
+    itself, with no sleep; one under 2 s old gives its figure again; an older, missing or broken one, or counters that went
+    back (a reboot), cost the 2 s window. None = no reading (no /proc/stat, or the counters did not move): the callers then
+    use the old rule, the load average a core. WTR_BUSY_PCT is the test seam: a fixed reading, so no test runs a busy loop."""
+    fixed = os.environ.get("WTR_BUSY_PCT", "")
+    if fixed != "":
+        try:
+            return max(0.0, min(100.0, float(fixed)))
+        except ValueError:
+            return None
+    a = cpu_times()
+    if a is None:
+        return None
+    try:
+        gap = float(os.environ.get("WTR_BUSY_WINDOW", "2"))
+    except ValueError:
+        gap = 2.0
+    try:
+        oldest = float(os.environ.get("WTR_BUSY_MAX_AGE", "60"))
+    except ValueError:
+        oldest = 60.0
+    # The probe on the second machine runs with no state folder: it always measures its own window.
+    path = os.path.join(os.environ["WTR_DIR"], "busy-window.json") if os.environ.get("WTR_DIR") else None
+    t = now()
+
+    def keep(ts, cur, busy):
+        if path and not dry():
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                tmp = path + ".%d.tmp" % os.getpid()
+                with open(tmp, "w") as f:
+                    f.write(json.dumps({"ts": ts, "total": cur[0], "idle": cur[1], "busy": round(busy, 1)}) + "\n")
+                os.replace(tmp, path)
+            except OSError:
+                pass
+
+    last, was = None, None
+    if path:
+        try:
+            last = json.loads(read(path))
+            was = (float(last["ts"]), (int(last["total"]), int(last["idle"])))
+        except (OSError, ValueError, KeyError, TypeError):
+            last, was = None, None
+    if was is not None:
+        age = t - was[0]
+        if 0 <= age < gap and isinstance(last.get("busy"), (int, float)):
+            return max(0.0, min(100.0, float(last["busy"])))
+        if gap <= age <= oldest:
+            busy = busy_between(was[1], a)
+            if busy is not None:
+                keep(t, a, busy)
+                return busy
+    if gap > 0:
+        time.sleep(gap)
+    b = cpu_times()
+    if b is None:
+        return None
+    busy = busy_between(a, b)
+    if busy is not None:
+        keep(now(), b, busy)
+    return busy
+
+
 def probe():
     """This machine's reading. Stop(69) on a system with no /proc (not Linux, not WSL)."""
     try:
-        raw = float(read(os.path.join(PROC, "loadavg")).split()[0])
+        parts = read(os.path.join(PROC, "loadavg")).split()
+        raw = float(parts[0])
         mem = dict(re.findall(r"(?m)^(MemTotal|MemAvailable):\s+(\d+) kB", read(os.path.join(PROC, "meminfo"))))
         total, avail = int(mem["MemTotal"]), int(mem["MemAvailable"])
     except (OSError, ValueError, IndexError, KeyError):
@@ -122,8 +209,14 @@ def probe():
     if d and gap > 0:
         time.sleep(gap)
         d = min(d, d_state())
-    return {"ok": True, "load": round(max(0.0, raw - d), 2), "cores": cores(), "mem_total_kb": total,
-            "mem_avail_kb": avail, "sessions": sessions()}
+    try:
+        runnable = int(parts[3].split("/")[0])  # tasks that run or wait for a core right now
+    except (IndexError, ValueError):
+        runnable = None
+    busy = busy_percent()
+    return {"ok": True, "busy": None if busy is None else round(busy, 1), "runnable": runnable,
+            "load": round(max(0.0, raw - d), 2), "cores": cores(), "mem_total_kb": total, "mem_avail_kb": avail,
+            "sessions": sessions()}
 
 
 # ---------------------------------------------------------------- the second machine
@@ -208,7 +301,9 @@ def second_repo():
 def ssh(host, remote, stdin_text, timeout):
     """Run one command on the second machine. Returns (exit code, stdout, stderr). No password prompt (BatchMode)."""
     prog = os.environ.get("WTR_SSH") or "ssh"
-    argv = [prog, "-o", "BatchMode=yes", "-o", "ConnectTimeout=%d" % n("WTR_N_SSH_S"), host, remote]
+    # Keepalive: a machine that drops off mid-call (asleep, off the network) ends the call in about 15 s instead of never.
+    argv = [prog, "-o", "BatchMode=yes", "-o", "ConnectTimeout=%d" % n("WTR_N_SSH_S"), "-o", "ServerAliveInterval=5",
+            "-o", "ServerAliveCountMax=3", host, remote]
     try:
         out = subprocess.run(argv, input=stdin_text, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -287,35 +382,95 @@ def second_reading(host):
 # ---------------------------------------------------------------- the rule
 
 
-def pending(machine):
-    """Launches noted on a machine in the last WTR_N_PENDING_S seconds: load the load average has not seen yet."""
-    count = 0
+def noted(machine):
+    """The kinds of the launches noted on a machine in the last WTR_N_PENDING_S seconds: load not measured yet.
+    A note line is "<epoch> <machine> [<kind>]" (a note written by kit 0.21 or 0.22 has no kind)."""
+    kinds = []
     try:
         for line in read(os.path.join(state_dir(), "notes")).splitlines():
             parts = line.split()
-            if len(parts) == 2 and parts[1] == machine and 0 <= now() - int(parts[0]) <= n("WTR_N_PENDING_S"):
-                count += 1
+            if len(parts) in (2, 3) and parts[1] == machine and 0 <= now() - int(parts[0]) <= n("WTR_N_PENDING_S"):
+                kinds.append(parts[2] if len(parts) == 3 else "launch")
     except (OSError, ValueError):
         pass
-    return count
+    return kinds
 
 
-def note(machine):
+def pending(machine):
+    return len(noted(machine))
+
+
+PLURAL = {"session": "sessions", "gate": "gates", "browser": "browsers", "suite": "suites", "launch": "launches"}
+
+
+def noted_words(machine):
+    """The launches noted on a machine, as words ('1 gate, 1 session'), or ''."""
+    counts = {}
+    for k in noted(machine):
+        counts[k] = counts.get(k, 0) + 1
+    return ", ".join("%d %s" % (counts[k], k if counts[k] == 1 else PLURAL.get(k, k + "s"))
+                     for k in sorted(counts, key=lambda k: (-counts[k], k)))
+
+
+def note(machine, kind=None):
     path = os.path.join(state_dir(), "notes")
     keep = []
     try:
         for line in read(path).splitlines():
             parts = line.split()
-            if len(parts) == 2 and parts[0].isdigit() and 0 <= now() - int(parts[0]) <= n("WTR_N_PENDING_S"):
+            if len(parts) in (2, 3) and parts[0].isdigit() and 0 <= now() - int(parts[0]) <= n("WTR_N_PENDING_S"):
                 keep.append(line)
     except OSError:
         pass
-    keep.append("%d %s" % (now(), machine))
+    keep.append("%d %s" % (now(), machine) + (" %s" % kind if kind in KINDS else ""))
     write_state("notes", "\n".join(keep) + "\n")
 
 
+def busy_of(reading):
+    b = reading.get("busy")
+    return float(b) if isinstance(b, (int, float)) and not isinstance(b, bool) else None
+
+
 def per_core(reading, machine):
-    return (float(reading["load"]) + pending(machine) * n("WTR_N_NOTE_LOAD")) / int(reading["cores"])
+    """How full the machine is, 0 to 1 (1 = all its compute). With a busy reading it is the measured busy share plus the
+    launches noted there; without one (no /proc/stat, or a second machine on kit 0.22 or older) it is the old rule, the load
+    average minus the tasks in D state, a core. The DECISION uses this; what a person reads is fill_text()."""
+    c = int(reading["cores"])
+    busy = busy_of(reading)
+    if busy is not None:
+        return busy / 100.0 + pending(machine) * n("WTR_N_NOTE_LOAD") / c
+    return (float(reading["load"]) + pending(machine) * n("WTR_N_NOTE_LOAD")) / c
+
+
+def fill_text(reading, machine):
+    """'CPU 45%' (the measured busy share alone, 0 to 100: noted launches are never added to the printed figure), or
+    'load a core 0.25' when the machine gives no busy reading."""
+    busy = busy_of(reading)
+    if busy is not None:
+        return "CPU %d%%" % int(max(0.0, min(100.0, busy)) + 0.5)
+    return "load a core %.2f" % per_core(reading, machine)
+
+
+def pair_text(here, second):
+    """Both machines in one phrase: 'CPU: here 80%, second 10%' when both read the busy share, else each with its own words."""
+    if busy_of(here) is not None and busy_of(second) is not None:
+        return "CPU: here %s, second %s" % (fill_text(here, "here")[4:], fill_text(second, "second")[4:])
+    if busy_of(here) is None and busy_of(second) is None:
+        return "load a core: here %.2f, second %.2f" % (per_core(here, "here"), per_core(second, "second"))
+    return "here %s, second %s" % (fill_text(here, "here"), fill_text(second, "second"))
+
+
+def noted_suffix():
+    words = ["noted on %s: %s" % (m, noted_words(m)) for m in MACHINES if noted_words(m)]
+    return ("; " + "; ".join(words)) if words else ""
+
+
+def queue_words(reading):
+    """'CPU 100%, 42 tasks wait' when the machine is full and more tasks want a core than it has; else ''."""
+    busy, run, c = busy_of(reading), reading.get("runnable"), int(reading["cores"])
+    if busy is not None and isinstance(run, int) and busy >= 90 and run > c:
+        return "CPU %d%%, %d task%s wait" % (int(busy + 0.5), run - c, "" if run - c == 1 else "s")
+    return ""
 
 
 def floor_kb(reading):
@@ -352,16 +507,16 @@ def pick(kind):
     if not host:
         if under_floor(here):
             raise Stop(4, "where-to-run: REFUSED: %s, and no second machine is set" % floor_text("this machine", here))
-        print("where-to-run: here (no second machine is set; load a core %.2f)" % per_core(here, "here"))
+        print("where-to-run: here (no second machine is set; %s%s)" % (fill_text(here, "here"), noted_suffix()))
         return
     if second is None:
         warn_no_reading(host)
         if under_floor(here):
             raise Stop(4, "where-to-run: REFUSED: %s, and the second machine gives no reading" % floor_text("this machine", here))
-        print("where-to-run: here (the second machine gives no reading; load a core here %.2f)" % per_core(here, "here"))
+        print("where-to-run: here (the second machine gives no reading; here %s%s)" % (fill_text(here, "here"), noted_suffix()))
         return
     lh, ls = per_core(here, "here"), per_core(second, "second")
-    loads = "load a core: here %.2f, second %.2f" % (lh, ls)
+    loads = pair_text(here, second) + noted_suffix()
     fh, fs = under_floor(here), under_floor(second)
     if fh and fs:
         raise Stop(4, "where-to-run: REFUSED: both machines are under the memory floor (%s; %s). Close a session or "
@@ -371,9 +526,9 @@ def pick(kind):
     elif fs:
         print("where-to-run: here (%s; %s)" % (floor_text("the second machine", second), loads))
     elif ls < lh:
-        print("where-to-run: second (the lower %s)" % loads)
+        print("where-to-run: second (the less busy machine; %s)" % loads)
     else:
-        print("where-to-run: here (%s%s)" % ("a tie, " if ls == lh else "the lower ", loads))
+        print("where-to-run: here (%s; %s)" % ("a tie" if ls == lh else "the less busy machine", loads))
 
 
 def may(kind, machine):
@@ -392,18 +547,24 @@ def may(kind, machine):
     lm = per_core(mine, machine)
     if other is not None and not under_floor(other):
         lo = per_core(other, "second" if machine == "here" else "here")
-        if lm >= n("WTR_N_BUSY") and lm - lo >= n("WTR_N_GAP"):
-            raise Stop(3, "where-to-run: REFUSED: %s is the busier machine (load a core %.2f against %.2f); "
-                          "start the %s on the other one" % (label, lm, lo, kind))
-    print("where-to-run: %s allowed (load a core %.2f)" % (machine, lm))
+        omach = "second" if machine == "here" else "here"
+        if lm >= n("WTR_N_BUSY") - 1e-9 and lm - lo >= n("WTR_N_GAP") - 1e-9:
+            theirs = fill_text(other, omach)
+            if busy_of(mine) is not None and busy_of(other) is not None:
+                theirs = theirs[len("CPU "):]  # "CPU 80% against 10%"
+            raise Stop(3, "where-to-run: REFUSED: %s is the busier machine (%s against %s%s); "
+                          "start the %s on the other one" % (label, fill_text(mine, machine), theirs, noted_suffix(), kind))
+    print("where-to-run: %s allowed (%s%s)" % (machine, fill_text(mine, machine), noted_suffix()))
 
 
 def status():
     here, second, host = readings()
 
     def line(name, r, machine):
-        return "%-6s load a core %.2f (%s cores) · memory %s of %s GB available%s · %d sessions" % (
-            name, per_core(r, machine), r["cores"], gb(r["mem_avail_kb"]), gb(r["mem_total_kb"]),
+        q, w = queue_words(r), noted_words(machine)
+        return "%-6s %s (%s %s)%s%s · memory %s of %s GB available%s · %d sessions" % (
+            name, fill_text(r, machine), r["cores"], "threads" if busy_of(r) is not None else "cores",
+            " · " + q if q else "", " · noted: " + w if w else "", gb(r["mem_avail_kb"]), gb(r["mem_total_kb"]),
             " · UNDER THE FLOOR" if under_floor(r) else "", int(r.get("sessions", 0)))
 
     print(line("here", here, "here"))
@@ -413,7 +574,8 @@ def status():
         print("second no reading of %s (check: scripts/where-to-run.sh --check-second)" % host)
     else:
         print(line("second", second, "second") + " · " + host)
-    print("no session cap: load a core decides where a launch goes, the memory floor decides whether it may start")
+    print("no session cap: CPU (the busy share of each machine's total compute) decides where a launch goes, the memory "
+          "floor decides whether it may start")
 
 
 # ---------------------------------------------------------------- setup of the second machine
@@ -535,7 +697,7 @@ def main(argv):
         set_second(argv[1])
         return 0
     if len(argv) == 3 and argv[0] == "note" and argv[1] in KINDS and argv[2] in MACHINES:
-        note(argv[2])
+        note(argv[2], argv[1])
         return 0
     if len(argv) == 1 and argv[0] in KINDS:
         pick(argv[0])

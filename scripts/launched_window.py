@@ -74,7 +74,7 @@ def window_of_tag(tag):
 
 
 def _registry_id(config_dir, pid):
-    """The CURRENT session id Claude Code keeps in <config>/sessions/<pid>.json (the environ one is the launch id, shared by every claude on the host, and is never used)."""
+    """The CURRENT session id Claude Code keeps in <config>/sessions/<pid>.json (the environ one is the launch id, inherited by child processes and stale after a /clear, and is never used)."""
     try:
         with open(os.path.join(config_dir, "sessions", f"{pid}.json"), "rb") as fh:
             return json.load(fh).get("sessionId")
@@ -86,7 +86,7 @@ def launched_window(proc_root=DEFAULT_PROC, pid=None, config_dir=None):
     """Dict for the first claude ancestor of `pid` (default: this process); every value None when there is none.
 
     session_ids = the id that process answers to: the live <config dir>/sessions/<pid>.json sessionId ONLY (the
-    environ CLAUDE_CODE_SESSION_ID is inherited unchanged by every claude on the host, so it never names a session). The config dir is `config_dir`, else that process's CLAUDE_CONFIG_DIR,
+    environ CLAUDE_CODE_SESSION_ID is set at launch and inherited by child processes, so it can name another session and never decides here). The config dir is `config_dir`, else that process's CLAUDE_CONFIG_DIR,
     else ~/.claude.
     """
     none = {"window": None, "tag": None, "pid": None, "session_id": None, "session_ids": []}

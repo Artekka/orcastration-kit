@@ -712,7 +712,7 @@ launch_team_conf() {  # <repo>
 }
 
 # `max_sessions:` in the team block was a session cap that warned (before v0.21.0). There is no session cap now:
-# scripts/where-to-run.sh places a launch by CPU load a core and refuses it by a memory floor, on one machine or two.
+# scripts/where-to-run.sh places a launch by CPU (busy share of total compute) and refuses it by a memory floor, on one machine or two.
 # The key is still read without error, so an old team block keeps working; a launch that adds a session says once
 # that the key no longer limits anything.
 launch_cap_warn() {  # <adding>

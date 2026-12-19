@@ -5,7 +5,8 @@
 #   scripts/sibling-shell.sh <Name> [--mode M] --model M [--effort E] [prompt]
 #       (prompt defaults to /orcastration-kit:orient; --mode is normal|accept-edits|auto)
 #
-# It runs `claude --name <Name> [mode flags] --model M [--effort E] <prompt>` as a CHILD, not via exec.
+# It runs `claude --name <Name> [mode flags] --model M [--effort E] [--disallowedTools=AskUserQuestion] <prompt>` as a CHILD,
+# not via exec (the AskUserQuestion token: every name but the seat, when the safety guards are on; see ask_block).
 # When the child exits it looks for a hand-off file; if scripts/recycle-sibling.sh left one, it starts
 # the next claude from it IN THE SAME TAB. No file = a plain /exit, and the wrapper exits so the tab
 # closes as it always did. That is what makes a recycle in-place: recycle-sibling.sh writes the file,
@@ -152,6 +153,21 @@ now_ms() {
   else echo $(($(date +%s) * 1000)); fi
 }
 
+# Only the seat asks the human (the second layer of hooks/ask-seat-only.py: it holds with no hook registered). With the safety
+# guards on (docs/orchestration/.kit-hooks + `safety_guards: on` in the MAIN checkout's ORCHESTRATION.md, as hooks/lib/kitgate.py
+# reads them) every name but the team block's `seat:` starts without the AskUserQuestion tool. Prints the one token, or nothing
+# (guards off, no seat named, not a git repo). ONE `=` token: --disallowedTools is variadic and would eat the prompt otherwise.
+ask_block() {  # <name>
+  local gd main conf seat
+  gd="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
+  main="$(dirname "$gd")"; conf="$main/docs/orchestration/ORCHESTRATION.md"
+  [ -f "$main/docs/orchestration/.kit-hooks" ] && [ -f "$conf" ] || return 0
+  grep -Eq '^[[:space:]]*safety_guards:[[:space:]]*(on|enforced|true|yes)([[:space:]]|#|$)' "$conf" || return 0
+  seat="$(sed -n 's/^[[:space:]]*seat:[[:space:]]*\([A-Za-z0-9_.-]*\).*/\1/p' "$conf" | head -n1)"
+  [ -n "$seat" ] && [ "$1" != "$seat" ] && printf '%s' "--disallowedTools=AskUserQuestion"
+  return 0
+}
+
 # The one place claude's argv is built. The mode flags mirror lib-launch.sh's launch_mode_flags (a test
 # compares the two, so they cannot drift).
 run_claude() {  # <name> <mode> <model> <effort> <prompt>
@@ -160,10 +176,11 @@ run_claude() {  # <name> <mode> <model> <effort> <prompt>
     accept-edits) mflag=(--permission-mode acceptEdits) ;;
     auto) mflag=(--permission-mode auto) ;;
   esac
+  local deny; deny="$(ask_block "$1")"
   if [ -n "$4" ]; then
-    claude --name "$1" ${mflag[@]+"${mflag[@]}"} --model "$3" --effort "$4" "$5"
+    claude --name "$1" ${mflag[@]+"${mflag[@]}"} --model "$3" --effort "$4" ${deny:+"$deny"} "$5"
   else
-    claude --name "$1" ${mflag[@]+"${mflag[@]}"} --model "$3" "$5"
+    claude --name "$1" ${mflag[@]+"${mflag[@]}"} --model "$3" ${deny:+"$deny"} "$5"
   fi
 }
 
