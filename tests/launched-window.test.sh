@@ -57,6 +57,23 @@ out="$(cfl 103 "$T2")"; hasnt "a peer's transcript never gets this session's win
 out="$(cfl 103 "$T" --line)"; has "--line works with no --window for the own session" "fill 109,326 / 1,000,000" "$out"
 tr "$T" claude-opus-5-5 260000; out="$(cfl 112 "$T")"; has "a proven-large peak beats a launched 200k (a /model switch is not in argv)" "(1,000,000 window)" "$out"
 
+# ---- ctx-fill with NO uuid: the caller's own session from the claude registry (keyed by pid), never a stale env id ----
+# CLAUDE_CODE_SESSION_ID is set at launch and inherited by child processes, so after a /clear (or in a twin's shell) it names
+# another session; the live <config>/sessions/<pid>.json id of the first claude ancestor is the one kept current.
+mkdir -p "$CFG/projects/p"; tr "$CFG/projects/p/$UUID.jsonl" claude-opus-5-5 111000; tr "$CFG/projects/p/$OTHER.jsonl" claude-opus-5-5 222000
+cfs() { (cd "$TMP" && env "${@:2}" LAUNCHED_WINDOW_PROC_ROOT="$PR" LAUNCHED_WINDOW_START_PID="$1" LAUNCHED_WINDOW_CONFIG_DIR="$CFG" python3 "$CF" --window 1m 2>&1; echo "rc=$?"); }
+out="$(cfs 103 CLAUDE_CODE_SESSION_ID="$OTHER")"
+has "no uuid: the registry's session is measured, not the env's" "current   111,000" "$out"; hasnt "the stale env session is not measured" "222,000" "$out"
+has "no uuid: says the registry named it" "identified from the claude session registry" "$out"
+out="$(cfs 103 -u CLAUDE_CODE_SESSION_ID)"
+has "no uuid and no env: the registry alone" "current   111,000" "$out"
+out="$(cfs 161 CLAUDE_CODE_SESSION_ID="$OTHER")"
+has "no claude ancestor (no registry): the env id is the fallback" "current   222,000" "$out"
+has "and the fallback warns that it can be stale" "can name an earlier session" "$out"
+out="$(cfs 161 -u CLAUDE_CODE_SESSION_ID)"
+has "no source at all: refused" "REFUSING TO GUESS" "$out"; hasnt "a refusal is not exit 0" "rc=0" "$out"
+has "the refusal prints the one command that finds the uuid" "launched_window.py" "$out"
+
 # ---- ctx-guard: no context_window line -> the launched window decides; a declared line wins ----
 REPO="$TMP/repo"; git init -q -b main "$REPO"; mkdir -p "$REPO/docs/orchestration"; : > "$REPO/docs/orchestration/.kit-hooks"
 conf() { printf 'team:\n  seat: Orca\n  ctx_guard: on\n%s\n' "$1" > "$REPO/docs/orchestration/ORCHESTRATION.md"; }
