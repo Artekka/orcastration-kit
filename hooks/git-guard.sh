@@ -3,8 +3,11 @@
 # silently damage OTHER sessions' work when several sessions share one repo:
 #
 #   git stash ...            (anything except `stash list` / `stash show`) - stash refs are shared
-#                            by every worktree; one session's pop can take another's WIP
-#   git add -A | --all | . | :/   and   git add -u with no pathspec - stages other sessions' files
+#                            by every worktree; one session's pop can take another's WIP. Also
+#                            `--autostash` on pull/rebase/merge, `-c rebase|merge.autostash[=true]`
+#                            and `git config rebase|merge.autostash true`: each runs git stash for you
+#   git add -A | --all | . | :/   and   git add -u with no pathspec - stages other sessions' files;
+#                            also a root pathspec: *, .., ../.., /, ./., $PWD, ${PWD}/, :(top).
 #   git commit -a | --all | -am ... - same, at commit time
 #   git pull --rebase | -r   - races on the shared .git/FETCH_HEAD
 #
@@ -59,7 +62,16 @@ function endword() { if (inword) { nw++; W[nw] = cur }; cur = ""; inword = 0 }
 function endseg() { endword(); if (nw > 0) check(); nw = 0 }
 function isopt(x) { return substr(x, 1, 1) == "-" }
 function hit(r) { if (verdict == "") verdict = r }
-function check(   k, w, sub_, j, a, dd, upd, np, skip, m, ch, base) {
+function rootspec(p,   j) {   # a git add pathspec that means the whole tree or the cwd (or above it)
+  if (p == ":/:" || p == ":/") return 1
+  if (substr(p, 1, 2) == ":/") p = substr(p, 3)
+  else if (substr(p, 1, 2) == ":(") { j = index(p, ")"); if (!j) return 0; p = substr(p, j + 1) }
+  else if (substr(p, 1, 1) == ":") return 0      # :!x / :^x exclusions name something explicit
+  if (substr(p, 1, 6) == "${PWD}") p = substr(p, 7); else if (substr(p, 1, 4) == "$PWD") p = substr(p, 5)
+  return p == "" || p ~ /^\/+$/ || p ~ /^\*+$/ || p ~ /^(\.\.?\/*)+$/
+}
+function autostash_key(x) { x = tolower(x); return x ~ /^(rebase|merge)\.autostash(=(true|1|yes|on))?$/ }
+function check(   k, w, sub_, j, a, dd, upd, np, skip, m, ch, base, ast, cw, ncw) {
   k = 1
   while (k <= nw) {
     w = W[k]
@@ -74,14 +86,32 @@ function check(   k, w, sub_, j, a, dd, upd, np, skip, m, ch, base) {
     return
   }
   if (base != "git") return
-  k++
+  k++; ast = 0
   while (k <= nw && isopt(W[k])) {
     w = W[k]
+    if (w == "-c" && k < nw && autostash_key(W[k + 1])) ast = 1
     if (w == "-C" || w == "-c" || w == "--git-dir" || w == "--work-tree" || w == "--namespace" \
         || w == "--config-env" || w == "--super-prefix") k += 2; else k++
   }
   if (k > nw) return
   sub_ = W[k]
+  if (sub_ == "pull" || sub_ == "rebase" || sub_ == "merge") {
+    if (ast) { hit("stash"); return }
+    for (j = k + 1; j <= nw && W[j] != "--"; j++) if (W[j] == "--autostash") { hit("stash"); return }
+  }
+  if (sub_ == "config") {
+    ncw = 0
+    for (j = k + 1; j <= nw; j++) {
+      a = W[j]
+      if (a == "--unset" || a == "--unset-all" || a == "--get" || a == "--get-all" || a == "--list" || a == "-l") return
+      if (a == "-f" || a == "--file") { j++; continue }
+      if (isopt(a)) continue
+      ncw++; cw[ncw] = a
+    }
+    m = 1; if (ncw >= 1 && cw[1] == "set") m = 2
+    if (ncw >= m + 1 && tolower(cw[m]) ~ /^(rebase|merge)\.autostash$/ && tolower(cw[m + 1]) ~ /^(true|1|yes|on)$/) hit("stash")
+    return
+  }
   if (sub_ == "stash") {
     for (j = k + 1; j <= nw; j++) if (!isopt(W[j])) break
     if (j <= nw && (W[j] == "list" || W[j] == "show")) return
@@ -103,7 +133,7 @@ function check(   k, w, sub_, j, a, dd, upd, np, skip, m, ch, base) {
         continue
       }
       np++
-      if (a == "." || a == "./" || a == ":/" || a == ":/:" || a == ":(top)") { hit("add-all"); return }
+      if (rootspec(a)) { hit("add-all"); return }
     }
     if (upd && np == 0) hit("add-all")
     return
@@ -215,7 +245,7 @@ END {
 if [ "${GIT_GUARD_CHECK_ONLY:-}" = 1 ]; then printf '%s\n' "$rule"; exit 0; fi
 
 case "$rule" in
-  stash) why="git stash is blocked: stash refs are shared by every worktree of this repo, so one session's stash or pop can take another session's work. Instead commit your WIP on your own branch (git commit -m wip, later git reset --soft HEAD~1) or copy the files to a scratch directory. git stash list and git stash show stay allowed." ;;
+  stash) why="git stash is blocked (and --autostash or an autostash setting, which run git stash for you): stash refs are shared by every worktree of this repo, so one session's stash or pop can take another session's work. Instead commit your WIP on your own branch (git commit -m wip, later git reset --soft HEAD~1) or copy the files to a scratch directory. git stash list and git stash show stay allowed." ;;
   add-all) why="Staging everything is blocked (git add -A / --all / . / :/ / -u without paths): in a repo shared by several sessions it stages other sessions' uncommitted files into your commit. Stage explicit paths instead: git add path/to/file another/file." ;;
   commit-all) why="git commit -a / --all is blocked: it commits every modified tracked file, including other sessions' work in progress. Stage explicit paths, then commit: git add path/to/file && git commit -m msg." ;;
   pull-rebase) why="git pull --rebase is blocked: sessions sharing one .git race on .git/FETCH_HEAD (Cannot rebase onto multiple branches). Use: git fetch origin && git rebase origin/main (retry the fetch once if it reports cannot lock ref)." ;;

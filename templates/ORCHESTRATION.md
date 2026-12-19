@@ -135,7 +135,8 @@ every prompt, so nobody has to remember to measure. Same default as `git_guard`:
 the guard; a session whose transcript names a Haiku model always gets the 200K marks.
 `safety_guards` is `off` or `on` (default `off`). With `on` (and the `.kit-hooks` marker) more hooks
 refuse the accidents that shared checkouts keep producing, each with ONE stderr line naming the safe form: `discard-guard`
-(`git checkout -- <path>`, `git restore`, `git reset --hard` over uncommitted edits), `pkill-full-guard` (`pkill -f`),
+(`git checkout -- <path>`, `git restore`, `git reset --hard` over uncommitted edits, or any raw restore inside an untracked script
+the command runs), `pkill-full-guard` (`pkill -f`, or a `kill` fed from `pgrep -f` / `ps | grep`),
 `prettier-dir-guard` (`prettier --write` on a directory), `conflict-marker-guard` (a commit or `--continue` that would
 commit a conflict marker), `sendmessage-sha-guard` (a message naming a sha git cannot resolve) and `recycle-after-write-guard` (one command that writes a file and then calls `recycle-sibling.sh`: a failed write would be lost with the session). A seventh, `clock-time-guard`, blocks a seat reply that states a clock time with no `date` run in the turn (the seat is the `seat:` key). They need python3 and
 fail open on anything they cannot read. A human can still run those commands in their own terminal.

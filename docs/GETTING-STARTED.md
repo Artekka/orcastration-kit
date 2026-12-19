@@ -157,8 +157,8 @@ are harmless alone damage other sessions' work in a shared repo:
 
 | Blocked when on | Why | Claude is told to use |
 |---|---|---|
-| `git stash` (except `list` / `show`) | Stashes are shared by every worktree; a pop can take another session's work | commit WIP on its branch, or copy to a scratch dir |
-| `git add -A` / `--all` / `.` / `-u` with no paths | Stages other sessions' uncommitted files | `git add <explicit paths>` |
+| `git stash` (except `list` / `show`), `--autostash`, an autostash setting | Stashes are shared by every worktree; a pop can take another session's work | commit WIP on its branch, or copy to a scratch dir |
+| `git add -A` / `--all` / `.` / `*` / `..` / `-u` with no paths | Stages other sessions' uncommitted files | `git add <explicit paths>` |
 | `git commit -a` / `--all` | Same, at commit time | `git add <paths> && git commit` |
 | `git pull --rebase` | Races on the shared `.git/FETCH_HEAD` | `git fetch origin && git rebase origin/main` |
 
