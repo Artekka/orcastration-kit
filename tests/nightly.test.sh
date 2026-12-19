@@ -210,7 +210,7 @@ nm --; eq "R3 exit 1" 1 "$RC"; has "R3 NOT RUN unit" "NOT RUN unit (the install 
 has "R3 verdict counts the not-run checks" "verdict: RED (1 of 3 checks red, 2 not run)" "$REP"
 # R4: a TERM during a check: the check is stopped, the report is still written (STOPPED, what ran, what did not), exit 2
 sandbox '  check: first | * | true
-  check: hang | * | touch "$HANG_MARK"; sleep 60
+  check: hang | * | echo $$ > "$HANG_MARK.tmp"; mv "$HANG_MARK.tmp" "$HANG_MARK"; sleep 60
   check: last | * | true'
 nmbg HANG_MARK="$SB/hang" --
 if waitfile "$SB/hang"; then ok; else bad "R4 the hanging check never started"; fi
@@ -219,15 +219,15 @@ eq "R4 a stopped run exits 2" 2 "$RC"; [ $((t1 - t0)) -lt 20 ] && ok || bad "R4 
 REP=$(cat "$(newest_report)"); has "R4 verdict STOPPED" "verdict: STOPPED (TERM during 'hang')" "$REP"
 has "R4 the stopped check is not run" "NOT RUN hang (stopped)" "$REP"; has "R4 the next check is not run" "NOT RUN last (stopped)" "$REP"
 hasnt "R4 the green check is not listed red" "RED first" "$REP"; eq "R4 latest.txt is the STOPPED report" "$REP" "$(cat "$SB"/nl/*/latest.txt)"
-sleep 0.5; [ -z "$(pgrep -f "touch $SB/hang" 2>/dev/null)" ] && ok || bad "R4 the hanging check survived"
+hp=$(cat "$SB/hang"); if kill -0 "$hp" 2>/dev/null; then bad "R4 the hanging check (pid $hp) survived the stop"; pkill -KILL -P "$hp"; kill -KILL "$hp"; else ok; fi
 # R5: a run that died with no report (SIGKILL) gets a DIED report at the next start, and the new run names it
 sandbox '  check: first | * | true
-  check: hang | * | [ -e "$SB_HANG_OFF" ] || { touch "$HANG_MARK"; sleep 60; }
+  check: hang | * | [ -e "$SB_HANG_OFF" ] || { echo $$ > "$HANG_MARK.tmp"; mv "$HANG_MARK.tmp" "$HANG_MARK"; sleep 20; }
   check: last | * | true'
 nmbg HANG_MARK="$SB/hang" SB_HANG_OFF="$SB/off" --
 waitfile "$SB/hang" || bad "R5 the hanging check never started"
-kill -KILL "$NMPID"; wait "$NMPID" 2>/dev/null; pkill -KILL -f "touch $SB/hang" 2>/dev/null; sleep 0.3
-for p in $(pgrep -f "HANG_MARK|$SB/hang" 2>/dev/null); do kill -KILL "$p" 2>/dev/null; done
+kill -KILL "$NMPID"; wait "$NMPID" 2>/dev/null
+# the check's own processes live on (a SIGKILL runs no handler): the next run must not be blocked by them (they never hold the lock)
 died_name=$(basename "$(ls -d "$SB"/nl/*/reports/*/ | head -n1)")
 touch "$SB/off"; G -C "$SB/repo" commit -q --allow-empty -m next; G -C "$SB/repo" push -q origin main
 nm SB_HANG_OFF="$SB/off" HANG_MARK="$SB/hang" --
@@ -236,6 +236,7 @@ dr="$(ls "$SB"/nl/*/reports/"$died_name".txt 2>/dev/null)"; [ -n "$dr" ] && ok |
 DREP=$(cat "$dr" 2>/dev/null); has "R5 verdict DIED" "verdict: DIED" "$DREP"; has "R5 what never finished" "NOT RUN hang (the run died)" "$DREP"
 has "R5 later checks" "NOT RUN last (the run died)" "$DREP"; hasnt "R5 the check that finished is not listed" "NOT RUN first" "$DREP"
 has "R5 the new report names the DIED one" "a DIED report was written for $died_name" "$(cat "$(newest_report)")"
+hp=$(cat "$SB/hang" 2>/dev/null); [ -n "$hp" ] && { pkill -KILL -P "$hp" 2>/dev/null; kill -KILL "$hp" 2>/dev/null; }
 # R6: a nightly tree folder deleted by hand (git still lists it) is made again, not a fault
 sandbox '  check: unit | * | true'
 nm --; tree=$(ls -d "$SB"/nl/*/tree); rm -rf "$tree"; nm --
