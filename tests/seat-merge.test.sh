@@ -387,5 +387,42 @@ bw_new f; G -C "$W" update-index --skip-worktree src/a.txt; has "T28 a non-spars
 sandbox; branch feat src/b.txt new; G -C "$SB/merge" fetch -q; G -C "$SB/merge" worktree add -q "$SB/bw" -b feat origin/feat; mkdir "$SB/shared-nm"; ln -s "$SB/shared-nm" "$SB/bw/node_modules"
 sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"; has "T29 removed the worktree that held a node_modules link" "removed builder worktree" "$OUT"; eq "T29 it is gone" no "$([ -d "$SB/bw" ] && echo yes || echo no)"; eq "T29 the install behind the link stays" yes "$([ -d "$SB/shared-nm" ] && echo yes || echo no)"
 
+
+# 30. a conflict ONLY on generated paths (the `generated:` list, read before the merge) is resolved: main's copy, then the generator
+# rebuilds it in its own commit; the checks run on that tree. Anything else conflicting, a generator that fails or writes an unlisted
+# path, or a generated path one side deleted, is refused as before.
+gen_seed() {  # gen.sh concatenates src/*.txt into gen/out.txt; seed it, then main and the branch each add a source and regenerate
+  sandbox
+  printf '#!/usr/bin/env bash\ncat src/*.txt > gen/out.txt\n%s\n' "${1:-}" > "$SB/builder/gen.sh"; mkdir -p "$SB/builder/gen"
+  (cd "$SB/builder" && bash gen.sh); G -C "$SB/builder" add -A; G -C "$SB/builder" commit -qm "gen seed"; G -C "$SB/builder" push -q origin main
+  G -C "$SB/builder" checkout -q -B feat origin/main; echo bee > "$SB/builder/src/b.txt"; (cd "$SB/builder" && bash gen.sh)
+  G -C "$SB/builder" add -A; G -C "$SB/builder" commit -qm "feat: b"; G -C "$SB/builder" push -q -f origin feat; BSHA=$(git -C "$SB/builder" rev-parse HEAD)
+  G -C "$SB/other" pull -q; echo sea > "$SB/other/src/c.txt"; (cd "$SB/other" && bash gen.sh); G -C "$SB/other" add -A; G -C "$SB/other" commit -qm "main: c"; G -C "$SB/other" push -q origin main
+  G -C "$SB/merge" pull -q
+}
+GEN='gen/out.txt | bash gen.sh'
+gen_seed; before=$(omain)
+sm "SEAT_MERGE_GENERATED=$GEN" 'SEAT_MERGE_CHECKS=fresh | * | test "$(cat gen/out.txt)" = "$(cat src/*.txt)"' -- feat "$BSHA" "merge: feat"
+eq "T30 a generated-only conflict merges" 0 "$RC"; has "T30 says what it resolved" "conflict on generated paths only (gen/out.txt)" "$OUT"
+eq "T30 the generated file is rebuilt from both sides" "$(printf 'base\nbee\nsea')" "$(git -C "$SB/origin.git" show main:gen/out.txt)"
+eq "T30 the top commit is the regenerate commit" "chore: regenerate gen/out.txt after merging origin/feat" "$(git -C "$SB/origin.git" log -1 --format=%s main)"
+eq "T30 under it the merge: second parent is the READ sha" "$BSHA" "$(git -C "$SB/origin.git" rev-parse main~1^2)"
+eq "T30 the merge's first parent is the old main" "$before" "$(git -C "$SB/origin.git" rev-parse main~1^1)"
+eq "T30 the merge message" "merge: feat" "$(git -C "$SB/origin.git" log -1 --format=%s main~1)"
+gen_seed; before=$(omain)
+sm -- feat "$BSHA" "m"; eq "T31 without a generated: list it is a conflict" 1 "$RC"; has "T31 says conflict" "merge conflict" "$ERR"; eq "T31 main untouched" "$before" "$(omain)"
+gen_seed; before=$(omain)
+G -C "$SB/builder" checkout -q feat; echo "feature side" > "$SB/builder/src/a.txt"; (cd "$SB/builder" && bash gen.sh); G -C "$SB/builder" commit -qam "feat: a"; G -C "$SB/builder" push -q origin feat; BSHA=$(git -C "$SB/builder" rev-parse HEAD)
+G -C "$SB/other" pull -q; echo "main side" > "$SB/other/src/a.txt"; (cd "$SB/other" && bash gen.sh); G -C "$SB/other" commit -qam "main: a"; G -C "$SB/other" push -q origin main; before=$(omain)
+sm "SEAT_MERGE_GENERATED=$GEN" -- feat "$BSHA" "m"; eq "T32 a mixed conflict is refused" 1 "$RC"; has "T32 names the path that is not generated" "not generated: src/a.txt" "$ERR"
+eq "T32 main untouched" "$before" "$(omain)"; eq "T32 the merge was aborted (clean tree)" "" "$(git -C "$SB/merge" status --porcelain)"
+gen_seed '[ -z "${STRAY:-}" ] || echo stray > src/stray.txt'; before=$(omain)
+sm STRAY=1 "SEAT_MERGE_GENERATED=$GEN" -- feat "$BSHA" "m"; eq "T33 a generator that writes an unlisted path is refused" 1 "$RC"; has "T33 names it" "src/stray.txt" "$ERR"; eq "T33 main untouched" "$before" "$(omain)"
+gen_seed
+sm "SEAT_MERGE_GENERATED=gen/out.txt | exit 7" -- feat "$BSHA" "m"; eq "T34 a failing generator is refused" 1 "$RC"; has "T34 says the generator failed" "generator failed" "$ERR"
+gen_seed
+G -C "$SB/other" pull -q; G -C "$SB/other" rm -q gen/out.txt; G -C "$SB/other" commit -qm "main: drop out"; G -C "$SB/other" push -q origin main; G -C "$SB/merge" pull -q; before=$(omain)
+sm "SEAT_MERGE_GENERATED=$GEN" -- feat "$BSHA" "m"; eq "T35 a generated path one side deleted is refused" 1 "$RC"; has "T35 says deleted" "gen/out.txt (deleted on one side)" "$ERR"; eq "T35 main untouched" "$before" "$(omain)"
+
 echo "seat-merge: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
