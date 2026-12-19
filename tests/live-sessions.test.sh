@@ -98,6 +98,7 @@ has "through the helper: a session whose transcript stands in the tree keeps it"
 # the process cwd scan reads the same fake /proc
 mkdir -p "$EMPTYP/555"; ln -s "$WT" "$EMPTYP/555/cwd"; : > "$L"
 has "a process whose cwd is inside the tree keeps it (fake /proc)" "a process (pid 555) has its cwd inside it" "$(blk BW_PROC_ROOT="$EMPTYP" BW_LIVE_SESSIONS_FILE="$L")"
+eq "BW_EXEMPT_PIDS: the caller's own process does not keep it" "" "$(blk BW_PROC_ROOT="$EMPTYP" BW_LIVE_SESSIONS_FILE="$L" BW_EXEMPT_PIDS=555)"
 
 echo "live-sessions: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
