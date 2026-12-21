@@ -133,6 +133,13 @@ bash scripts/deploy.sh --install-root /mnt/<drive>/Apps/OrcastrationStation
 on `origin/main` (`--allow-unlanded` overrides), and any gate run whose last line isn't
 `GATE PASS (<N> tests)`.
 
+`deploy.sh` also works with the Station open. Windows will not replace a running `observatory.exe`, so
+it moves the running one aside (`observatory.old-<build>-<n>.exe`) and installs the new one next to it.
+The open app then shows a "restart to update" notice, with a **Restart now** button when nothing you
+typed is still unsent. The next deploy or launch deletes leftover aside files. The prebuilt releases
+carry no commit, so they never show this update notice. Any build shows a "different versions" notice,
+with the same button, when the bridge speaks another protocol.
+
 Builds are bounded for a machine several sessions share. `gate.sh` and `scripts/cargo-q.sh <cargo
 args>` (one cargo command) wait for a host-wide slot of the kit's `gate-throttle.sh` (`$OBS_THROTTLE`,
 this folder's `scripts/`, or the repository root's `scripts/`; with none they run unthrottled and say
