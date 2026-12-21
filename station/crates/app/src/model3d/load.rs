@@ -154,7 +154,17 @@ pub struct Model {
 
 /// Read and parse the file at `path` (the format and size are checked before reading).
 pub fn load_path(path: &Path) -> Result<Model, Problem> {
-    let ext = path
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    load_as(path, &name)
+}
+
+/// [`load_path`], with the format taken from `name` (the file name the agent wrote) rather than
+/// from `path` (what is read: a symlink's target may be named otherwise).
+pub fn load_as(path: &Path, name: &str) -> Result<Model, Problem> {
+    let ext = Path::new(name)
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();

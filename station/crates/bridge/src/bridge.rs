@@ -44,6 +44,7 @@ use crate::config::Config;
 use crate::discover::{self, Found};
 use crate::liveness::{self, LiveProc};
 use crate::paste_store;
+use crate::realpath::Resolver;
 use crate::screen;
 use crate::tail::{Changes, Tail};
 use crate::tmux::{self, Terminal, Tmux};
@@ -104,6 +105,8 @@ pub struct Bridge<W: Write> {
     parent: Box<dyn Fn(u32) -> Option<u32>>,
     /// Where pasted images are saved; `None` refuses image sends.
     paste_dir: Option<paste_store::PasteDir>,
+    /// Picture paths behind symlinks → their real paths (see [`crate::realpath`]).
+    real: Resolver,
 }
 
 impl<W: Write> Bridge<W> {
@@ -120,6 +123,7 @@ impl<W: Write> Bridge<W> {
             term: Box::new(Tmux::default()),
             parent: Box::new(liveness::parent_of),
             paste_dir: None,
+            real: Resolver::new(),
         }
     }
 
@@ -174,7 +178,7 @@ impl<W: Write> Bridge<W> {
                         "observatory-bridge: answer {id} UNCERTAIN (after a key): {reason}"
                     ),
                 }
-                return self.send(&Frame::AnswerResult { id, result });
+                return self.send(Frame::AnswerResult { id, result });
             }
             Err(e) => {
                 let head: String = line.chars().take(80).collect();
@@ -204,7 +208,7 @@ impl<W: Write> Bridge<W> {
                 SendResult::Uncertain { reason }
             }
         };
-        self.send(&Frame::SendResult { id, result })
+        self.send(Frame::SendResult { id, result })
     }
 
     /// The pane to type into for `session_id`, resolved from data read NOW.
@@ -376,12 +380,15 @@ impl<W: Write> Bridge<W> {
     }
 
     /// Write a frame built elsewhere (a gallery from the scanner thread).
-    pub fn send(&mut self, f: &Frame) -> io::Result<()> {
+    pub fn send(&mut self, f: Frame) -> io::Result<()> {
         self.emit(f)?;
         self.out.flush()
     }
 
-    fn emit(&mut self, f: &Frame) -> io::Result<()> {
+    /// Every frame goes out here: each picture path it names gets its `real` path first.
+    fn emit(&mut self, mut f: Frame) -> io::Result<()> {
+        let real = &mut self.real;
+        f.for_each_file_mut(&mut |path, slot| *slot = real.real(path));
         let line = f.to_line();
         self.out.write_all(line.as_bytes())?;
         self.out.write_all(b"\n")?;
@@ -391,7 +398,7 @@ impl<W: Write> Bridge<W> {
     }
 
     pub fn hello(&mut self) -> io::Result<()> {
-        self.emit(&Frame::Hello {
+        self.emit(Frame::Hello {
             protocol: PROTOCOL,
             distro: std::env::var("WSL_DISTRO_NAME")
                 .ok()
@@ -442,7 +449,7 @@ impl<W: Write> Bridge<W> {
             project: t.project.clone(),
             session: Box::new(t.session.clone()),
         };
-        self.emit(&f)
+        self.emit(f)
     }
 
     fn mark(&mut self, path: &Path, ch: Changes, full: bool) {
@@ -562,7 +569,7 @@ impl<W: Write> Bridge<W> {
             if old == Liveness::Unknown && self.dirty.get(&path).is_some_and(|p| p.full) {
                 continue;
             }
-            self.emit(&Frame::Gone { session_id: id })?;
+            self.emit(Frame::Gone { session_id: id })?;
         }
         for p in revived {
             self.dirty.entry(p).or_default();
@@ -589,7 +596,7 @@ impl<W: Write> Bridge<W> {
                 self.send_full(&path)?;
             } else {
                 let f = Frame::patch(&self.tails[&path].session, p.items);
-                self.emit(&f)?;
+                self.emit(f)?;
             }
         }
         self.out.flush()

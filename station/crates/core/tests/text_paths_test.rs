@@ -26,7 +26,7 @@ fn paths(start: &str) -> Vec<String> {
     hit.unwrap_or_else(|| panic!("no reply starting {start:?}"))
         .iter()
         .map(|r| match r {
-            ImageRef::File { path } => path.clone(),
+            ImageRef::File { path, .. } => path.clone(),
             other => panic!("not a named file: {other:?}"),
         })
         .collect()

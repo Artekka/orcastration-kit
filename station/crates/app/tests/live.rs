@@ -112,9 +112,7 @@ fn scenario() -> (Vec<Session>, Vec<String>) {
                         media_type: Some("image/png".into()),
                         path: None,
                     },
-                    ImageRef::File {
-                        path: "/home/user/shots/b.jpg".into(),
-                    },
+                    ImageRef::file("/home/user/shots/b.jpg"),
                 ],
             },
         ),
@@ -1163,9 +1161,7 @@ fn bash_file_refs_are_hidden_when_missing_read_refs_are_not() {
             input: String::new(),
             input_truncated: false,
             result: None,
-            images: vec![ImageRef::File {
-                path: "/x/a.png".into(),
-            }],
+            images: vec![ImageRef::file("/x/a.png")],
             sent: None,
         })
     };
@@ -1189,9 +1185,7 @@ fn send_user_file_maps_caption_and_names_and_never_hides_a_missing_picture() {
         input: String::new(),
         input_truncated: false,
         result: None,
-        images: vec![ImageRef::File {
-            path: "/x/gone.png".into(),
-        }],
+        images: vec![ImageRef::file("/x/gone.png")],
         sent: Some(Box::new(observatory_core::SentFiles {
             caption: Some("a caption".into()),
             others: vec!["/x/notes.md".into()],
@@ -1216,7 +1210,7 @@ fn send_user_file_maps_caption_and_names_and_never_hides_a_missing_picture() {
 fn reply_pictures_are_hidden_when_missing_and_wsl_paths_of_any_distro_name_resolve() {
     use observatory_app::live::{PathCtx, map_item};
     use observatory_app::model::ImageSrc;
-    let file = |p: &str| ImageRef::File { path: p.into() };
+    let file = |p: &str| ImageRef::file(p);
     let reply = ItemKind::AssistantText {
         message_id: None,
         text: "pictures".into(),
@@ -1253,7 +1247,7 @@ type SentRow<'a> = (Option<&'a str>, Option<i64>, Option<&'a str>, bool);
 /// `SendUserFile` call sent keeps that call's caption when a later reply names it again.
 #[test]
 fn a_thread_maps_to_sent_pictures_newest_first_one_per_file() {
-    let file = |p: &str| ImageRef::File { path: p.into() };
+    let file = |p: &str| ImageRef::file(p);
     let send = ItemKind::ToolCall(ToolCall {
         id: "s".into(),
         name: "SendUserFile".into(),
@@ -1413,4 +1407,109 @@ fn an_unconfigured_bridge_shows_where_the_config_goes_and_the_kit_seat() {
     );
     let h = harness(ObservatoryApp::new(vm, Clock::Fixed(NOW)), Theme::Dark);
     h.get_by_label(note);
+}
+
+/// A picture behind a Linux symlink. The bridge sends `real` (links resolved); the app
+/// READS `real` and SHOWS the written `path` (name, caption path, gallery folder). Here the
+/// written path names no file at all (as Windows sees a linked folder through the share), so a
+/// read that used it would fail. Synthetic files.
+#[test]
+fn a_linked_picture_reads_the_real_path_and_shows_the_written_one() {
+    use observatory_app::images::read_bytes;
+    use observatory_app::live::{PathCtx, map_gallery, map_item};
+    use observatory_core::wire::GalleryItem;
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("tmp-symlink-app-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let real = dir.join("O.png").display().to_string();
+    std::fs::write(&real, b"picture bytes").unwrap();
+    let written = dir.join("link/run/O.png").display().to_string();
+    assert!(
+        !std::path::Path::new(&written).exists(),
+        "non-vacuity: the written path cannot be read"
+    );
+    let linked = ImageRef::File {
+        path: written.clone(),
+        real: Some(real.clone()),
+    };
+    let reply = ItemKind::AssistantText {
+        message_id: None,
+        text: "made it".into(),
+        images: vec![linked.clone(), ImageRef::file(written.clone())],
+    };
+    let ChatItem::Assistant { images, .. } = map_item(reply, &PathCtx::default()) else {
+        panic!("not a reply")
+    };
+    assert_eq!(images[0].src, ImageSrc::File(real.clone()));
+    assert_eq!(read_bytes(&images[0].src).unwrap(), b"picture bytes");
+    assert_eq!(images[0].name, "O.png");
+    assert_eq!(images[0].path.as_deref(), Some(written.as_str()));
+    assert!(
+        images[0].hide_if_missing,
+        "reply-text pictures still hide when missing"
+    );
+    assert!(
+        read_bytes(&images[1].src).is_err(),
+        "without `real`: the written path, unreadable"
+    );
+
+    // On Windows the real Linux path goes through the share; labels keep the written path.
+    let win = PathCtx {
+        log_path: None,
+        distro: Some("Debian-12"),
+        windows: true,
+    };
+    let ChatItem::Assistant { images, .. } = map_item(
+        ItemKind::AssistantText {
+            message_id: None,
+            text: String::new(),
+            images: vec![ImageRef::File {
+                path: "/home/u/link/A.png".into(),
+                real: Some("/data/store/A.png".into()),
+            }],
+        },
+        &win,
+    ) else {
+        panic!("not a reply")
+    };
+    assert_eq!(
+        images[0].src,
+        ImageSrc::File(r"\\wsl.localhost\Debian-12\data\store\A.png".into())
+    );
+    assert_eq!(images[0].path.as_deref(), Some("/home/u/link/A.png"));
+
+    // A sent file (SendUserFile) and a gallery item the same way.
+    let sent = ItemKind::ToolCall(ToolCall {
+        id: "s".into(),
+        name: "SendUserFile".into(),
+        message_id: None,
+        summary: "Sent 1 file".into(),
+        input: String::new(),
+        input_truncated: false,
+        result: None,
+        images: vec![linked],
+        sent: Some(Box::default()),
+    });
+    let ChatItem::ToolCall { images, .. } = map_item(sent, &PathCtx::default()) else {
+        panic!("not a call")
+    };
+    assert_eq!(images[0].src, ImageSrc::File(real.clone()));
+    assert_eq!(images[0].path.as_deref(), Some(written.as_str()));
+    let g = map_gallery(
+        1,
+        &[GalleryItem {
+            path: written.clone(),
+            real: Some(real.clone()),
+            mtime_ms: 1_000,
+            size: 13,
+        }],
+        None,
+        false,
+    );
+    assert_eq!(g.items[0].image.src, ImageSrc::File(real));
+    assert_eq!(g.items[0].image.path.as_deref(), Some(written.as_str()));
+    assert_eq!(
+        g.items[0].folder,
+        dir.join("link/run").display().to_string()
+    );
 }

@@ -109,7 +109,7 @@ pub fn run<W: Write>(bridge: &mut Bridge<W>, once: bool) -> io::Result<()> {
     let Some(w) = watcher.as_mut() else {
         // `--once`: one scan, inline.
         for f in scanner.pass() {
-            bridge.send(&f)?;
+            bridge.send(f)?;
         }
         return Ok(());
     };
@@ -126,7 +126,7 @@ pub fn run<W: Write>(bridge: &mut Bridge<W>, once: bool) -> io::Result<()> {
         let now = Instant::now();
         let wake = bridge.flush_due().map_or(next_live, |d| d.min(next_live));
         match rx.recv_timeout(wake.saturating_duration_since(now)) {
-            Ok(Msg::Gallery(f)) => bridge.send(&f)?,
+            Ok(Msg::Gallery(f)) => bridge.send(f)?,
             Ok(Msg::Request(line)) => bridge.on_request_line(&line)?,
             Ok(Msg::Fs(Ok(ev))) => {
                 if matches!(ev.kind, EventKind::Access(_)) {

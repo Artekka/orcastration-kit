@@ -213,7 +213,15 @@ pub enum ImageRef {
         path: Option<String>,
     },
     /// An image file a tool call names, absolute (WSL path or a Windows `X:\…` path).
-    File { path: String },
+    File {
+        /// The path as the agent wrote it: what the human sees in captions and labels.
+        path: String,
+        /// The same file with every symlink resolved, set by the bridge only when it differs
+        /// from `path` (Windows cannot follow a Linux symlink through `\\wsl.localhost`). The
+        /// app reads this one; core never sets it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        real: Option<String>,
+    },
 }
 
 impl ImageRef {
@@ -221,7 +229,15 @@ impl ImageRef {
     pub fn path(&self) -> Option<&str> {
         match self {
             ImageRef::Embedded { path, .. } => path.as_deref(),
-            ImageRef::File { path } => Some(path),
+            ImageRef::File { path, .. } => Some(path),
+        }
+    }
+
+    /// A file reference to `path` as written (no resolved path yet).
+    pub fn file(path: impl Into<String>) -> Self {
+        ImageRef::File {
+            path: path.into(),
+            real: None,
         }
     }
 }
@@ -738,7 +754,7 @@ fn use_shown_images(c: &mut ToolCall, shown: Vec<ImageRef>) {
         return;
     }
     let caption = match c.images.as_slice() {
-        [ImageRef::File { path }] => Some(path.clone()),
+        [ImageRef::File { path, .. }] => Some(path.clone()),
         _ => None,
     };
     c.images = shown
@@ -1460,7 +1476,7 @@ pub fn text_image_paths(text: &str, home: Option<&str>) -> Vec<ImageRef> {
             let named =
                 body.starts_with("~/") || (body.starts_with('/') && !body.starts_with("//"));
             if let Some(path) = named.then(|| resolve_path(body, None, home)).flatten() {
-                let r = ImageRef::File { path };
+                let r = ImageRef::file(path);
                 if !out.contains(&r) {
                     out.push(r);
                 }
@@ -1572,7 +1588,7 @@ fn image_files(name: &str, input: &Value, cwd: Option<&str>, home: Option<&str>)
         "SendUserFile" => {
             let mut out: Vec<ImageRef> = Vec::new();
             for path in send_user_files(input, cwd, home) {
-                let r = ImageRef::File { path };
+                let r = ImageRef::file(path);
                 if is_viewable_path(r.path().unwrap_or("")) && !out.contains(&r) {
                     out.push(r);
                 }
@@ -1584,7 +1600,7 @@ fn image_files(name: &str, input: &Value, cwd: Option<&str>, home: Option<&str>)
                 .map(|c| bash_image_paths(c, cwd, home))
                 .unwrap_or_default()
                 .into_iter()
-                .map(|path| ImageRef::File { path })
+                .map(ImageRef::file)
                 .collect();
         }
         _ => Vec::new(),
@@ -1592,7 +1608,7 @@ fn image_files(name: &str, input: &Value, cwd: Option<&str>, home: Option<&str>)
     let mut out: Vec<ImageRef> = Vec::new();
     for p in raw {
         if let Some(path) = resolve_path(p, cwd, home) {
-            let r = ImageRef::File { path };
+            let r = ImageRef::file(path);
             if !out.contains(&r) {
                 out.push(r);
             }

@@ -417,6 +417,7 @@ fn hello() -> Frame {
 fn item(path: &str, mtime_ms: i64) -> GalleryItem {
     GalleryItem {
         path: path.into(),
+        real: None,
         mtime_ms,
         size: 10,
     }

@@ -329,6 +329,7 @@ pub fn map_gallery(
                 image: Image::from_ref(
                     &session::ImageRef::File {
                         path: it.path.clone(),
+                        real: it.real.clone(),
                     },
                     None,
                     distro,

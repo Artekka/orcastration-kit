@@ -187,6 +187,7 @@ const FSRO_BARE: &[&str] = &[
     "is_dir",
     "is_still",
     "list_dir",
+    "lstat", // a path's own metadata, links not followed (realpath)
     "match",
     "metadata",
     "modified",

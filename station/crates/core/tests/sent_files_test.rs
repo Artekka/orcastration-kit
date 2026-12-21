@@ -30,7 +30,7 @@ fn files(c: &ToolCall) -> Vec<&str> {
     c.images
         .iter()
         .map(|r| match r {
-            ImageRef::File { path } => path.as_str(),
+            ImageRef::File { path, .. } => path.as_str(),
             other => panic!("not a named file: {other:?}"),
         })
         .collect()
@@ -150,12 +150,7 @@ fn sent_and_named_models_ride_in_the_image_lists() {
         .flatten()
         .collect();
     // Only the full path counts (the reply-path rules); the relative draft does not.
-    assert_eq!(
-        reply,
-        [&ImageRef::File {
-            path: "/home/user/models/Ship.GLB".into()
-        }]
-    );
+    assert_eq!(reply, [&ImageRef::file("/home/user/models/Ship.GLB")]);
     assert!(
         files(call(&s, "rd1")).is_empty(),
         "a Read's .glb is no picture"

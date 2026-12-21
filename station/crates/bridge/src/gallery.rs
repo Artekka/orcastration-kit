@@ -94,6 +94,7 @@ fn walk(root: &Path, seen: &mut HashSet<PathBuf>, out: &mut Vec<GalleryItem>) {
                 };
                 out.push(GalleryItem {
                     path: e.path.to_string_lossy().into_owned(),
+                    real: None, // filled as the frame goes out (`crate::realpath`)
                     mtime_ms,
                     size,
                 });

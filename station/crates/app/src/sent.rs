@@ -284,7 +284,7 @@ fn large_view(ui: &mut Ui, p: &SentPicture, imgs: &mut ImageCache, pal: Palette)
     // one that is missing shows the viewer's card.
     if let Some(path) = crate::images::model_path(&img.src) {
         if !(img.hide_if_missing && matches!(imgs.large(ui.ctx(), &img.src), Slot::Failed(_))) {
-            imgs.large_model(path).ui(ui);
+            imgs.large_model(path, &img.name).ui(ui);
         }
         return false;
     }

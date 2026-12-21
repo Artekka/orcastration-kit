@@ -10,7 +10,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use observatory_app::images::ImageCache;
 use observatory_app::model::{
-    Agent, ChatItem, Image, ImageSrc, Project, Role, SentPicture, Status, ViewModel,
+    Agent, ChatItem, Image, Project, Role, SentPicture, Status, ViewModel,
 };
 use observatory_app::pages::Tab;
 use observatory_app::sent::tab_label;
@@ -66,12 +66,11 @@ fn model_file(name: &str) -> String {
     p.to_string_lossy().into_owned()
 }
 
+/// Built the way the app builds it (`Image::from_ref`), so a `.glb` is a model source.
 fn image(path: &str, hide_if_missing: bool) -> Image {
     Image {
-        src: ImageSrc::File(path.into()),
-        name: path.rsplit('/').next().unwrap().into(),
-        path: Some(path.into()),
         hide_if_missing,
+        ..Image::from_ref(&observatory_core::ImageRef::file(path), None, None, false)
     }
 }
 
@@ -210,4 +209,38 @@ fn the_large_model_viewer_lives_only_while_the_sent_tab_draws_it() {
         !h.state().images.large_model_held().0,
         "dropped with the tab"
     );
+}
+
+/// Picture or 3D model is decided by the WRITTEN path. A file link `x.glb` whose
+/// target is named `blob`: the bridge sends `real` = the blob; it still shows as the model
+/// `x.glb` (tile, viewer title) and the viewer loads the blob's bytes.
+#[test]
+fn a_linked_model_whose_target_has_another_name_still_opens_as_a_model() {
+    let real = dir().join("blob");
+    std::fs::write(&real, triangle_glb()).unwrap();
+    let size = std::fs::metadata(&real).unwrap().len();
+    let written = dir().join("link-dir/x.glb").to_string_lossy().into_owned();
+    let img = Image {
+        hide_if_missing: true,
+        ..Image::from_ref(
+            &observatory_core::ImageRef::File {
+                path: written,
+                real: Some(real.to_string_lossy().into_owned()),
+            },
+            None,
+            None,
+            false,
+        )
+    };
+    assert_eq!(
+        observatory_app::images::model_path(&img.src),
+        Some(real.to_string_lossy().as_ref()),
+        "a model source that reads the target"
+    );
+    let mut h = harness(vm(vec![reply(vec![img])], vec![]), false);
+    assert!(h.query_by_label_contains("image unavailable").is_none());
+    h.get_by_label(&format!("3D model x.glb, {size} B")).click();
+    h.run();
+    wait_for(&mut h, "3D view of x.glb");
+    h.get_by_label("Reset view");
 }

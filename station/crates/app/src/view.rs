@@ -1132,7 +1132,7 @@ pub fn image_viewer(ctx: &egui::Context, imgs: &mut ImageCache, pal: Palette) {
         // A 3D model: the model viewer (its card when the file can't be drawn), whatever the slot.
         if let Some(path) = model_path(&img.src) {
             ui.set_width(max.x.min(960.0));
-            crate::model3d::view::spot(&mut imgs.open_model, path).ui(ui);
+            crate::model3d::view::spot(&mut imgs.open_model, path, &img.name).ui(ui);
             return;
         }
         match slot {

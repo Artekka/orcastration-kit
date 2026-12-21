@@ -43,7 +43,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::pages::Page;
 use crate::question::{Answer, AnswerResult};
-use crate::session::{ChatItem, LineStats, Session, SessionMeta, Status};
+use crate::session::{ChatItem, ImageRef, ItemKind, LineStats, Session, SessionMeta, Status};
 
 /// 2: images by reference (`ImageRef`), `log_path`, `Hello.distro`.
 /// 3: published pages (`Session.pages`, `Patch.pages`). 4: `Gallery`.
@@ -59,7 +59,8 @@ use crate::session::{ChatItem, LineStats, Session, SessionMeta, Status};
 /// 13: files an agent sent the human: `ToolCall.sent` (caption, non-image files).
 /// 14: picture files a reply names: `AssistantText.images`.
 /// 15: `.glb` 3D models ride in the same image lists (sent files, reply-text paths).
-pub const PROTOCOL: u32 = 15;
+/// 16: `ImageRef::File.real` and `GalleryItem.real`: the path with symlinks resolved.
+pub const PROTOCOL: u32 = 16;
 
 /// Longest text one [`Request::Send`] may carry, in bytes.
 pub const SEND_MAX_BYTES: usize = 32 * 1024;
@@ -268,8 +269,12 @@ pub fn image_problem(png: &[u8]) -> Option<String> {
 /// One image file of a gallery.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GalleryItem {
-    /// Absolute path as the bridge sees it (a WSL path).
+    /// Absolute path as the bridge sees it (a WSL path), as the folder pattern names it.
     pub path: String,
+    /// The same file with every symlink resolved, only when it differs from `path` (see
+    /// `ImageRef::File.real`). The app reads this one and shows `path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub real: Option<String>,
     /// Modified time, Unix milliseconds.
     pub mtime_ms: i64,
     pub size: u64,
@@ -290,6 +295,45 @@ impl Frame {
 
     pub fn from_line(line: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(line)
+    }
+
+    /// Every picture file this frame names (`ImageRef::File` in its items, gallery items), as
+    /// written, with its `real` slot, in item order. Core never fills the slot itself.
+    pub fn for_each_file_mut(&mut self, f: &mut dyn FnMut(&str, &mut Option<String>)) {
+        fn refs(v: &mut [ImageRef], f: &mut dyn FnMut(&str, &mut Option<String>)) {
+            for r in v {
+                if let ImageRef::File { path, real } = r {
+                    f(path, real);
+                }
+            }
+        }
+        fn item(it: &mut ChatItem, f: &mut dyn FnMut(&str, &mut Option<String>)) {
+            match &mut it.kind {
+                ItemKind::UserText { images, .. } | ItemKind::AssistantText { images, .. } => {
+                    refs(images, f)
+                }
+                ItemKind::ToolCall(c) => refs(&mut c.images, f),
+                _ => {}
+            }
+        }
+        match self {
+            Frame::Session { session, .. } => {
+                for it in &mut session.items {
+                    item(it, f);
+                }
+            }
+            Frame::Patch { items, .. } => {
+                for it in items {
+                    item(&mut it.item, f);
+                }
+            }
+            Frame::Gallery { items, .. } => {
+                for it in items {
+                    f(&it.path, &mut it.real);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// A [`Frame::Patch`] carrying `session`'s header and the items at `changed` (indexes past

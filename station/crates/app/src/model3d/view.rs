@@ -16,7 +16,7 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 
-use super::load::{Model, Problem, human_size, load_path};
+use super::load::{Model, Problem, human_size, load_as};
 use super::raster::Camera;
 use super::worker::Worker;
 
@@ -38,10 +38,15 @@ enum State {
     Failed(Problem),
 }
 
-/// The viewer held in `slot` for `path`: the one there, or a new one (loading `path`) in its place.
-pub fn spot<'a>(slot: &'a mut Option<(String, ModelView)>, path: &str) -> &'a mut ModelView {
+/// The viewer held in `slot` for `path`: the one there, or a new one (loading `path`, shown and
+/// typed as `name`, the written file name) in its place.
+pub fn spot<'a>(
+    slot: &'a mut Option<(String, ModelView)>,
+    path: &str,
+    name: &str,
+) -> &'a mut ModelView {
     if slot.as_ref().is_none_or(|(p, _)| p != path) {
-        *slot = Some((path.to_owned(), ModelView::open(Path::new(path))));
+        *slot = Some((path.to_owned(), ModelView::open_as(Path::new(path), name)));
     }
     &mut slot.as_mut().expect("just set").1
 }
@@ -61,16 +66,23 @@ pub struct ModelView {
 impl ModelView {
     /// Start loading the file at `path` on a background thread.
     pub fn open(path: &Path) -> Self {
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        ModelView::open_as(path, &name)
+    }
+
+    /// [`ModelView::open`], shown as and typed by `name` (the written file name; `path` may be a
+    /// symlink's target named otherwise).
+    pub fn open_as(path: &Path, name: &str) -> Self {
         let (tx, rx) = channel();
-        let p = path.to_owned();
+        let (p, n) = (path.to_owned(), name.to_owned());
         std::thread::spawn(move || {
-            let _ = tx.send(load_path(&p));
+            let _ = tx.send(load_as(&p, &n));
         });
         ModelView::new(
-            path.file_name().map_or_else(
-                || path.display().to_string(),
-                |n| n.to_string_lossy().into_owned(),
-            ),
+            name.to_owned(),
             std::fs::metadata(path).ok().map(|m| m.len()),
             State::Loading(rx),
         )

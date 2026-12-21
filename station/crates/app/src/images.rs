@@ -37,6 +37,9 @@ const MAX_SIDE: u32 = 16_384;
 pub enum ImageSrc {
     /// An image file (a path this process can open).
     File(String),
+    /// A 3D model file (`.glb`; a path this process can open). The kind comes from the path the
+    /// agent WROTE, never from the file read (a link `x.glb` may point at a file named otherwise).
+    Model(String),
     /// An image block inside a log line: the log (a path this process can open), the line's
     /// byte offset and length, the block in `message.content`, the part in a `tool_result`.
     Embedded {
@@ -121,14 +124,24 @@ impl Image {
         windows: bool,
     ) -> Self {
         match r {
-            ImageRef::File { path } => Image {
-                src: match observatory_core::session::wsl_unc_parts(path) {
-                    // `\\wsl.localhost\<distro>\…` (any distro name: agents often write a shorter
-                    // one than the real distro's): the Linux path it names, read like any other.
-                    Some((_, linux)) => host_path(&linux, distro, windows),
-                    None => host_path(path, distro, windows),
-                }
-                .map_or_else(ImageSrc::Unreadable, ImageSrc::File),
+            // Read `real` (symlinks resolved by the bridge) when it came; show `path` always.
+            ImageRef::File { path, real } => Image {
+                src: {
+                    let read = real.as_deref().unwrap_or(path);
+                    // Picture or 3D model: decided by the WRITTEN path.
+                    let kind = if observatory_core::session::is_model_path(path) {
+                        ImageSrc::Model
+                    } else {
+                        ImageSrc::File
+                    };
+                    match observatory_core::session::wsl_unc_parts(read) {
+                        // `\\wsl.localhost\<distro>\…` (any distro name: agents often write a shorter
+                        // one than the real distro's): the Linux path it names, read like any other.
+                        Some((_, linux)) => host_path(&linux, distro, windows),
+                        None => host_path(read, distro, windows),
+                    }
+                    .map_or_else(ImageSrc::Unreadable, kind)
+                },
                 name: file_name(path),
                 path: Some(path.clone()),
                 hide_if_missing: false,
@@ -174,7 +187,7 @@ impl Image {
 pub fn read_bytes(src: &ImageSrc) -> Result<Vec<u8>, String> {
     match src {
         ImageSrc::Unreadable(why) => Err(why.clone()),
-        ImageSrc::File(p) => {
+        ImageSrc::File(p) | ImageSrc::Model(p) => {
             let mut f = File::open(p).map_err(|e| format!("cannot open: {e}"))?;
             let n = f.metadata().map_err(|e| e.to_string())?.len();
             if n > MAX_BYTES {
@@ -292,7 +305,7 @@ pub const RECHECK: Duration = Duration::from_secs(3);
 type Stamp = (u64, SystemTime);
 
 fn file_stamp(src: &ImageSrc) -> Option<Stamp> {
-    let ImageSrc::File(p) = src else {
+    let (ImageSrc::File(p) | ImageSrc::Model(p)) = src else {
         return None;
     };
     let m = std::fs::metadata(p).ok()?;
@@ -336,7 +349,7 @@ pub enum Loaded {
 /// The path of a 3D model file (`.glb`), when `src` is one.
 pub fn model_path(src: &ImageSrc) -> Option<&str> {
     match src {
-        ImageSrc::File(p) if observatory_core::session::is_model_path(p) => Some(p),
+        ImageSrc::Model(p) => Some(p),
         _ => None,
     }
 }
@@ -620,7 +633,7 @@ impl ImageCache {
         let (frame, now) = (self.frame, self.now());
         if let Some(t) = self.thumbs.get_mut(src) {
             t.drawn = frame;
-            let due = matches!(src, ImageSrc::File(_))
+            let due = matches!(src, ImageSrc::File(_) | ImageSrc::Model(_))
                 && !matches!(t.slot, Slot::Pending)
                 && !t.checking
                 && now.duration_since(t.checked) >= RECHECK;
@@ -757,12 +770,12 @@ impl ImageCache {
 
     /// The Sent tab's large model viewer for `path` (made on first use); it is dropped when the
     /// tab has not drawn it this frame or the last, as the large picture is.
-    pub fn large_model(&mut self, path: &str) -> &mut crate::model3d::view::ModelView {
+    pub fn large_model(&mut self, path: &str, name: &str) -> &mut crate::model3d::view::ModelView {
         self.large_model_drawn = self.frame;
         if self.large_model.as_ref().is_none_or(|(p, _)| p != path) {
             self.large_model_loads += 1;
         }
-        crate::model3d::view::spot(&mut self.large_model, path)
+        crate::model3d::view::spot(&mut self.large_model, path, name)
     }
 
     /// Whether the Sent tab's large model viewer is held, and how many were made.
@@ -784,7 +797,9 @@ impl ImageCache {
 /// While a check is in flight it waits a whole [`RECHECK`]: the worker repaints when it answers,
 /// and a check that overruns must not turn into a repaint every frame (a 0 ms delay).
 fn schedule_recheck(ctx: &egui::Context, src: &ImageSrc, t: &Thumb, now: Instant) {
-    if matches!(src, ImageSrc::File(_)) && (t.checking || matches!(t.slot, Slot::Failed(_))) {
+    if matches!(src, ImageSrc::File(_) | ImageSrc::Model(_))
+        && (t.checking || matches!(t.slot, Slot::Failed(_)))
+    {
         let wait = if t.checking {
             RECHECK
         } else {
