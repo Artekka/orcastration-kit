@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The Station's own script guards that need no Rust: each must end with its ALL PASS line.
 #   station/scripts/test-throttle-find.sh   gate.sh / cargo-q.sh find the kit's gate-throttle.sh, or run without one
+#   station/scripts/test-clean-tree.sh      clean-tree.py: plain and whole-word denylist terms, row-id shapes
 # Stand-ins only (a fake cargo and throttle, a private throttle runtime); no cargo, network or tmux.
 # Run: bash tests/station-guards.test.sh   (needs bash, git, python3)
 set -u
@@ -22,6 +23,7 @@ guard() {
   fail=$((fail+1)); echo "FAIL $1 (exit $rc): $last"; printf '%s\n' "$out" | grep '^FAIL' | head -5
 }
 guard test-throttle-find.sh TEST-THROTTLE-FIND
+guard test-clean-tree.sh TEST-CLEAN-TREE
 
 echo "station-guards: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

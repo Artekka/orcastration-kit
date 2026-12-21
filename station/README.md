@@ -220,6 +220,12 @@ below), so it is narrow on purpose:
 
 - `scripts/clean-tree.py`: no term from a private denylist (`~/.config/observatory/denylist.txt`, one term
   per line: your name, email, machine and project names). The denylist itself is never committed.
+  Matching ignores case and the joiners `_ - . / \ : = @` (so `Some_Name` and `some-name` match the
+  same term, also split across two lines); a term written `=term` matches only as a whole word. Hits
+  print as the term's line number, never the term. It also always fails on internal tracking-id
+  shapes (a `V` or `O` in either case and a digit 1-9, or `DOC` in upper case only; then a dash, an
+  optional `R` in either case, a number and at most one letter, as in `V<d>-<n>`, `V<d>-R<n>`,
+  `V<d>-<n>b` and `DOC-<n>`), with or without a denylist.
 - `scripts/real-data-check.py`: no fixture or source file carries a value copied from your real Claude
   logs (session ids, message ids, timestamps) or a real commit id. Test fixtures are synthetic and
   labeled as such.
@@ -252,8 +258,8 @@ Each check skips when its input is missing. Create `~/.config/observatory/strict
   status the bridge doesn't know is refused.
 - **The privacy checks are heuristics.** `real-data-check.py` doesn't yet catch timestamps rounded to the
   second or with zeroed milliseconds, epoch-millisecond numbers, or ids with changed case or dashes.
-  `clean-tree.py` doesn't catch a term split across lines, a term inside base64 / `%xx` / HTML entities, or
-  a term spelled only with hex letters inside a long hex run.
+  `clean-tree.py` doesn't catch a term inside base64 / `%xx` / HTML entities, or a term spelled only
+  with hex letters inside a long hex run.
 - **The log format is undocumented.** The parser follows Claude Code's local files as they are today and
   skips unknown record types. A new Claude Code version can still change what shows.
 - Windows + WSL only. The app expects the bridge at `~/.local/share/observatory/bin/observatory-bridge`

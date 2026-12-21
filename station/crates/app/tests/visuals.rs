@@ -21,7 +21,7 @@ use observatory_core::wire::{GALLERY_MAX, GalleryItem};
 const NOW: i64 = 1_795_000_000;
 
 fn dir() -> PathBuf {
-    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("v1-8-visuals");
+    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("tmp-visuals");
     std::fs::create_dir_all(&d).unwrap();
     d
 }
@@ -99,7 +99,7 @@ fn missing(n: usize) -> Gallery {
         items: (0..n)
             .map(|i| {
                 tile(
-                    &format!("/nonexistent/v1-8/{i}.png"),
+                    &format!("/nonexistent/visuals/{i}.png"),
                     "/home/user/shots",
                     &format!("{i}.png"),
                     i as i64,
@@ -152,7 +152,7 @@ fn art() -> Gallery {
     items.insert(
         3,
         tile(
-            "/nonexistent/v1-8/gone.png",
+            "/nonexistent/visuals/gone.png",
             "/home/user/replay-viewer-shots/s1-4/shots",
             "gone.png",
             300,

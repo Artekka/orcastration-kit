@@ -14,7 +14,7 @@ use observatory_app::{Clock, ObservatoryApp};
 const NOW: i64 = 1_795_000_000;
 
 fn dir() -> PathBuf {
-    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("v1-7-images");
+    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("tmp-images");
     std::fs::create_dir_all(&d).unwrap();
     d
 }
@@ -333,7 +333,7 @@ fn right_aligned_row_keeps_reading_order() {
     assert!(pasted.right() <= b.left() + 0.5, "{pasted:?} then {b:?}");
 }
 
-/// Human ruling: a file named only in a shell command renders NOTHING when it is missing
+/// A file named only in a shell command renders NOTHING when it is missing
 /// and does not count toward "+N more"; a Read's missing file keeps its placeholder.
 fn bash_model() -> ViewModel {
     let ok = picture("bash-ok.png", 120, 80, [255, 200, 0]);
