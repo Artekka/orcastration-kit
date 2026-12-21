@@ -1098,6 +1098,58 @@ fn images_use_their_own_sessions_log_and_the_hello_distro() {
     );
 }
 
+/// A long session (still running) and a short stray of the same name that started and
+/// ended inside it. The agent's chat must END with the long session's newest item, and the
+/// prompt still targets the long session.
+fn long_and_stray(stray_live: Liveness, long_live: Liveness) -> (Session, Session) {
+    let text = |t: &str| ItemKind::AssistantText {
+        message_id: None,
+        text: t.into(),
+        images: vec![],
+    };
+    let mut long = session("long-session", Some("Ada"), 300, 1);
+    long.items = vec![item(300, text("long first")), item(1, text("long newest"))];
+    long.status.liveness = long_live;
+    long.status.tmux = true;
+    let mut stray = session("stray-session", Some("Ada"), 150, 149);
+    stray.items = vec![item(150, text("stray"))];
+    stray.status.liveness = stray_live;
+    (long, stray)
+}
+
+fn assistant_texts(items: &[ChatItem]) -> Vec<String> {
+    items
+        .iter()
+        .map(|i| match i {
+            ChatItem::Assistant { markdown, .. } => markdown.clone(),
+            ChatItem::Restart { .. } => "|restart|".into(),
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn a_stray_session_inside_a_long_one_never_ends_the_chat() {
+    let (long, stray) = long_and_stray(Liveness::Gone, Liveness::Running);
+    for order in [[&long, &stray], [&stray, &long]] {
+        let lines = vec![hello(), full("my-app", order[0]), full("my-app", order[1])];
+        let (sh, _) = feed(&lines);
+        let g = sh.lock().unwrap();
+        let vm = g.state.view_model(&Seats::default(), NOW, utc_offset);
+        let agent = &vm.projects[0].agents[0];
+        assert_eq!(
+            assistant_texts(&agent.items),
+            ["stray", "|restart|", "long first", "long newest"]
+        );
+        assert_eq!(
+            agent.target,
+            observatory_app::model::Target::Tmux {
+                session_id: "long-session".into()
+            }
+        );
+    }
+}
+
 /// Ruling: File refs of a Bash call are hide-if-missing; a Read's are not.
 #[test]
 fn bash_file_refs_are_hidden_when_missing_read_refs_are_not() {

@@ -32,11 +32,12 @@ pub enum ThreadEntry {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Thread {
-    /// Oldest session first.
+    /// Least recently active session first, so the thread ends with the newest items.
     pub sessions: Vec<Session>,
 }
 
 impl Thread {
+    /// The most recently active session (the last one; see [`build_threads`]).
     pub fn latest(&self) -> Option<&Session> {
         self.sessions.last()
     }
@@ -62,6 +63,26 @@ impl Thread {
             .iter()
             .filter_map(|s| s.meta.last_activity_ms)
             .max()
+    }
+
+    /// Put the sessions in thread order: by last activity, so the session that wrote most
+    /// recently is last and its newest items end the thread, even when a short session started
+    /// and ended inside a long one. Ties break on first activity, then session id
+    /// (deterministic); a session with no timestamps sorts first. The ONE ordering rule: the
+    /// app's live view calls this too.
+    pub fn sort_sessions(&mut self) {
+        self.sessions.sort_by(|a, b| {
+            (
+                a.meta.last_activity_ms,
+                a.meta.first_activity_ms,
+                &a.meta.session_id,
+            )
+                .cmp(&(
+                    b.meta.last_activity_ms,
+                    b.meta.first_activity_ms,
+                    &b.meta.session_id,
+                ))
+        });
     }
 
     /// All items of all sessions in order, with a restart divider between sessions.
@@ -91,8 +112,7 @@ fn key_for(s: &Session, project: &str) -> ThreadKey {
     }
 }
 
-/// Group sessions into threads. Sessions are ordered by first activity (a session with no
-/// timestamps sorts first; ties break on session id, so the result is deterministic).
+/// Group sessions into threads, each in [`Thread::sort_sessions`] order.
 pub fn build_threads(
     sessions: impl IntoIterator<Item = Session>,
     projects: &[ProjectSpec],
@@ -108,10 +128,7 @@ pub fn build_threads(
             .push(s);
     }
     for t in map.values_mut() {
-        t.sessions.sort_by(|a, b| {
-            (a.meta.first_activity_ms, &a.meta.session_id)
-                .cmp(&(b.meta.first_activity_ms, &b.meta.session_id))
-        });
+        t.sort_sessions();
     }
     map
 }

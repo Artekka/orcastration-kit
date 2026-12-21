@@ -356,6 +356,122 @@ fn restart_merges_into_one_thread_with_divider() {
     assert_eq!(t.status().activity, Activity::Working);
 }
 
+/// Ada's fixture with its id replaced, every `uuid` prefixed and the hour/minute prefix moved:
+/// `"2030-03-14T09:0` becomes `"2030-03-14T<to>` (the fixture spans 09:00:00–09:01:02).
+fn moved(session_id: &str, uuid_prefix: &str, to: &str) -> String {
+    ADA.lines()
+        .map(|l| {
+            l.replace("7a1e5c00-0b5e-4d1a-9f00-00000000ada1", session_id)
+                .replace("\"2030-03-14T09:0", &format!("\"2030-03-14T{to}"))
+                .replace("\"uuid\": \"", &format!("\"uuid\": \"{uuid_prefix}"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A long session (09:00–10:01, still running) and a short stray one of the same name that
+/// started and ended inside it (09:30–09:31). The thread must end with the long session's newest
+/// item, and the long session stays the one that speaks (prompt target).
+#[test]
+fn a_short_session_inside_a_long_one_does_not_end_the_thread() {
+    let long_text = format!("{ADA}\n{}", moved("long-session", "late-", "10:0"));
+    let mut long = Session::from_lines(OBS_SLUG, "long-session", long_text.lines());
+    long.status.liveness = Liveness::Running;
+    let mut stray = Session::from_lines(
+        OBS_SLUG,
+        "stray-session",
+        moved("stray-session", "stray-", "09:3").lines(),
+    );
+    stray.status.liveness = Liveness::Gone;
+    // The premise: the stray starts after the long one and ends before it.
+    assert!(stray.meta.first_activity_ms > long.meta.first_activity_ms);
+    assert!(stray.meta.last_activity_ms < long.meta.last_activity_ms);
+    let newest = long.items.last().cloned().expect("long session has items");
+
+    for input in [[long.clone(), stray.clone()], [stray.clone(), long.clone()]] {
+        let threads = build_threads(input, &projects());
+        assert_eq!(threads.len(), 1);
+        let t = threads.values().next().unwrap();
+        let ids: Vec<&str> = t
+            .sessions
+            .iter()
+            .map(|s| s.meta.session_id.as_str())
+            .collect();
+        assert_eq!(ids, ["stray-session", "long-session"]);
+        let entries = t.entries();
+        assert_eq!(entries.last(), Some(&ThreadEntry::Item(newest.clone())));
+        assert_eq!(
+            entries[stray.items.len()],
+            ThreadEntry::Restart {
+                session_id: "long-session".into(),
+                at_ms: long.meta.first_activity_ms
+            },
+            "the divider still sits between the sessions"
+        );
+        assert_eq!(entries.len(), stray.items.len() + 1 + long.items.len());
+        assert_eq!(
+            t.current().map(|s| s.meta.session_id.as_str()),
+            Some("long-session")
+        );
+        assert_eq!(
+            t.latest().map(|s| s.meta.session_id.as_str()),
+            Some("long-session")
+        );
+    }
+}
+
+/// The order is last activity first, then first activity, then id. Each session is chosen
+/// so a different key would give a different order: `z-head` starts WITH Ada but ends first, so
+/// the old first-activity order (which put it after Ada on the id) fails; `0-tail` ends WITH Ada
+/// but starts later, so dropping the first-activity tie-break (id order) fails; a session after
+/// all of them (`later`) stays last under every key.
+#[test]
+fn sessions_order_by_last_activity_then_first_activity_then_id() {
+    let later = Session::from_lines(OBS_SLUG, "later", moved("later", "l-", "10:0").lines());
+    // Same times as Ada: a full tie, so the id decides ("0-twin" < "7a1e5c00").
+    let twin = Session::from_lines(OBS_SLUG, "0-twin", moved("0-twin", "t-", "09:0").lines());
+    // Ada's second half only: the same last activity, a later first one, so it follows Ada
+    // although its id sorts before hers.
+    let half: Vec<String> = moved("0-tail", "h-", "09:0")
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let tail = Session::from_lines(
+        OBS_SLUG,
+        "0-tail",
+        half[half.len() / 2..].iter().map(String::as_str),
+    );
+    // Ada's first half only: the same first activity, an earlier last one, so it comes before
+    // Ada although its id sorts after hers.
+    let head: Vec<String> = moved("z-head", "z-", "09:0")
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let head = Session::from_lines(
+        OBS_SLUG,
+        "z-head",
+        head[..head.len() / 2].iter().map(String::as_str),
+    );
+    let ada = ada();
+    assert_eq!(head.meta.first_activity_ms, ada.meta.first_activity_ms);
+    assert!(head.meta.last_activity_ms < ada.meta.last_activity_ms);
+    assert_eq!(twin.meta.first_activity_ms, ada.meta.first_activity_ms);
+    assert_eq!(twin.meta.last_activity_ms, ada.meta.last_activity_ms);
+    assert_eq!(tail.meta.last_activity_ms, ada.meta.last_activity_ms);
+    assert!(tail.meta.first_activity_ms > ada.meta.first_activity_ms);
+    assert!(later.meta.first_activity_ms > ada.meta.last_activity_ms);
+
+    let threads = build_threads([later, tail, ada, head, twin], &projects());
+    assert_eq!(threads.len(), 1);
+    let t = threads.values().next().unwrap();
+    let ids: Vec<&str> = t
+        .sessions
+        .iter()
+        .map(|s| s.meta.session_id.as_str())
+        .collect();
+    assert_eq!(ids, ["z-head", "0-twin", "7a1e5c00", "0-tail", "later"]);
+}
+
 #[test]
 fn threads_split_by_agent_and_project_and_drop_unknown_projects() {
     let threads = build_threads(

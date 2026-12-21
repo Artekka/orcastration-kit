@@ -2,8 +2,9 @@
 //!
 //! [`LiveState::apply`] takes one frame and says whether anything the window shows changed; the
 //! reader thread ([`crate::bridge`]) repaints only then. [`LiveState::view_model`] groups the held
-//! sessions into threads by core's rule (same project + agent name, oldest session first, a
-//! restart divider before each later session) and maps every core kind to an app item.
+//! sessions into threads by core's rule (same project + agent name, in
+//! [`Thread::sort_sessions`] order: the most recently active session last, a restart divider
+//! before each later session) and maps every core kind to an app item.
 //!
 //! | core | app |
 //! |---|---|
@@ -21,7 +22,7 @@
 //! | `Activity::Idle` (not gone) + `status.background` | `Status::Background` ("background task") |
 //! | `Activity::Idle` (not gone) | `Status::Idle` |
 //! | `Frame::Gallery { project, total, items }` | `Project.gallery` (replaced whole; a project with a gallery is listed even with no agents) |
-//! | newest non-gone session with `status.tmux` | `Agent.target = Tmux { session_id }` (else `NotInTmux` / `NoLiveSession`) |
+//! | most recently active non-gone session with `status.tmux` | `Agent.target = Tmux { session_id }` (else `NotInTmux` / `NoLiveSession`) |
 //! | `Frame::SendResult { id, result }` | held in [`LiveState::replies`] for the prompt box (not in the model) |
 //! | `Frame::AnswerResult { id, result }` | held in [`LiveState::answer_replies`] for the question card |
 
@@ -271,11 +272,8 @@ impl LiveState {
         }
         let mut projects: Vec<Project> = Vec::new();
         for (key, mut t) in threads {
-            // Core's thread order: first activity, then session id.
-            t.sessions.sort_by(|a, b| {
-                (a.meta.first_activity_ms, &a.meta.session_id)
-                    .cmp(&(b.meta.first_activity_ms, &b.meta.session_id))
-            });
+            // Core's one thread order (last activity), never a copy of its key here.
+            t.sort_sessions();
             let agent = map_thread(&key, &t, seats, now, offsets, self.distro.as_deref());
             match projects.last_mut() {
                 Some(p) if p.name == key.project => p.agents.push(agent),
@@ -470,7 +468,7 @@ pub fn question_of(t: &Thread) -> Option<observatory_core::question::Question> {
         .and_then(|s| s.status.question.as_deref().cloned())
 }
 
-/// Where a thread's prompt box sends: its newest live session that runs in tmux.
+/// Where a thread's prompt box sends: its most recently active live session that runs in tmux.
 pub fn target_of(t: &Thread) -> Target {
     let live: Vec<&Session> = t
         .sessions
