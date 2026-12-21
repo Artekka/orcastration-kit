@@ -17,10 +17,17 @@
 //! id (bracketed paste, line feeds kept as they are, the buffer deleted), then ONE
 //! `send-keys Enter`. The bridge re-resolves the pane right before the paste and right before
 //! the Enter (see `Bridge::on_request_line`), and reads the pane's visible text
-//! (`capture-pane -p`) at both points: unless Claude Code's idle input box is on screen
+//! (`capture-pane -p -J`, wrapped lines joined) at both points: unless Claude Code's idle input box is on screen
 //! ([`crate::screen`]), or when a read fails or takes over two seconds, the send is refused. The text never passes through a shell
 //! or through `send-keys`, so nothing in it is a key name or an expansion. Only the subcommands in
 //! [`SUBCOMMANDS`] are ever run (`tests/read_only.rs` checks this file's literals).
+//!
+//! **Images** (a send with pasted images): the bridge first pastes the saved files' paths as one
+//! paste of their own (Claude Code turns a paste that is only image paths into `[Image #N]`),
+//! then reads the pane's screen with `capture-pane -p -J` (read-only) and goes on to the text and
+//! the Enter only once the screen shows one more `[Image #` per image than before the paste AND
+//! none of the pasted file names is still on it (a path left as text means it did not attach,
+//! whatever else on the screen says `[Image #`).
 
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
@@ -155,7 +162,7 @@ pub trait Terminal {
     fn paste(&mut self, pane: &str, buffer: &str) -> Result<(), String>;
     /// Press Enter once in `pane`.
     fn enter(&mut self, pane: &str) -> Result<(), String>;
-    /// The visible text of `pane`, read now.
+    /// The visible text of `pane`, read now (nothing is typed).
     fn screen(&mut self, pane: &str) -> Result<String, String>;
     /// Pause between the paste and the Enter, so the app has taken the whole paste first.
     fn settle(&self) -> Duration {
@@ -325,14 +332,22 @@ impl Terminal for Tmux {
     }
 
     fn screen(&mut self, pane: &str) -> Result<String, String> {
-        let mut capture = self.cmd("capture-pane");
-        capture.args(["-p", "-t", pane]);
-        Self::run_within(capture, SCREEN_TIMEOUT)
+        let mut cap = self.cmd("capture-pane");
+        cap.args(["-p", "-J", "-t", pane]); // -J: wrapped lines joined, so a long path reads whole
+        Self::run_within(cap, SCREEN_TIMEOUT)
     }
 
     fn settle(&self) -> Duration {
         self.enter_delay
     }
+}
+
+/// The text Claude Code shows for an attached image.
+pub const IMAGE_CHIP: &str = "[Image #";
+
+/// How many attached-image chips `screen` shows.
+pub fn image_chips(screen: &str) -> usize {
+    screen.matches(IMAGE_CHIP).count()
 }
 
 #[cfg(test)]

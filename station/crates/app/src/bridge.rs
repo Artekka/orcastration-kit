@@ -23,6 +23,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use base64::Engine as _;
 use observatory_core::Frame;
 use observatory_core::wire::{Request, SendResult};
 
@@ -360,7 +361,8 @@ impl LiveSource {
 
     /// Write ONE send request to the current connection. Refused (nothing written) unless the
     /// bridge is live and its input is open.
-    pub fn send(&self, session_id: &str, text: &str) -> Result<Sent, String> {
+    /// `images` are PNG files' bytes (sent as base64).
+    pub fn send(&self, session_id: &str, text: &str, images: &[&[u8]]) -> Result<Sent, String> {
         let mut g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
         if g.conn != Conn::Live {
             return Err("Not connected to the bridge.".into());
@@ -374,6 +376,10 @@ impl LiveSource {
             id,
             session_id: session_id.to_owned(),
             text: text.to_owned(),
+            images: images
+                .iter()
+                .map(|b| base64::engine::general_purpose::STANDARD.encode(b))
+                .collect(),
         }
         .to_line();
         let ok = w

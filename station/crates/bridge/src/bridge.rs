@@ -19,12 +19,16 @@
 //!
 //! **Requests**: each stdin line goes to [`Bridge::on_request_line`]. A `send` is resolved
 //! and typed by [`crate::tmux`] and answered with one `send_result`; anything else is logged on
-//! stderr and ignored. Nothing is ever typed except in answer to a `send` line.
+//! stderr and ignored. Nothing is ever typed except in answer to a `send` line. A send's images
+//! are checked (base64, PNG, size, count) before anything else, saved by [`crate::paste_store`]
+//! only after the pane is resolved, and removed again if the send is then refused.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
+
+use base64::Engine as _;
 
 use observatory_core::wire::{self, Frame, PROTOCOL, Request, SendResult};
 use observatory_core::{Liveness, ProjectSpec};
@@ -32,6 +36,7 @@ use observatory_core::{Liveness, ProjectSpec};
 use crate::config::Config;
 use crate::discover::{self, Found};
 use crate::liveness::{self, LiveProc};
+use crate::paste_store;
 use crate::screen;
 use crate::tail::{Changes, Tail};
 use crate::tmux::{self, Terminal, Tmux};
@@ -39,6 +44,14 @@ use crate::tmux::{self, Terminal, Tmux};
 /// The refusal when the agent's idle input box is not on its screen.
 const NO_INPUT_BOX: &str = "This agent's input box isn't on its screen (a question or a dialog \
                             may be open), so nothing more is typed. Check its terminal.";
+
+/// Re-reads of the screen while waiting for pasted image paths to become `[Image #N]`, each
+/// after [`Terminal::settle`] (150 ms with real tmux: up to 3 s in all).
+pub const IMAGE_WAIT_POLLS: usize = 20;
+
+/// The send's outcome when the pasted paths did not become images.
+pub const IMAGE_NOT_ATTACHED: &str =
+    "Image not attached — nothing sent after the path. The path may sit in the agent's box.";
 
 /// Why a send did not complete: before anything was typed, or after the paste began.
 enum Failed {
@@ -76,6 +89,8 @@ pub struct Bridge<W: Write> {
     term: Box<dyn Terminal>,
     /// A pid's parent, read now (from `/proc`; a fake in tests).
     parent: Box<dyn Fn(u32) -> Option<u32>>,
+    /// Where pasted images are saved; `None` refuses image sends.
+    paste_dir: Option<paste_store::PasteDir>,
 }
 
 impl<W: Write> Bridge<W> {
@@ -91,7 +106,14 @@ impl<W: Write> Bridge<W> {
             scan: Box::new(liveness::scan),
             term: Box::new(Tmux::default()),
             parent: Box::new(liveness::parent_of),
+            paste_dir: None,
         }
+    }
+
+    /// Where pasted images go (the real binary: `~/.cache/observatory/paste`; tests: a temp dir).
+    pub fn with_paste_dir(mut self, dir: paste_store::PasteDir) -> Self {
+        self.paste_dir = Some(dir);
+        self
     }
 
     /// Replace the terminal side and the parent lookup (tests).
@@ -116,6 +138,7 @@ impl<W: Write> Bridge<W> {
             id,
             session_id,
             text,
+            images,
         } = match Request::from_line(line) {
             Ok(r) => r,
             Err(e) => {
@@ -124,11 +147,12 @@ impl<W: Write> Bridge<W> {
                 return Ok(());
             }
         };
-        let result = match self.type_into(&session_id, &text, id) {
+        let result = match self.type_into(&session_id, &text, &images, id) {
             Ok(t) => {
                 eprintln!(
-                    "observatory-bridge: send {id}: {} bytes typed into pane {} (pid {}, session {session_id})",
+                    "observatory-bridge: send {id}: {} bytes and {} images typed into pane {} (pid {}, session {session_id})",
                     text.len(),
+                    images.len(),
                     t.pane,
                     t.pid
                 );
@@ -168,28 +192,107 @@ impl<W: Write> Bridge<W> {
         }
     }
 
-    /// Resolve the pane NOW and type `text` into it. Up to the paste, a failure is `Refused`
-    /// (nothing typed); from the paste on, any failure or change is `Uncertain` (the text may sit
-    /// unsent in the agent's box), and no Enter is pressed after a change.
-    fn type_into(&mut self, session_id: &str, text: &str, id: u64) -> Result<tmux::Target, Failed> {
+    /// Resolve the pane NOW and type `text` into it, after attaching `images` (base64 PNG). Up
+    /// to the first paste, a failure is `Refused` (nothing typed, no saved file left); from the
+    /// first paste on, any failure or change is `Uncertain` (something may sit unsent in the
+    /// agent's box), and nothing more is typed after a change.
+    fn type_into(
+        &mut self,
+        session_id: &str,
+        text: &str,
+        images: &[String],
+        id: u64,
+    ) -> Result<tmux::Target, Failed> {
         use Failed::{Refused, Uncertain};
-        if let Some(why) = wire::send_text_problem(text) {
+        let mut pngs = Vec::with_capacity(images.len());
+        for (i, b) in images.iter().enumerate() {
+            match base64::engine::general_purpose::STANDARD.decode(b) {
+                Ok(png) => pngs.push(png),
+                Err(_) => return Err(Refused(format!("Image {} could not be read.", i + 1))),
+            }
+        }
+        let refs: Vec<&[u8]> = pngs.iter().map(Vec::as_slice).collect();
+        if let Some(why) = wire::send_problem(text, &refs) {
             return Err(Refused(why));
         }
         let target = self.resolve_now(session_id).map_err(Refused)?;
-        let buffer = format!("observatory-{}-{id}", std::process::id());
-        self.term.load(&buffer, text).map_err(Refused)?;
-        // Right before the paste: still the same pane and process, and no menu on screen?
-        if let Err(e) = self.still(session_id, &target) {
-            self.term.discard(&buffer);
-            return Err(Refused(e));
+        let mut typed = false;
+        if !pngs.is_empty() {
+            let dir = self
+                .paste_dir
+                .clone()
+                .ok_or_else(|| Refused("This bridge has no folder for pasted images.".into()))?;
+            let mut saved = Vec::with_capacity(pngs.len());
+            for png in &pngs {
+                match paste_store::save(&dir, png) {
+                    Ok(p) => saved.push(p),
+                    Err(e) => {
+                        saved.iter().for_each(|p| paste_store::remove(&dir, p));
+                        return Err(Refused(e));
+                    }
+                }
+            }
+            let forget =
+                |saved: &[PathBuf]| saved.iter().for_each(|p| paste_store::remove(&dir, p));
+            let paths: Vec<String> = saved.iter().map(|p| p.display().to_string()).collect();
+            let buffer = format!("observatory-{}-{id}-images", std::process::id());
+            if let Err(e) = self.term.load(&buffer, &paths.join("\n")) {
+                forget(&saved);
+                return Err(Refused(e));
+            }
+            let before = match self.term.screen(&target.pane) {
+                Ok(s) => tmux::image_chips(&s),
+                Err(e) => {
+                    self.term.discard(&buffer);
+                    forget(&saved);
+                    return Err(Refused(e));
+                }
+            };
+            // Right before the first paste: still the same pane and process, and no menu on screen?
+            if let Err(e) = self
+                .still(session_id, &target)
+                .and_then(|()| self.no_menu(&target.pane))
+            {
+                self.term.discard(&buffer);
+                forget(&saved);
+                return Err(Refused(e));
+            }
+            self.term.paste(&target.pane, &buffer).map_err(Uncertain)?;
+            typed = true;
+            let want = before + saved.len();
+            let names: Vec<String> = saved
+                .iter()
+                .filter_map(|p| p.file_name()?.to_str().map(str::to_owned))
+                .collect();
+            let mut attached = false;
+            for _ in 0..IMAGE_WAIT_POLLS {
+                std::thread::sleep(self.term.settle());
+                let now = self.term.screen(&target.pane).map_err(Uncertain)?;
+                let paths_gone = names.iter().all(|n| !now.contains(n.as_str()));
+                if paths_gone && tmux::image_chips(&now) >= want {
+                    attached = true;
+                    break;
+                }
+            }
+            if !attached {
+                return Err(Uncertain(IMAGE_NOT_ATTACHED.into()));
+            }
         }
-        if let Err(e) = self.no_menu(&target.pane) {
-            self.term.discard(&buffer);
-            return Err(Refused(e));
+        if !text.trim().is_empty() {
+            let fail = |e: String| if typed { Uncertain(e) } else { Refused(e) };
+            let buffer = format!("observatory-{}-{id}", std::process::id());
+            self.term.load(&buffer, text).map_err(fail)?;
+            // Right before the paste: still the same pane and process, and no menu on screen?
+            if let Err(e) = self
+                .still(session_id, &target)
+                .and_then(|()| self.no_menu(&target.pane))
+            {
+                self.term.discard(&buffer);
+                return Err(fail(e));
+            }
+            self.term.paste(&target.pane, &buffer).map_err(Uncertain)?;
+            std::thread::sleep(self.term.settle());
         }
-        self.term.paste(&target.pane, &buffer).map_err(Uncertain)?;
-        std::thread::sleep(self.term.settle());
         // Right before the Enter: the same checks again. Else no Enter.
         self.still(session_id, &target).map_err(Uncertain)?;
         self.no_menu(&target.pane).map_err(Uncertain)?;

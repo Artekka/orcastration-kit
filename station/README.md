@@ -41,7 +41,7 @@ What you get:
 - Images the agents save or open appear as thumbnails in the chat. Each project can also have a
   **Visuals** view: a live gallery of image folders you list in the config.
 - A list of the claude.ai pages the agents published. A click opens each one in your normal browser.
-- Typing to an agent that runs in tmux (see below).
+- Typing to an agent that runs in tmux, with images pasted into the message box (see below).
 
 Out of scope on purpose: approve/deny buttons, reviewing diffs, editing code, and starting or stopping
 sessions. The kit's own scripts keep doing that.
@@ -177,7 +177,8 @@ A leading `~/` means `$HOME`. The app reads this config once at startup, so rest
 
 ## Typing to an agent: the safety rules
 
-Typing is the only thing the Station does besides reading, so it is narrow on purpose:
+Typing is the only thing the Station does besides reading (plus saving the images you paste, see
+below), so it is narrow on purpose:
 
 - **Only on an explicit Send.** Nothing is typed until you click Send or press Enter (Shift+Enter is a
   new line). Nothing sends on startup, reconnect or focus, and a draft is never resent on its own.
@@ -198,6 +199,13 @@ Typing is the only thing the Station does besides reading, so it is narrow on pu
   inside the message), the pane is checked again, then Enter is pressed once. If a re-check finds that
   something changed after the paste began, the app says the result is uncertain and keeps your draft.
   A change in the moment between the last check and the Enter isn't detected (see Known limits).
+- **Pasted images go under the same checks.** Ctrl+V of an image into the message box adds it as a
+  thumbnail (up to 4 per message, 5 MB each, PNG). On Send, the bridge saves each one as a new file in
+  `~/.cache/observatory/paste/` (random name, readable only by you), checks the pane as above, pastes
+  the file paths, and waits until Claude Code shows one more `[Image #N]` per image and none of the
+  paths is left as text. Only then does it check the pane again and paste the text and press Enter.
+  If the images don't attach, it stops: no text, no Enter, and the app keeps your draft. Saved images
+  older than 30 days are deleted when the bridge starts.
 
 ## Privacy checks in the gate
 
@@ -207,7 +215,7 @@ Typing is the only thing the Station does besides reading, so it is narrow on pu
   per line: your name, email, machine and project names). The denylist itself is never committed.
 - `scripts/real-data-check.py`: no fixture or source file carries a value copied from your real Claude
   logs (session ids, message ids, timestamps) or a real commit id. Test fixtures are synthetic and
-  labelled as such.
+  labeled as such.
 
 Each check skips when its input is missing. Create `~/.config/observatory/strict-checks` (or set
 `OBSERVATORY_STRICT_CHECKS=1`) to make a missing denylist or log folder fail instead.
