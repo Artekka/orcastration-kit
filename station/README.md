@@ -49,6 +49,9 @@ What you get:
   written one, since Windows cannot follow a Linux symlink through `\\wsl.localhost`.
   Each project can also have a **Visuals** view: a live gallery of image folders you list in the config.
 - A list of the claude.ai pages the agents published. A click opens each one in your normal browser.
+- A **Performance** view under the project list: the whole machine (CPU, memory, each disk, network,
+  GPU; a 60-second graph and the current value) and each running agent's CPU and memory, its child
+  processes included, grouped by project. Numbers are sampled only while the view is open.
 - Typing to an agent that runs in tmux, with images pasted into the message box (see below).
 - Answering an agent's question (Claude Code's question picker, also a set of several questions)
   from a card in the chat (see below).
