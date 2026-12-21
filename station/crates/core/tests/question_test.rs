@@ -132,15 +132,313 @@ fn review_and_unanswered_and_gone() {
     assert_eq!(parse_screen(&fx("after-answer")), None);
 }
 
+/// Claude Code's highlight of the open tab, as `capture-pane -e` shows it (same-*.txt).
+const HL: &str = "\u{1b}[38;5;16m\u{1b}[48;5;153m";
+const OFF: &str = "\u{1b}[39m\u{1b}[49m";
+
+/// A plain capture with tab `seg` (e.g. "☒ Snacks") highlighted the way the real screen does,
+/// for the plain set3-* captures (edited in the test; the same-* fixtures are real -e captures).
+fn lit(name: &str, seg: &str) -> String {
+    let text = fx(name);
+    let row = text
+        .lines()
+        .find(|l| l.ends_with("✔ Submit  →"))
+        .unwrap()
+        .to_owned();
+    let from = format!(" {seg} ");
+    assert_eq!(row.matches(&from).count(), 1, "{name}: {seg}");
+    let new = row.replacen(&from, &format!("{HL} {seg} {OFF}"), 1);
+    text.replacen(&row, &new, 1)
+}
+
+fn step_on(screen: &str, picks: &[&str], other: Option<&str>, pasted: bool) -> Step {
+    let a = Answer {
+        fingerprint: String::new(),
+        picks: picks.iter().map(|s| s.to_string()).collect(),
+        other: other.map(str::to_owned),
+    };
+    plan(&parse_screen(screen).unwrap(), &a, pasted)
+}
+
+fn picker_of(screen: &str) -> Picker {
+    match parse_screen(screen) {
+        Some(Screen::Picker(p)) => p,
+        other => panic!("not a picker: {other:?}"),
+    }
+}
+
+fn tabs3() -> Vec<String> {
+    vec!["Pet".into(), "Snacks".into(), "Time".into()]
+}
+
+/// A review screen with the focus moved to "Cancel" (from a real capture, edited in the test).
+fn on_cancel(name: &str) -> Screen {
+    let t = fx(name)
+        .replace("❯ 1. Submit answers", "  1. Submit answers")
+        .replace("  2. Cancel", "❯ 2. Cancel");
+    parse_screen(&t).unwrap()
+}
+
 #[test]
-fn a_two_question_set_is_shown_but_not_answered_here() {
-    let p = picker("tabs-open");
-    assert_eq!(p.tabs, ["Q1", "Q2"]);
+fn a_set_reads_tab_by_tab_with_its_answered_marks() {
+    let p = picker("set3-tab1");
+    assert_eq!(p.tabs, tabs3());
+    assert_eq!(p.tabs_answered, [false, false, false]);
+    assert_eq!(p.text, "Which pet?");
+    assert_eq!(kinds(&p), [Choice, Choice, Other, Chat]);
+    // A plain capture can't show which tab is open: a set isn't answered from it.
+    assert_eq!(p.open_tab, None);
     let q = question_of(&p, Some(1));
-    assert!(q.is_set());
-    assert!(answer_problem(&q, &ans(&q, &["One"], None)).is_some());
+    assert!(q.is_set() && !q.is_review());
+    assert_eq!(
+        answer_problem(&q, &ans(&q, &["Dog"], None)),
+        Some(OPEN_TAB_UNKNOWN.into())
+    );
+    assert_eq!(
+        step("set3-tab1", &["Dog"], None, false),
+        Step::Stop(OPEN_TAB_UNKNOWN.into())
+    );
+    let q = question_of(&picker_of(&lit("set3-tab1", "☐ Pet")), Some(1));
+    assert_eq!(q.open_tab, Some(0));
+    assert_eq!(answer_problem(&q, &ans(&q, &["Dog"], None)), None);
+    let p = picker("set3-tab2");
+    assert_eq!(p.tabs_answered, [true, false, false]);
+    assert!(p.multi_select);
+    assert_eq!(kinds(&p), [Choice, Choice, Choice, Other, Advance, Chat]);
+    let p = picker("set3-tab2-next");
+    assert_eq!(p.rows[4].label, "Next");
+    assert_eq!(p.cursor, Some(4));
+    assert_eq!(p.rows[3].label, "crackers, \"salted\"");
+    // A revisited tab: its choice carries a ✔ that is not part of the label.
+    let p = picker("set3-back-tab1");
+    assert_eq!(p.rows[1].label, "Dog");
+    assert!(p.rows[1].chosen && !p.rows[0].chosen);
+    assert_eq!(p.cursor, Some(1));
+    assert_eq!(picker("set3-review-left").rows[0].label, "Morning");
+    // Its fingerprint ignores the ☒ marks, the ✔, the checks and the typed text.
+    assert_eq!(
+        fingerprint(&picker("set3-tab1"), Some(4)),
+        fingerprint(&picker("set3-back-tab1"), Some(4))
+    );
+    assert_eq!(
+        fingerprint(&picker("set3-tab2"), Some(4)),
+        fingerprint(&picker("set3-tab2-next"), Some(4))
+    );
+    assert_ne!(
+        fingerprint(&picker("set3-tab1"), Some(4)),
+        fingerprint(&picker("set3-tab2"), Some(4))
+    );
+}
+
+#[test]
+fn a_sets_review_is_its_own_question_answered_by_the_bare_click() {
+    let r = review("set3-review");
+    assert_eq!(r.tabs_answered, [true, true, true]);
+    assert_eq!(
+        r.entries,
+        [
+            ("Which pet?".to_owned(), "Dog".to_owned()),
+            (
+                "Which snacks?".into(),
+                "Apple, \"crackers, \\\"salted\\\"\"".into()
+            ),
+            ("What time?".into(), "Morning".into()),
+        ]
+    );
+    let q = question_of_review(&r, Some(9));
+    assert!(q.is_review() && q.is_set() && !q.unanswered);
+    assert_eq!(q.review.as_ref().unwrap().len(), 3);
+    assert_eq!(answer_problem(&q, &ans(&q, &[], None)), None);
+    assert!(answer_problem(&q, &ans(&q, &["Dog"], None)).is_some());
+    assert!(answer_problem(&q, &ans(&q, &[], Some("x"))).is_some());
+    // Same review = same answers listed, same stamp.
+    let s = Screen::Review(r.clone());
+    assert!(same_question(&s, &q.fingerprint, Some(9)));
+    assert!(!same_question(&s, &q.fingerprint, Some(10)));
+    let other = parse_screen(&fx("set3-review").replace("→ Dog", "→ Cat")).unwrap();
+    assert!(!same_question(&other, &q.fingerprint, Some(9)));
+    assert!(
+        same_question(&on_cancel("set3-review"), &q.fingerprint, Some(9)),
+        "the focus is not part of it"
+    );
+    // A tab's fingerprint never passes for the review, nor the other way round.
+    let t1 = fingerprint(&picker("set3-tab1"), Some(9));
+    assert!(!same_question(&s, &t1, Some(9)));
+    assert!(!same_question(
+        &Screen::Picker(picker("set3-tab1")),
+        &q.fingerprint,
+        Some(9)
+    ));
+    // With the warning: shown, never submitted.
+    let w = review("set2-review-partial");
+    assert!(w.unanswered);
+    assert_eq!(w.entries, [("Which color?".to_owned(), "Red".to_owned())]);
+    let wq = question_of_review(&w, Some(9));
+    assert_eq!(
+        answer_problem(&wq, &ans(&wq, &[], None)),
+        Some(UNANSWERED_REASON.into())
+    );
+}
+
+#[test]
+fn a_sets_tab_plan_ends_when_the_screen_moves_on() {
+    let next = |screen: &str| {
+        let p = picker_of(screen);
+        Expect::Advanced {
+            tabs: p.tabs,
+            from: p.open_tab.unwrap(),
+        }
+    };
+    let tab1 = lit("set3-tab1", "☐ Pet");
+    assert_eq!(
+        step_on(&tab1, &["Dog"], None, false),
+        Step::Key(Key::Down, Expect::Cursor(1))
+    );
+    // Enter on the chosen row moves to the next tab: never Expect::Gone in a set.
+    let back = lit("set3-back-tab1", "☒ Pet");
+    assert_eq!(
+        step_on(&back, &["Dog"], None, false),
+        Step::Key(Key::Enter, next(&back))
+    );
+    // Multi-select: marks, typed text, then "Next".
+    let a = (&["Apple"][..], Some("crackers, \"salted\""));
+    assert_eq!(
+        step_on(&lit("set3-tab2", "☐ Snacks"), a.0, a.1, false),
+        Step::Key(Key::Enter, Expect::Checked(0, true))
+    );
+    let tab2_next = lit("set3-tab2-next", "☒ Snacks");
+    assert_eq!(
+        step_on(&tab2_next, a.0, a.1, true),
+        Step::Key(Key::Enter, next(&tab2_next))
+    );
+    // Typed text on a single-select tab: arrows first.
+    assert_eq!(
+        step_on(&lit("set3-tab3", "☐ Time"), &[], Some("noon"), false),
+        Step::Key(Key::Down, Expect::Cursor(1))
+    );
+    // Real -e captures: the multi-select last tab, checked, cursor on its first row.
+    let up = fx("same-tab3-up");
+    assert_eq!(
+        step_on(&up, &["Up"], None, false),
+        Step::Key(Key::Down, Expect::Cursor(1))
+    );
+    let a = Answer {
+        fingerprint: String::new(),
+        picks: vec!["Dog".into()],
+        other: None,
+    };
+    let e = next(&tab1);
+    let s = |t: &str| parse_screen(t);
+    assert!(reached(s(&lit("set3-tab2", "☐ Snacks")).as_ref(), &e, &a));
+    assert!(reached(s(&fx("set3-review")).as_ref(), &e, &a));
+    assert!(
+        !reached(s(&back).as_ref(), &e, &a),
+        "the same tab still open"
+    );
+    assert!(
+        !reached(s(&fx("set3-tab2")).as_ref(), &e, &a),
+        "can't tell which tab is open"
+    );
+    assert!(
+        !reached(s(&fx("tabs-open")).as_ref(), &e, &a),
+        "another set"
+    );
+    assert!(
+        !reached(s(&fx("multi-review")).as_ref(), &e, &a),
+        "another set's review"
+    );
+    assert!(!reached(None, &e, &a), "submitted is not moved on");
+}
+
+#[test]
+fn two_identical_tabs_differ_by_which_one_is_open() {
+    // Real -e captures of a set whose tabs 1 and 2 have the same header and options; the agent
+    // worded tab 2's question "Pick one again?", so the test makes it read the same as tab 1's.
+    let t1 = picker("same-tab1");
+    let t2 = picker_of(&fx("same-tab2").replacen("Pick one again?", "Pick one?", 1));
+    assert_eq!((t1.open_tab, t2.open_tab), (Some(0), Some(1)));
+    assert_eq!((&t1.tabs, &t1.text), (&t2.tabs, &t2.text));
+    assert_eq!(option_labels(&t1), option_labels(&t2));
+    assert_eq!(picker("same-tab3-up").open_tab, Some(2));
+    let back = picker("same-back-tab1");
+    assert_eq!(back.open_tab, Some(0));
+    assert_eq!(back.tabs_answered, [true, true, true]);
+    let fp1 = fingerprint(&t1, Some(3));
+    assert_ne!(fp1, fingerprint(&t2, Some(3)));
+    assert_eq!(
+        fp1,
+        fingerprint(&back, Some(3)),
+        "revisiting tab 1 is tab 1"
+    );
+    // A tab-1 click is refused on tab 2, and tab 1's step ends on tab 2.
+    assert!(!same_question(&Screen::Picker(t2.clone()), &fp1, Some(3)));
+    let a = Answer {
+        fingerprint: fp1,
+        picks: vec!["Yes".into()],
+        other: None,
+    };
+    let Step::Key(Key::Enter, e) = plan(&Screen::Picker(t1.clone()), &a, false) else {
+        panic!("Enter on Yes")
+    };
+    assert!(reached(Some(&Screen::Picker(t2)), &e, &a));
+    assert!(!reached(Some(&Screen::Picker(t1)), &e, &a));
+    // The review: "✔ Submit" is the highlighted one; no tab is open.
+    let r = parse_screen(&fx("same-review")).unwrap();
+    assert!(
+        matches!(&r, Screen::Review(r) if r.entries.len() == 3),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn only_exactly_one_highlighted_tab_counts() {
+    let t1 = fx("same-tab1");
+    // Plain text: unknown.
+    let plain = t1.replace(HL, "").replace(OFF, "");
+    assert_eq!(picker_of(&plain).open_tab, None);
+    // 24-bit background color: still read.
+    let rgb = t1.replace("48;5;153", "48;2;10;20;30");
+    assert_eq!(picker_of(&rgb).open_tab, Some(0));
+    // Two highlighted: unclear.
+    let row = t1.lines().find(|l| l.contains("Last")).unwrap();
+    let two = t1.replace(
+        row,
+        &row.replacen(" ☐ Last ", &format!("{HL} ☐ Last {OFF}"), 1),
+    );
+    assert_eq!(picker_of(&two).open_tab, None);
+    // Color on the text only (no background): not a highlight.
+    let fg = t1.replace("48;5;153", "1");
+    assert_eq!(picker_of(&fg).open_tab, None);
+    // The text the planner reads is the same as the plain capture's.
+    assert_eq!(picker_of(&t1).rows, picker_of(&plain).rows);
+}
+
+#[test]
+fn a_sets_review_enters_only_on_submit_answers_never_cancel() {
+    let none = |s: &Screen| {
+        plan(
+            s,
+            &Answer {
+                fingerprint: String::new(),
+                picks: vec![],
+                other: None,
+            },
+            false,
+        )
+    };
+    let r = parse_screen(&fx("set3-review")).unwrap();
+    assert_eq!(none(&r), Step::Key(Key::Enter, Expect::Gone));
+    // Focus on "Cancel" (it declines every question): only Up, never Enter there.
+    assert_eq!(
+        none(&on_cancel("set3-review")),
+        Step::Key(Key::Up, Expect::ReviewCursor(0))
+    );
     assert!(matches!(
-        plan(&Screen::Picker(p), &ans(&q, &["One"], None), false),
+        none(&parse_screen(&fx("set2-review-partial")).unwrap()),
+        Step::Stop(_)
+    ));
+    assert!(matches!(
+        none(&on_cancel("set2-review-partial")),
         Step::Stop(_)
     ));
 }
@@ -359,4 +657,34 @@ fn reached_checks_exactly_the_predicted_change() {
     assert!(reached(None, &Expect::Gone, &a));
     assert!(!reached(s("multi-review").as_ref(), &Expect::Gone, &a));
     assert!(reached(s("list-chat").as_ref(), &Expect::Cursor(3), &a));
+}
+
+#[test]
+fn hyperlinks_in_options_and_descriptions_read_as_their_text() {
+    // `capture-pane -e` keeps OSC 8 hyperlinks: ESC ] 8 ; ; URL ST TEXT ESC ] 8 ; ; ST, with ST
+    // as ESC \ or BEL. Only the text is the option.
+    let plain = fx("list-open");
+    let link = |t: &str, st: &str| format!("\u{1b}]8;;file:///tmp/x{st}{t}\u{1b}]8;;{st}");
+    let linked = plain
+        .replacen("2. Beta", &format!("2. {}", link("Beta", "\u{1b}\\")), 1)
+        .replacen(
+            "     second",
+            &format!("     {}", link("second", "\u{7}")),
+            1,
+        )
+        .replacen(
+            "Pick one",
+            &format!("\u{1b}=\u{1b}(B{}", link("Pick one", "\u{7}")),
+            1,
+        );
+    assert_ne!(linked, plain);
+    let (p, l) = (picker("list-open"), picker_of(&linked));
+    assert_eq!(l.rows, p.rows);
+    assert_eq!(l.text, p.text);
+    assert_eq!(question_of(&l, Some(5)), question_of(&p, Some(5)));
+    assert_eq!(
+        step_on(&linked, &["Beta"], None, false),
+        step("list-open", &["Beta"], None, false)
+    );
+    assert_eq!(picker_part(&linked), picker_part(&plain));
 }

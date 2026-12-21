@@ -156,6 +156,45 @@ impl Rig {
         self.question.as_ref().expect("the card got the question")
     }
 
+    /// The question as the bridge reads it now (the next liveness check), for the card.
+    fn reread(&mut self) -> Option<Question> {
+        self.bridge.refresh_liveness(true).unwrap();
+        self.bridge.flush().unwrap();
+        let q = self.bridge.drain_output().iter().rev().find_map(|l| {
+            match Frame::from_line(l).ok()? {
+                Frame::Session { session, .. } if session.meta.session_id == SID => {
+                    Some(session.status.question.map(|q| *q))
+                }
+                Frame::Patch {
+                    session_id, status, ..
+                } if session_id == SID => Some(status.question.map(|q| *q)),
+                _ => None,
+            }
+        });
+        if let Some(q) = q {
+            self.question = q;
+        }
+        self.question.clone()
+    }
+
+    fn log(&self) -> String {
+        let p = self.registry.parent().unwrap().parent().unwrap();
+        fs::read_to_string(
+            p.join("projects")
+                .join(OBS_SLUG)
+                .join(format!("{SID}.jsonl")),
+        )
+        .unwrap()
+    }
+
+    /// Keys the picker received since the last call.
+    fn received_since(&self, from: &mut usize) -> Vec<u8> {
+        let all = self.received();
+        let new = all[*from..].to_vec();
+        *from = all.len();
+        new
+    }
+
     fn answer_with(
         &mut self,
         fingerprint: &str,
@@ -314,6 +353,40 @@ fn multi_select_with_typed_text_goes_through_review() {
 }
 
 #[test]
+fn hyperlinked_options_read_as_their_text_and_answer_the_same() {
+    if skip() {
+        return;
+    }
+    let mut rig = Rig::start("links", pick_one(), serde_json::json!({"links": true}));
+    // Non-vacuity: this tmux really keeps the hyperlinks in the styled capture.
+    let raw = Command::new("tmux")
+        .args([
+            "-L",
+            &rig.sock,
+            "capture-pane",
+            "-p",
+            "-J",
+            "-e",
+            "-t",
+            "obs-test-links",
+        ])
+        .output()
+        .unwrap();
+    let raw = String::from_utf8_lossy(&raw.stdout).into_owned();
+    assert!(
+        raw.contains("\u{1b}]8;;file:///tmp/Beta"),
+        "{}",
+        raw.escape_debug()
+    );
+    let q = rig.question().clone();
+    let labels: Vec<&str> = q.options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels, ["Alpha", "Beta"]);
+    assert_eq!(q.options[1].description.as_deref(), Some("second"));
+    assert_eq!(rig.answer(&["Beta"], None), AnswerResult::Answered);
+    assert_eq!(rig.received(), b"\x1b[B\r");
+}
+
+#[test]
 fn starting_on_chat_about_this_only_moves_up() {
     if skip() {
         return;
@@ -326,22 +399,309 @@ fn starting_on_chat_about_this_only_moves_up() {
     assert_eq!(got, b"\x1b[A\x1b[A\x1b[A\r");
 }
 
+fn set2() -> serde_json::Value {
+    serde_json::json!([
+        {"header": "Q1", "question": "First?", "options": [{"label": "One"}, {"label": "Two"}]},
+        {"header": "Q2", "question": "Second?", "options": [{"label": "X"}, {"label": "Y"}]}
+    ])
+}
+
+/// Mixed: multi-select with typed text (its row reads "Next"), single-select with typed text,
+/// then multi-select (its row reads "Submit").
+fn set3() -> serde_json::Value {
+    serde_json::json!([
+        {"header": "Snacks", "question": "Which snacks?", "multiSelect": true,
+         "options": [{"label": "Apple", "description": "sweet"}, {"label": "Nuts", "description": "salty"}]},
+        {"header": "Pet", "question": "Which pet?",
+         "options": [{"label": "Cat", "description": "quiet"}, {"label": "Dog", "description": "loud"}]},
+        {"header": "Time", "question": "What time?", "multiSelect": true,
+         "options": [{"label": "Morning"}, {"label": "Evening"}]}
+    ])
+}
+
+/// Two tabs with the same header, question and options: only the highlight tells them apart.
+fn same2() -> serde_json::Value {
+    let q = serde_json::json!({"header": "Same", "question": "Pick one?",
+        "options": [{"label": "Yes"}, {"label": "No"}]});
+    serde_json::json!([q.clone(), q])
+}
+
 #[test]
-fn a_two_question_set_is_shown_but_refused_with_no_key() {
+fn two_identical_tabs_answered_end_to_end_and_a_stale_click_refused() {
     if skip() {
         return;
     }
-    let qs = serde_json::json!([
-        {"header": "Q1", "question": "First?", "options": [{"label": "One"}, {"label": "Two"}]},
-        {"header": "Q2", "question": "Second?", "options": [{"label": "X"}, {"label": "Y"}]}
-    ]);
-    let mut rig = Rig::start("set", qs, serde_json::json!({}));
-    let q = rig.question().clone();
-    assert_eq!(q.tabs, ["Q1", "Q2"]);
-    assert!(q.is_set());
-    let r = rig.answer(&["One"], None);
-    assert!(matches!(r, AnswerResult::Refused { .. }), "{r:?}");
+    let mut rig = Rig::start("same", same2(), serde_json::json!({}));
+    let mut seen = 0;
+    let tab1 = rig.question().clone();
+    assert_eq!(tab1.open_tab, Some(0));
+    assert_eq!(rig.answer(&["No"], None), AnswerResult::TabDone);
+    assert_eq!(rig.received_since(&mut seen), b"\x1b[B\r");
+    let tab2 = rig.reread().unwrap();
+    assert_eq!((tab2.text.as_str(), tab2.open_tab), ("Pick one?", Some(1)));
+    assert_ne!(tab2.fingerprint, tab1.fingerprint);
+    // The card's old tab-1 click (e.g. tab 1 was answered at the terminal meanwhile) must not
+    // fill tab 2.
+    let r = rig.answer_with(&tab1.fingerprint, &["Yes"], None);
+    assert!(
+        matches!(&r, AnswerResult::Refused { reason } if reason.contains("changed")),
+        "{r:?}"
+    );
+    assert_eq!(rig.received_since(&mut seen), b"");
+    assert_eq!(rig.answer(&["Yes"], None), AnswerResult::TabDone);
+    assert_eq!(rig.received_since(&mut seen), b"\r");
+    let q = rig.reread().unwrap();
+    assert_eq!(
+        q.review.clone().unwrap(),
+        [
+            ("Pick one?".to_owned(), "No".to_owned()),
+            ("Pick one?".into(), "Yes".into())
+        ]
+    );
+    assert_eq!(rig.answer(&[], None), AnswerResult::Answered);
+    assert!(rig.log().contains("answered: No; Yes"), "{}", rig.log());
+}
+
+#[test]
+fn an_enter_that_does_not_move_on_is_not_tab_done() {
+    if skip() {
+        return;
+    }
+    // The terminal swallows the tab's Enter: the same (identical-looking) tab stays open, so
+    // the step must end uncertain, never report the tab done.
+    let mut rig = Rig::start("stall", same2(), serde_json::json!({"stall_enters": 1}));
+    let r = rig.answer(&["Yes"], None);
+    assert!(
+        matches!(&r, AnswerResult::Uncertain { reason, .. } if reason.contains("expected change")),
+        "{r:?}"
+    );
+    assert_eq!(rig.received(), b"\r", "one Enter, no retry");
+    assert_eq!(rig.reread().unwrap().open_tab, Some(0));
+}
+
+#[test]
+fn a_set_without_the_open_tab_highlight_is_refused_with_no_key() {
+    if skip() {
+        return;
+    }
+    let mut rig = Rig::start("nohl", same2(), serde_json::json!({"no_highlight": true}));
+    assert_eq!(rig.question().open_tab, None);
+    let r = rig.answer(&["Yes"], None);
+    assert!(
+        matches!(&r, AnswerResult::Refused { reason } if reason.contains("which of the questions")),
+        "{r:?}"
+    );
     assert_eq!(rig.received(), b"");
+}
+
+#[test]
+fn a_two_question_set_one_tab_per_click_then_submit_answers() {
+    if skip() {
+        return;
+    }
+    let mut rig = Rig::start("set", set2(), serde_json::json!({}));
+    let mut seen = 0;
+    let q = rig.question().clone();
+    assert_eq!(
+        (q.tabs.clone(), q.text.as_str()),
+        (vec!["Q1".to_owned(), "Q2".into()], "First?")
+    );
+    assert_eq!(rig.answer(&["Two"], None), AnswerResult::TabDone);
+    assert_eq!(rig.received_since(&mut seen), b"\x1b[B\r");
+    let q = rig.reread().expect("tab 2 on the card");
+    assert_eq!(q.text, "Second?");
+    assert_eq!(q.tabs_answered, [true, false]);
+    assert_eq!(rig.answer(&["X"], None), AnswerResult::TabDone);
+    assert_eq!(rig.received_since(&mut seen), b"\r");
+    // Every tab filled, and still nothing submitted: the review waits for its own click.
+    let q = rig.reread().expect("the review on the card");
+    assert!(q.is_review() && !q.unanswered);
+    assert_eq!(
+        q.review.clone().unwrap(),
+        [
+            ("First?".to_owned(), "Two".to_owned()),
+            ("Second?".into(), "X".into())
+        ]
+    );
+    assert_eq!(rig.registry_status(), "waiting");
+    assert!(
+        !rig.log().contains("AskUserQuestion"),
+        "nothing answered yet"
+    );
+    assert_eq!(rig.answer(&[], None), AnswerResult::Answered);
+    assert_eq!(rig.received_since(&mut seen), b"\r");
+    assert_eq!(rig.registry_status(), "busy");
+    assert!(rig.log().contains("answered: Two; X"), "{}", rig.log());
+}
+
+#[test]
+fn a_mixed_three_question_set_answered_end_to_end() {
+    if skip() {
+        return;
+    }
+    let mut rig = Rig::start("set3", set3(), serde_json::json!({}));
+    let mut seen = 0;
+    assert!(rig.question().multi_select);
+    assert_eq!(
+        rig.answer(&["Nuts"], Some("crackers, \"salted\"")),
+        AnswerResult::TabDone
+    );
+    let tab1 = rig.received_since(&mut seen);
+    assert!(
+        only_arrows_enter_and_pastes(&tab1),
+        "{}",
+        tab1.escape_ascii()
+    );
+    // ↓ Enter (Nuts) ↓ paste ↓ (Next) Enter.
+    assert!(
+        tab1.starts_with(b"\x1b[B\r\x1b[B\x1b[200~"),
+        "{}",
+        tab1.escape_ascii()
+    );
+    assert!(
+        tab1.ends_with(b"\x1b[201~\x1b[B\r"),
+        "{}",
+        tab1.escape_ascii()
+    );
+    let q = rig.reread().unwrap();
+    assert_eq!((q.text.as_str(), q.multi_select), ("Which pet?", false));
+    assert_eq!(rig.answer(&[], Some("a fish")), AnswerResult::TabDone);
+    let tab2 = rig.received_since(&mut seen);
+    assert_eq!(tab2, b"\x1b[B\x1b[B\x1b[200~a fish\x1b[201~\r");
+    let q = rig.reread().unwrap();
+    assert_eq!(q.text, "What time?");
+    assert_eq!(
+        rig.answer(&["Evening", "Morning"], None),
+        AnswerResult::TabDone
+    );
+    // Enter (Morning) ↓ Enter (Evening) ↓ ↓ (Submit) Enter → the review, not submitted.
+    assert_eq!(rig.received_since(&mut seen), b"\r\x1b[B\r\x1b[B\x1b[B\r");
+    let q = rig.reread().unwrap();
+    assert_eq!(
+        q.review.clone().unwrap(),
+        [
+            (
+                "Which snacks?".to_owned(),
+                "Nuts, \"crackers, \\\"salted\\\"\"".to_owned()
+            ),
+            ("Which pet?".into(), "a fish".into()),
+            ("What time?".into(), "Morning, Evening".into()),
+        ]
+    );
+    assert_eq!(rig.registry_status(), "waiting");
+    assert_eq!(rig.answer(&[], None), AnswerResult::Answered);
+    assert_eq!(rig.received_since(&mut seen), b"\r");
+    assert!(
+        rig.log().contains("answered: Nuts, \\\"crackers"),
+        "{}",
+        rig.log()
+    );
+}
+
+#[test]
+fn a_review_with_an_unanswered_question_is_refused_with_no_key() {
+    if skip() {
+        return;
+    }
+    let mut rig = Rig::start("set-partial", set2(), serde_json::json!({}));
+    let mut seen = 0;
+    assert_eq!(rig.answer(&["One"], None), AnswerResult::TabDone);
+    rig.received_since(&mut seen);
+    // The human jumps to the review at the terminal, skipping Q2.
+    let st = Command::new("tmux")
+        .args([
+            "-L",
+            &rig.sock,
+            "send-keys",
+            "-t",
+            "obs-test-set-partial",
+            "Right",
+        ])
+        .status()
+        .unwrap();
+    assert!(st.success());
+    std::thread::sleep(Duration::from_millis(400));
+    rig.received_since(&mut seen);
+    let q = rig.reread().unwrap();
+    assert!(q.is_review() && q.unanswered, "{q:?}");
+    let r = rig.answer(&[], None);
+    assert!(
+        matches!(&r, AnswerResult::Refused { reason } if reason.contains("unanswered")),
+        "{r:?}"
+    );
+    assert_eq!(rig.received_since(&mut seen), b"");
+    assert_eq!(rig.registry_status(), "waiting");
+}
+
+#[test]
+fn the_same_set_asked_again_mid_tab_stops_before_the_next_key() {
+    if skip() {
+        return;
+    }
+    // F1. Key 3 is tab 2's ↓: then the agent asks the identical set again (the screen
+    // looks exactly as predicted; only the registry stamp moved). The Enter must not go.
+    let mut rig = Rig::start("reask", set2(), serde_json::json!({"reask_after": 3}));
+    let mut seen = 0;
+    assert_eq!(rig.answer(&["Two"], None), AnswerResult::TabDone);
+    assert_eq!(rig.received_since(&mut seen), b"\x1b[B\r");
+    rig.reread().unwrap();
+    let r = rig.answer(&["Y"], None);
+    assert!(
+        matches!(&r, AnswerResult::Uncertain { reason, .. } if reason.contains("question changed")),
+        "{r:?}"
+    );
+    assert_eq!(
+        rig.received_since(&mut seen),
+        b"\x1b[B",
+        "nothing after the re-ask"
+    );
+    assert_eq!(rig.registry_status(), "waiting");
+}
+
+#[test]
+fn the_same_set_asked_again_between_clicks_is_refused() {
+    if skip() {
+        return;
+    }
+    // Re-asked right after tab 1's Enter: the card's tab-2 click carries the old stamp.
+    let mut rig = Rig::start("reask2", set2(), serde_json::json!({"reask_after": 2}));
+    let mut seen = 0;
+    assert_eq!(rig.answer(&["Two"], None), AnswerResult::TabDone);
+    rig.received_since(&mut seen);
+    let stale = rig.question().clone();
+    let tab2_fp = {
+        let q = rig.reread().unwrap();
+        assert_ne!(q.fingerprint, stale.fingerprint);
+        // What the card held before this read: tab 2 with the old stamp.
+        q.fingerprint.replace("reg:1001", "reg:1000")
+    };
+    assert!(tab2_fp.ends_with("reg:1000"), "{tab2_fp}");
+    let r = rig.answer_with(&tab2_fp, &["Y"], None);
+    assert!(
+        matches!(&r, AnswerResult::Refused { reason } if reason.contains("changed")),
+        "{r:?}"
+    );
+    assert_eq!(rig.received_since(&mut seen), b"");
+}
+
+#[test]
+fn a_tab_swapped_mid_sequence_stops_after_that_key() {
+    if skip() {
+        return;
+    }
+    // Per-tab re-check: tab 2's first key (↓) makes the agent show another question text with
+    // the same labels; the Enter must not go.
+    let mut rig = Rig::start("set-swap", set2(), serde_json::json!({"swap_after": 3}));
+    let mut seen = 0;
+    assert_eq!(rig.answer(&["Two"], None), AnswerResult::TabDone);
+    rig.received_since(&mut seen);
+    rig.reread().unwrap();
+    let r = rig.answer(&["Y"], None);
+    assert!(
+        matches!(&r, AnswerResult::Uncertain { screen, .. } if screen.contains("A different question")),
+        "{r:?}"
+    );
+    assert_eq!(rig.received_since(&mut seen), b"\x1b[B");
 }
 
 #[test]

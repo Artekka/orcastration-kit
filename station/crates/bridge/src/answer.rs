@@ -15,6 +15,12 @@
 //!    row, mark flipped, typed text shown, review screen) within [`KEY_WAIT_POLLS`] reads.
 //! 4. After the submitting key: the session log must show a new `AskUserQuestion` result
 //!    (`answered`); otherwise `uncertain` with the last screen. Never a retry.
+//!
+//! **Sets**: one request answers ONE tab and ends once the screen moved on to the next
+//! tab or the review (`tab_done`, nothing submitted); the review screen is answered by its own
+//! request (the card's "Submit answers"), whose only key is Enter on "Submit answers". A
+//! registry entry without `statusUpdatedAt` is refused: a re-asked identical question couldn't
+//! be told apart.
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -38,6 +44,14 @@ pub const KEY_WAIT_POLLS: usize = 20;
 pub const LOG_WAIT_POLLS: usize = 20;
 /// Most steps one answer may take (a picker has a handful of rows).
 pub const MAX_STEPS: usize = 64;
+
+/// How an answer ended well.
+enum Done {
+    /// The submitting key went in and the log shows the result.
+    Submitted,
+    /// A set's tab is filled and the screen moved on; nothing submitted.
+    Tab,
+}
 
 /// Why an answer stopped: before any key, or after one.
 enum Stopped {
@@ -75,11 +89,19 @@ impl<W: Write> Bridge<W> {
             else {
                 continue;
             };
-            let Ok(screen) = self.term.screen(&target.pane) else {
+            let Ok(screen) = self.term.screen_styled(&target.pane) else {
                 continue;
             };
-            if let Some(Screen::Picker(p)) = parse_screen(&screen) {
-                out.insert(id, question::question_of(&p, stamp));
+            match parse_screen(&screen) {
+                Some(Screen::Picker(p)) => {
+                    out.insert(id, question::question_of(&p, stamp));
+                }
+                // A set's review is its own card ("Submit answers"); a single question's review
+                // is only passed through inside one answer.
+                Some(Screen::Review(r)) if r.tabs.len() > 1 => {
+                    out.insert(id, question::question_of_review(&r, stamp));
+                }
+                _ => {}
             }
         }
         out
@@ -99,7 +121,8 @@ impl<W: Write> Bridge<W> {
     /// Answer the open question of `session_id` with `a` (module doc).
     pub(super) fn answer(&mut self, session_id: &str, a: Answer, id: u64) -> AnswerResult {
         match self.answer_steps(session_id, a, id) {
-            Ok(()) => AnswerResult::Answered,
+            Ok(Done::Submitted) => AnswerResult::Answered,
+            Ok(Done::Tab) => AnswerResult::TabDone,
             Err(Stopped::Refused(reason)) => AnswerResult::Refused { reason },
             Err(Stopped::Uncertain(reason, screen)) => AnswerResult::Uncertain {
                 reason,
@@ -108,30 +131,51 @@ impl<W: Write> Bridge<W> {
         }
     }
 
-    fn answer_steps(&mut self, session_id: &str, mut a: Answer, id: u64) -> Result<(), Stopped> {
+    fn answer_steps(&mut self, session_id: &str, mut a: Answer, id: u64) -> Result<Done, Stopped> {
         use Stopped::{Refused, Uncertain};
         // 1. At Submit.
         let (target, stamp) = self.resolve_question_now(session_id).map_err(Refused)?;
-        let mut screen = self.term.screen(&target.pane).map_err(Refused)?;
-        let Some(Screen::Picker(p)) = parse_screen(&screen) else {
+        if stamp.is_none() {
             return Err(Refused(
-                "No question is showing in the agent's terminal (answered there already?).".into(),
+                "The agent's status has no timestamp, so a question asked again can't be told \
+                 apart; answer in its terminal."
+                    .into(),
             ));
+        }
+        let mut screen = self.term.screen_styled(&target.pane).map_err(Refused)?;
+        let parsed = parse_screen(&screen);
+        let (parsed, shown) = match parsed {
+            Some(Screen::Picker(p)) => {
+                let q = question::question_of(&p, stamp);
+                (Screen::Picker(p), q)
+            }
+            Some(Screen::Review(r)) if r.tabs.len() > 1 => {
+                let q = question::question_of_review(&r, stamp);
+                (Screen::Review(r), q)
+            }
+            _ => {
+                return Err(Refused(
+                    "No question is showing in the agent's terminal (answered there already?)."
+                        .into(),
+                ));
+            }
         };
-        if !question::same_question(&Screen::Picker(p.clone()), &a.fingerprint, stamp) {
+        if !question::same_question(&parsed, &a.fingerprint, stamp) {
             return Err(Refused(
                 "The question in the agent's terminal changed (answered there already?).".into(),
             ));
         }
-        if let Some(why) = question::answer_problem(&question::question_of(&p, stamp), &a) {
+        if let Some(why) = question::answer_problem(&shown, &a) {
             return Err(Refused(why));
         }
         // Picks in screen order (the review screen lists them so).
-        let order = question::option_labels(&p);
-        a.picks
-            .sort_by_key(|l| order.iter().position(|o| o == l).unwrap_or(usize::MAX));
+        if let Screen::Picker(p) = &parsed {
+            let order = question::option_labels(p);
+            a.picks
+                .sort_by_key(|l| order.iter().position(|o| o == l).unwrap_or(usize::MAX));
+        }
         let before = self.answered_calls(session_id);
-        let mut parsed = Screen::Picker(p);
+        let mut parsed = parsed;
         let mut sent = false;
         let mut pasted = false;
         let stop = |sent: bool, why: String, screen: &str| {
@@ -177,7 +221,9 @@ impl<W: Write> Bridge<W> {
             }
             if expect == Expect::Gone {
                 // 4. The submitting key: the log decides.
-                return self.await_result(session_id, &before, &target);
+                return self
+                    .await_result(session_id, &before, &target)
+                    .map(|()| Done::Submitted);
             }
             // 3. The predicted change, or stop.
             let mut seen = None;
@@ -185,7 +231,7 @@ impl<W: Write> Bridge<W> {
                 std::thread::sleep(self.term.settle());
                 screen = self
                     .term
-                    .screen(&target.pane)
+                    .screen_styled(&target.pane)
                     .map_err(|e| Uncertain(e, screen.clone()))?;
                 let now = parse_screen(&screen);
                 if question::reached(now.as_ref(), &expect, &a) {
@@ -201,6 +247,10 @@ impl<W: Write> Bridge<W> {
                     screen,
                 ));
             };
+            if let Expect::Advanced { .. } = expect {
+                // A set's tab is done: the next tab (or the review) is the next click's.
+                return Ok(Done::Tab);
+            }
             parsed = now;
         }
         Err(stop(
@@ -238,7 +288,10 @@ impl<W: Write> Bridge<W> {
                 None,
             ));
         }
-        let screen = self.term.screen(&target.pane).map_err(|e| (e, None))?;
+        let screen = self
+            .term
+            .screen_styled(&target.pane)
+            .map_err(|e| (e, None))?;
         let Some(s) = parse_screen(&screen) else {
             return Err((
                 "The question left the agent's screen while answering (answered in the \
@@ -281,7 +334,7 @@ impl<W: Write> Bridge<W> {
                 return Ok(());
             }
         }
-        let screen = self.term.screen(&target.pane).unwrap_or_default();
+        let screen = self.term.screen_styled(&target.pane).unwrap_or_default();
         Err(Stopped::Uncertain(
             "The keys went in, but the agent's log doesn't show the answer.".into(),
             screen,

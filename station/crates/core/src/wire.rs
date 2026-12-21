@@ -53,7 +53,9 @@ use crate::session::{ChatItem, LineStats, Session, SessionMeta, Status};
 /// 8: relaunching a gone agent (a separate change; app and bridge compare the number by equality).
 /// 9: `Status.background` (registry `shell`: a background command is running).
 /// 10: answering a question: `Status.question`, [`Request::Answer`], `AnswerResult`.
-pub const PROTOCOL: u32 = 10;
+/// 11: question sets one tab at a time: `Question.review` / `unanswered` / `tabs_answered`,
+/// `AnswerResult::TabDone`.
+pub const PROTOCOL: u32 = 11;
 
 /// Longest text one [`Request::Send`] may carry, in bytes.
 pub const SEND_MAX_BYTES: usize = 32 * 1024;

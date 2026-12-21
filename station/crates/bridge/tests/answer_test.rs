@@ -248,3 +248,37 @@ fn resolve_question_needs_a_waiting_picker() {
         );
     }
 }
+
+#[test]
+fn a_missing_registry_stamp_is_refused_before_any_key() {
+    // Without statusUpdatedAt, a re-asked identical question looks the same.
+    let reg = Reg::new("waiting", Some("input needed"), 77);
+    reg.0.borrow_mut().status_updated_at = None;
+    let (mut b, fake, q) = rig("list-open", &reg);
+    let fp = q.expect("still shown on the card").fingerprint;
+    let r = answer(&mut b, &fp, &["Beta"]);
+    assert!(
+        matches!(&r, AnswerResult::Refused { reason } if reason.contains("no timestamp")),
+        "{r:?}"
+    );
+    assert!(fake.typed.borrow().is_empty());
+}
+
+#[test]
+fn a_sets_review_screen_is_read_as_its_own_card() {
+    let reg = Reg::new("waiting", Some("input needed"), 77);
+    let (mut b, fake, q) = rig("set3-review", &reg);
+    let q = q.expect("the review rides in the status");
+    assert!(q.is_review() && !q.unanswered);
+    assert_eq!(
+        q.review.as_ref().unwrap()[0],
+        ("Which pet?".into(), "Dog".into())
+    );
+    // An answer carrying choices is refused at Submit: the review takes only the bare click.
+    let r = answer(&mut b, &q.fingerprint, &["Dog"]);
+    assert!(matches!(&r, AnswerResult::Refused { .. }), "{r:?}");
+    assert!(fake.typed.borrow().is_empty());
+    // A single question's review (passed through inside one answer) is not a card.
+    let (_b, _f, single) = rig("multi-review", &reg);
+    assert_eq!(single, None);
+}

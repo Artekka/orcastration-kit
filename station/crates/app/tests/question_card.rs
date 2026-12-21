@@ -10,9 +10,13 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use observatory_app::bridge::{Launch, LiveSource, Repaint, pump};
 use observatory_app::live::{Seats, utc_offset};
-use observatory_app::question_card::{ANSWERED_NOTE, SET_NOTE, UNCERTAIN_NOTE};
+use observatory_app::question_card::{
+    ANSWERED_NOTE, REVIEW_HEADING, SET_NOTE, TAB_DONE_NOTE, UNCERTAIN_NOTE,
+};
 use observatory_app::{Clock, ObservatoryApp};
-use observatory_core::question::{AnswerResult, PREVIEW_LAYOUT_NOTE, QOption, Question};
+use observatory_core::question::{
+    AnswerResult, OPEN_TAB_UNKNOWN, PREVIEW_LAYOUT_NOTE, QOption, Question, UNANSWERED_REASON,
+};
 use observatory_core::session::SessionMeta;
 use observatory_core::wire::{PROTOCOL, Request};
 use observatory_core::{Frame, Liveness, Session};
@@ -40,6 +44,46 @@ fn question(multi: bool) -> Question {
         preview_layout: false,
         preview: None,
         fingerprint: "fp-1".into(),
+        tabs_answered: Vec::new(),
+        open_tab: None,
+        review: None,
+        unanswered: false,
+    }
+}
+
+/// Open tab `open` of a two-question set; `answered` = tabs already `☒`.
+fn set_tab(text: &str, fp: &str, answered: [bool; 2], open: Option<usize>) -> Question {
+    let mut q = question(false);
+    q.tabs = vec!["Q1".into(), "Q2".into()];
+    q.tabs_answered = answered.to_vec();
+    q.open_tab = open;
+    q.text = text.into();
+    q.fingerprint = fp.into();
+    q
+}
+
+fn set_review(unanswered: bool) -> Question {
+    let mut q = set_tab(
+        "Review your answers",
+        "fp-review",
+        [true, !unanswered],
+        None,
+    );
+    q.options.clear();
+    q.other = false;
+    let mut entries = vec![("First?".to_owned(), "Beta".to_owned())];
+    if !unanswered {
+        entries.push(("Second?".into(), "Alpha".into()));
+    }
+    q.review = Some(entries);
+    q.unanswered = unanswered;
+    q
+}
+
+fn answer_id(r: &Request) -> u64 {
+    match r {
+        Request::Answer { id, .. } => *id,
+        r => panic!("{r:?}"),
     }
 }
 
@@ -248,14 +292,113 @@ fn multi_select_sends_every_checked_option() {
 }
 
 #[test]
-fn a_set_of_questions_is_read_only() {
-    let mut q = question(false);
-    q.tabs = vec!["Q1".into(), "Q2".into()];
-    let (mut h, sink) = harness_with(Some(q));
+fn a_set_is_answered_one_tab_per_next_click_then_one_submit_answers() {
+    let (mut h, sink) = harness_with(Some(set_tab("Same?", "fp-t1", [false, false], Some(0))));
     assert!(shows(&h, SET_NOTE));
     assert!(shows(&h, "Q1 · Q2"));
     assert!(h.query_by_label("Submit answer to Ada").is_none());
+    assert!(h.query_by_label("Submit answers to Ada").is_none());
     h.get_by_label("Beta").click();
+    h.run();
+    assert!(sink.requests().is_empty(), "choosing sends nothing");
+    h.get_by_label("Next question for Ada").click();
+    h.run();
+    let reqs = sink.requests();
+    let [Request::Answer { id, answer, .. }] = reqs.as_slice() else {
+        panic!("{reqs:?}")
+    };
+    assert_eq!(
+        (answer.fingerprint.as_str(), &answer.picks[..]),
+        ("fp-t1", &["Beta".to_owned()][..])
+    );
+    let id = *id;
+    feed(
+        src(&h),
+        &[Frame::AnswerResult {
+            id,
+            result: AnswerResult::TabDone,
+        }
+        .to_line()],
+    );
+    h.run();
+    h.run();
+    assert!(shows(&h, TAB_DONE_NOTE));
+    // The same tab can't be sent twice while the screen catches up.
+    h.get_by_label("Next question for Ada").click();
+    h.run();
+    assert_eq!(sink.requests().len(), 1);
+    // The bridge reads the next tab off the screen: the same question text and options, but
+    // another open tab, so another question: a fresh choice, and Next is on again once chosen.
+    feed(
+        src(&h),
+        &[full(&session(Some(set_tab(
+            "Same?",
+            "fp-t2",
+            [true, false],
+            Some(1),
+        ))))],
+    );
+    h.run();
+    h.run();
+    assert!(
+        shows(&h, "Nothing is chosen yet."),
+        "tab 1's choice is not kept"
+    );
+    assert!(shows(&h, "✓ Q1 · Q2"));
+    h.get_by_label("Alpha").click();
+    h.run();
+    h.get_by_label("Next question for Ada").click();
+    h.run();
+    let reqs = sink.requests();
+    assert_eq!(reqs.len(), 2, "{reqs:?}");
+    let Request::Answer { answer, .. } = &reqs[1] else {
+        panic!("{reqs:?}")
+    };
+    assert_eq!(
+        (answer.fingerprint.as_str(), &answer.picks[..]),
+        ("fp-t2", &["Alpha".to_owned()][..])
+    );
+    feed(
+        src(&h),
+        &[
+            Frame::AnswerResult {
+                id: answer_id(&reqs[1]),
+                result: AnswerResult::TabDone,
+            }
+            .to_line(),
+            full(&session(Some(set_review(false)))),
+        ],
+    );
+    h.run();
+    h.run();
+    // The review: what the agent's screen shows, and only now the final button.
+    assert!(shows(&h, REVIEW_HEADING));
+    for t in ["First?", "→ Beta", "Second?", "→ Alpha"] {
+        assert!(shows(&h, t), "{t}");
+    }
+    assert!(h.query_by_label("Next question for Ada").is_none());
+    assert_eq!(
+        sink.requests().len(),
+        2,
+        "nothing sent by showing the review"
+    );
+    h.get_by_label("Submit answers to Ada").click();
+    h.run();
+    let reqs = sink.requests();
+    assert_eq!(reqs.len(), 3, "{reqs:?}");
+    let Request::Answer { answer, .. } = &reqs[2] else {
+        panic!("{reqs:?}")
+    };
+    assert_eq!(answer.fingerprint, "fp-review");
+    assert!(answer.picks.is_empty() && answer.other.is_none());
+}
+
+#[test]
+fn a_review_with_an_unanswered_question_cannot_be_submitted() {
+    let (mut h, sink) = harness_with(Some(set_review(true)));
+    assert!(shows(&h, REVIEW_HEADING));
+    assert!(shows(&h, UNANSWERED_REASON));
+    h.get_by_label("Submit answers to Ada").click();
     h.run();
     assert!(sink.requests().is_empty());
 }
@@ -318,4 +461,15 @@ fn a_waiting_agent_without_a_readable_question_keeps_the_terminal_notice() {
     h.run();
     assert!(shows(&h, "is waiting for you in its terminal"));
     assert!(h.query_by_label("Submit answer to Ada").is_none());
+}
+
+#[test]
+fn a_set_tab_whose_open_tab_is_unknown_cannot_be_sent() {
+    let (mut h, sink) = harness_with(Some(set_tab("Same?", "fp-t1", [false, false], None)));
+    h.get_by_label("Beta").click();
+    h.run();
+    assert!(shows(&h, OPEN_TAB_UNKNOWN));
+    h.get_by_label("Next question for Ada").click();
+    h.run();
+    assert!(sink.requests().is_empty());
 }

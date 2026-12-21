@@ -1,0 +1,19 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Pet  ☒ Snacks  ☒ Time  ✔ Submit  →
+
+Review your answers
+
+ ● Which pet? 
+   → Dog     
+ ● Which snacks?
+   → Apple, "crackers, \"salted\""
+ ● What time?                                                                                                                                                   
+   → Morning                                                                                                                                                    
+         
+❯ 1. Submit answers                                                                                                                                             
+  2. Cancel                                                                                                           
+
+

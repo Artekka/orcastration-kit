@@ -164,6 +164,9 @@ impl<W: Write> Bridge<W> {
                     AnswerResult::Answered => eprintln!(
                         "observatory-bridge: answer {id} (session {session_id}): answered"
                     ),
+                    AnswerResult::TabDone => eprintln!(
+                        "observatory-bridge: answer {id} (session {session_id}): one tab filled"
+                    ),
                     AnswerResult::Refused { reason } => {
                         eprintln!("observatory-bridge: answer {id} refused: {reason}")
                     }

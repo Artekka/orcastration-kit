@@ -23,7 +23,8 @@
 //! [`SUBCOMMANDS`] are ever run (`tests/read_only.rs` checks this file's literals).
 //!
 //! **Answering a question**: [`resolve_question`] (the agent must be waiting on a
-//! picker), `capture-pane` before every key, and only `send-keys -t <pane> Up|Down|Enter`
+//! picker), `capture-pane` (with `-e` color codes: a set's open tab is marked by color only)
+//! before every key, and only `send-keys -t <pane> Up|Down|Enter`
 //! ([`Terminal::key`]) plus the text paste above for "Type something".
 //!
 //! **Images** (a send with pasted images): the bridge first pastes the saved files' paths as one
@@ -205,6 +206,11 @@ pub trait Terminal {
     fn enter(&mut self, pane: &str) -> Result<(), String>;
     /// The visible text of `pane`, read now (nothing is typed).
     fn screen(&mut self, pane: &str) -> Result<String, String>;
+    /// The same with its color codes (`capture-pane -e`): a question set's open tab is marked by
+    /// color only. Plain text where a terminal has no colors.
+    fn screen_styled(&mut self, pane: &str) -> Result<String, String> {
+        self.screen(pane)
+    }
     /// Answering a question: press ONE of the picker's keys in `pane`. Only the
     /// [`Key`] names exist: never a digit, never text.
     fn key(&mut self, _pane: &str, _key: Key) -> Result<(), String> {
@@ -387,6 +393,12 @@ impl Terminal for Tmux {
         let mut cap = self.cmd("capture-pane");
         cap.args(["-p", "-J", "-t", pane]); // -J: wrapped lines joined, so a long path reads whole
         Self::run_within(cap, SCREEN_TIMEOUT)
+    }
+
+    fn screen_styled(&mut self, pane: &str) -> Result<String, String> {
+        let mut cap = self.cmd("capture-pane");
+        cap.args(["-p", "-J", "-e", "-t", pane]); // -e: with color codes
+        Self::run_within(cap, SCREEN_TIMEOUT) // the same deadline as `screen`
     }
 
     fn settle(&self) -> Duration {

@@ -36,6 +36,18 @@
 //! focused option's preview; no descriptions, no "Type something" row, an unnumbered "Chat
 //! about this". After the last tab: "Review your answers", ` ● <question>` / `   → <answer>`,
 //! optionally `⚠ Some questions are unanswered`, then `1. Submit answers` / `2. Cancel`.
+//!
+//! **Sets.** Several questions = several tabs; the open tab is marked by color only (a
+//! background on its header, `✔ Submit` on the review), so the screen is read with its color
+//! codes (`capture-pane -e`) and [`parse_screen`] keeps which tab is highlighted
+//! ([`Picker::open_tab`]): two tabs may carry the same header, question and options, and only
+//! the highlight tells them apart. Without it a set is not answered. A tab already answered shows
+//! `☒` in the tab row, and when revisited its chosen single-select row reads `Dog ✔`. In a set,
+//! single-select Enter (and multi-select's "Next", or "Submit" on the last tab) moves to the next
+//! tab or the review screen; the registry stamp does not change between tabs. Each card click
+//! answers ONE tab ([`Expect::Advanced`]: the plan ends when the screen moved on); the review
+//! screen is its own card ([`question_of_review`]) and only its "Submit answers" click sends the
+//! set. "Cancel" there declines every question: it is never pressed.
 
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +58,12 @@ const OTHER_EMPTY: [&str; 2] = ["Type something.", "Type something"];
 /// The review screen's title and its warning.
 const REVIEW_TITLE: &str = "Review your answers";
 const REVIEW_UNANSWERED: &str = "⚠";
+/// Why a review with the warning is never submitted.
+pub const UNANSWERED_REASON: &str =
+    "The agent's screen says a question is still unanswered; it isn't submitted from here.";
+/// Why a set's tab is not answered when the screen doesn't show which tab is open.
+pub const OPEN_TAB_UNKNOWN: &str =
+    "Can't tell which of the questions is open on the agent's screen; answer in its terminal.";
 /// Shown on the card in the preview layout.
 pub const PREVIEW_LAYOUT_NOTE: &str = "Other options' details aren't shown in this layout.";
 /// The preview box's text when the focused option has none.
@@ -78,12 +96,29 @@ pub struct Question {
     pub preview: Option<(String, String)>,
     /// See the module doc; echoed back in [`Answer::fingerprint`].
     pub fingerprint: String,
+    /// Per tab: answered already (`☒`). Empty when unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs_answered: Vec<bool>,
+    /// A set's open tab (the highlighted header); `None` when the screen doesn't show it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_tab: Option<usize>,
+    /// A set's review screen: (question, answer) as the screen lists them. `text` and `options`
+    /// are then empty; its answer is the bare "Submit answers" click.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Vec<(String, String)>>,
+    /// The review screen warns that a question is unanswered (it can't be submitted from here).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unanswered: bool,
 }
 
 impl Question {
-    /// More than one question: the card shows it but it is answered in the terminal.
+    /// More than one question (a set): answered one tab per click, then the review.
     pub fn is_set(&self) -> bool {
         self.tabs.len() > 1
+    }
+    /// The set's review screen.
+    pub fn is_review(&self) -> bool {
+        self.review.is_some()
     }
 }
 
@@ -106,6 +141,9 @@ pub struct Answer {
 pub enum AnswerResult {
     /// The keys went in and the log shows the question's result.
     Answered,
+    /// One tab of a set is filled in and the screen moved to the next tab or the review;
+    /// nothing was submitted.
+    TabDone,
     /// No key was sent; `reason` is one plain sentence.
     Refused { reason: String },
     /// Keys were sent, then something stopped or the log never showed the result. `screen` is
@@ -116,10 +154,17 @@ pub enum AnswerResult {
 /// Why `a` can't answer `q` (shape only), or `None`. "Same question" is NOT checked here: the
 /// bridge does that once, against the live screen ([`same_question`]).
 pub fn answer_problem(q: &Question, a: &Answer) -> Option<String> {
-    if q.is_set() {
-        return Some(
-            "This agent asked several questions at once; answer them in its terminal.".into(),
-        );
+    if q.is_set() && !q.is_review() && q.open_tab.is_none() {
+        return Some(OPEN_TAB_UNKNOWN.into());
+    }
+    if q.is_review() {
+        if q.unanswered {
+            return Some(UNANSWERED_REASON.into());
+        }
+        if !a.picks.is_empty() || a.other.is_some() {
+            return Some("The review screen takes no choices.".into());
+        }
+        return None;
     }
     if let Some(t) = &a.other {
         if !q.other {
@@ -173,6 +218,8 @@ pub struct Row {
     pub checked: Option<bool>,
     /// Indented lines under it: a description, or the rest of multi-line typed text.
     pub detail: Vec<String>,
+    /// A revisited set tab's single-select choice (`Dog ✔`; the mark is not in `label`).
+    pub chosen: bool,
 }
 
 impl Row {
@@ -192,6 +239,10 @@ impl Row {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picker {
     pub tabs: Vec<String>,
+    /// Per tab: `☒` (answered).
+    pub tabs_answered: Vec<bool>,
+    /// The highlighted (open) tab; `None` when the text carries no color or it is unclear.
+    pub open_tab: Option<usize>,
     pub text: String,
     pub rows: Vec<Row>,
     /// The `❯` row; `None` when unclear.
@@ -204,6 +255,8 @@ pub struct Picker {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Review {
     pub tabs: Vec<String>,
+    /// Per tab: `☒` (answered).
+    pub tabs_answered: Vec<bool>,
     /// (question, answer) pairs.
     pub entries: Vec<(String, String)>,
     pub unanswered: bool,
@@ -226,12 +279,100 @@ impl Screen {
     }
 }
 
+/// A line of `capture-pane -e` text without its color codes, and per char of that text whether
+/// it had a background color. Plain text passes through unchanged (no background anywhere).
+fn unstyle(l: &str) -> (String, Vec<bool>) {
+    let mut text = String::with_capacity(l.len());
+    let mut bg = Vec::new();
+    let mut on = false;
+    let mut chars = l.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            text.push(c);
+            bg.push(on);
+            continue;
+        }
+        match chars.next() {
+            // CSI: ESC [ params final; only SGR (`m`) changes the background (below).
+            Some('[') => {}
+            // OSC (`ESC ] 8 ; ; URL ST` hyperlinks pass through `-e`), and the other string
+            // sequences: dropped up to their end, BEL or `ESC \`. Their text stays.
+            Some(']' | 'P' | 'X' | '^' | '_') => {
+                while let Some(c) = chars.next() {
+                    if c == '\u{7}' || c == '\u{1b}' && chars.next_if_eq(&'\\').is_some() {
+                        break;
+                    }
+                }
+                continue;
+            }
+            // Character-set designation: ESC ( B and the like, one more char.
+            Some('(' | ')' | '*' | '+') => {
+                chars.next();
+                continue;
+            }
+            // Any other two-char sequence (ESC =, ESC 7 …).
+            _ => continue,
+        }
+        let mut params = String::new();
+        let mut fin = None;
+        for c in chars.by_ref() {
+            if c.is_ascii_alphabetic() || c == '~' {
+                fin = Some(c);
+                break;
+            }
+            params.push(c);
+        }
+        if fin != Some('m') {
+            continue;
+        }
+        let ps: Vec<u32> = params.split(';').map(|p| p.parse().unwrap_or(0)).collect();
+        let mut i = 0;
+        while i < ps.len() {
+            match ps[i] {
+                0 | 49 => on = false,
+                40..=47 | 100..=107 => on = true,
+                48 => on = true,
+                _ => {}
+            }
+            // 38/48 carry their color as 5;n or 2;r;g;b: skip it.
+            if matches!(ps[i], 38 | 48 | 58) {
+                i += match ps.get(i + 1) {
+                    Some(5) => 2,
+                    Some(2) => 4,
+                    _ => 0,
+                };
+            }
+            i += 1;
+        }
+    }
+    (text, bg)
+}
+
+/// Which segment of a tab row (its `☐`/`☒` tabs, then `✔ Submit`) has a background: its index
+/// (`tabs.len()` = the review's `✔ Submit`), or `None` unless exactly one has.
+fn highlighted(text: &str, bg: &[bool]) -> Option<usize> {
+    let chars: Vec<char> = text.chars().collect();
+    let starts: Vec<usize> = (0..chars.len())
+        .filter(|&i| matches!(chars[i], '☐' | '☒' | '✔') && chars.get(i + 1) == Some(&' '))
+        .collect();
+    let lit: Vec<usize> = (0..starts.len())
+        .filter(|&k| {
+            let end = starts.get(k + 1).copied().unwrap_or(chars.len());
+            (starts[k]..end).any(|i| bg.get(i) == Some(&true) && !chars[i].is_whitespace())
+        })
+        .collect();
+    match lit.as_slice() {
+        [one] => Some(*one),
+        _ => None,
+    }
+}
+
 fn is_separator(l: &str) -> bool {
     !l.is_empty() && l.chars().all(|c| c == '─')
 }
 
-/// Tab headers of a tab row, or `None` when `l` isn't one.
-fn tab_row(l: &str) -> Option<Vec<String>> {
+/// Tab headers of a tab row with their `☒` (answered) marks, or `None` when `l` isn't one.
+fn tab_row(l: &str) -> Option<Vec<(String, bool)>> {
     let body = if let Some(rest) = l.strip_prefix('←') {
         rest.trim_end().strip_suffix('→')?
     } else if l.starts_with(" ☐ ") || l.starts_with(" ☒ ") {
@@ -239,13 +380,14 @@ fn tab_row(l: &str) -> Option<Vec<String>> {
     } else {
         return None;
     };
-    let tabs: Vec<String> = body
+    let tabs: Vec<(String, bool)> = body
         .split("  ")
         .map(str::trim)
         .filter_map(|t| {
             t.strip_prefix("☐ ")
-                .or_else(|| t.strip_prefix("☒ "))
-                .map(|h| h.trim().to_owned())
+                .map(|h| (h, false))
+                .or_else(|| t.strip_prefix("☒ ").map(|h| (h, true)))
+                .map(|(h, done)| (h.trim().to_owned(), done))
         })
         .collect();
     (!tabs.is_empty()).then_some(tabs)
@@ -273,12 +415,15 @@ fn row_line(l: &str) -> Option<(bool, Option<u32>, &str)> {
 /// Read the picker or review screen from a pane's text (`capture-pane -p -J`), or `None` when
 /// no question picker is on screen.
 pub fn parse_screen(screen: &str) -> Option<Screen> {
-    let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    // Color codes (`capture-pane -e`) only say which tab is open; the rest reads the text.
+    let styled: Vec<(String, Vec<bool>)> = screen.lines().map(unstyle).collect();
+    let lines: Vec<&str> = styled.iter().map(|(t, _)| t.trim_end()).collect();
     // The picker's tab row: the LAST tab row right under a separator.
     let t = (1..lines.len())
         .rev()
         .find(|&i| is_separator(lines[i - 1]) && tab_row(lines[i]).is_some())?;
-    let tabs = tab_row(lines[t])?;
+    let (tabs, tabs_answered): (Vec<String>, Vec<bool>) = tab_row(lines[t])?.into_iter().unzip();
+    let open_tab = highlighted(&styled[t].0, &styled[t].1).filter(|&i| i < tabs.len());
     let body: Vec<&str> = lines[t + 1..]
         .iter()
         .copied()
@@ -286,18 +431,22 @@ pub fn parse_screen(screen: &str) -> Option<Screen> {
         .collect();
     let first = body.iter().position(|l| !l.trim().is_empty())?;
     if body[first].trim() == REVIEW_TITLE {
-        return parse_review(tabs, &body[first + 1..]).map(Screen::Review);
+        return parse_review(tabs, tabs_answered, &body[first + 1..]).map(Screen::Review);
     }
     // A picker must end at its footer.
     if t + 1 + body.len() >= lines.len() {
         return None;
     }
-    parse_picker(tabs, &body[first..]).map(Screen::Picker)
+    parse_picker(tabs, tabs_answered, &body[first..]).map(|mut p| {
+        p.open_tab = open_tab;
+        Screen::Picker(p)
+    })
 }
 
-fn parse_review(tabs: Vec<String>, body: &[&str]) -> Option<Review> {
+fn parse_review(tabs: Vec<String>, tabs_answered: Vec<bool>, body: &[&str]) -> Option<Review> {
     let mut r = Review {
         tabs,
+        tabs_answered,
         entries: Vec::new(),
         unanswered: false,
         cursor: None,
@@ -339,7 +488,7 @@ fn parse_review(tabs: Vec<String>, body: &[&str]) -> Option<Review> {
     submit_seen.then_some(r)
 }
 
-fn parse_picker(tabs: Vec<String>, body: &[&str]) -> Option<Picker> {
+fn parse_picker(tabs: Vec<String>, tabs_answered: Vec<bool>, body: &[&str]) -> Option<Picker> {
     // The preview box column, if any: where `┌` sits on the first row line.
     let split = body.iter().find_map(|l| {
         row_line(l)?;
@@ -393,6 +542,11 @@ fn parse_picker(tabs: Vec<String>, body: &[&str]) -> Option<Picker> {
             } else {
                 (None, rest)
             };
+            // A revisited set tab marks its single-select choice `Dog ✔`.
+            let (chosen, label) = match label.trim_end().strip_suffix(" ✔") {
+                Some(l) if checked.is_none() => (true, l),
+                _ => (false, label),
+            };
             let kind = if label == CHAT_ROW {
                 RowKind::Chat
             } else if num.is_none() {
@@ -408,6 +562,7 @@ fn parse_picker(tabs: Vec<String>, body: &[&str]) -> Option<Picker> {
                 label: label.trim().to_owned(),
                 checked,
                 detail: Vec::new(),
+                chosen,
             });
             continue;
         }
@@ -449,6 +604,8 @@ fn parse_picker(tabs: Vec<String>, body: &[&str]) -> Option<Picker> {
     };
     Some(Picker {
         tabs,
+        tabs_answered,
+        open_tab: None,
         text: text.join("\n"),
         rows,
         cursor,
@@ -469,8 +626,17 @@ pub fn option_labels(p: &Picker) -> Vec<&str> {
 
 /// "Same question" (module doc). `status_updated_at`: the registry's `statusUpdatedAt`.
 pub fn fingerprint(p: &Picker, status_updated_at: Option<u64>) -> String {
+    // In a set, WHICH tab is open is part of it: two tabs may read the same.
+    let open = if p.tabs.len() > 1 {
+        format!(
+            "\nopen:{}",
+            p.open_tab.map_or("-".into(), |i| i.to_string())
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "tabs:{}\nq:{}\nopts:{}\nreg:{}",
+        "tabs:{}{open}\nq:{}\nopts:{}\nreg:{}",
         p.tabs.join(US),
         words(&p.text),
         option_labels(p).join(US),
@@ -478,8 +644,9 @@ pub fn fingerprint(p: &Picker, status_updated_at: Option<u64>) -> String {
     )
 }
 
-/// Separator inside a fingerprint (never in screen text).
+/// Separators inside a fingerprint (never in screen text).
 const US: &str = "\u{1f}";
+const RS: &str = "\u{1e}";
 
 /// Text with its whitespace runs made single spaces (the terminal re-wraps on resize).
 fn words(t: &str) -> String {
@@ -514,14 +681,54 @@ pub fn question_of(p: &Picker, status_updated_at: Option<u64>) -> Question {
             _ => None,
         },
         fingerprint: fingerprint(p, status_updated_at),
+        tabs_answered: p.tabs_answered.clone(),
+        open_tab: p.open_tab,
+        review: None,
+        unanswered: false,
     }
 }
 
-/// Is `s` (a fresh screen) still the question with `fp`? For the review screen: same tabs, it
-/// lists exactly that one question, and the same registry stamp (the labels aren't shown there).
+/// A set's review screen as the card shows it: its answer is the bare "Submit answers" click.
+pub fn question_of_review(r: &Review, status_updated_at: Option<u64>) -> Question {
+    Question {
+        tabs: r.tabs.clone(),
+        text: REVIEW_TITLE.into(),
+        multi_select: false,
+        options: Vec::new(),
+        other: false,
+        preview_layout: false,
+        preview: None,
+        fingerprint: review_fingerprint(r, status_updated_at),
+        tabs_answered: r.tabs_answered.clone(),
+        open_tab: None,
+        review: Some(r.entries.clone()),
+        unanswered: r.unanswered,
+    }
+}
+
+/// "Same review": the tabs, every (question, answer) line, the warning and the registry stamp.
+pub fn review_fingerprint(r: &Review, status_updated_at: Option<u64>) -> String {
+    let entries: Vec<String> = r
+        .entries
+        .iter()
+        .map(|(q, a)| format!("{}{US}{}", words(q), words(a)))
+        .collect();
+    format!(
+        "tabs:{}\nreview:{}\nunanswered:{}\nreg:{}",
+        r.tabs.join(US),
+        entries.join(RS),
+        r.unanswered,
+        reg_text(status_updated_at)
+    )
+}
+
+/// Is `s` (a fresh screen) still the question with `fp`? A set's review: exactly the reviewed
+/// answers ([`review_fingerprint`]). A single question's review: same tabs, it lists exactly
+/// that one question, and the same registry stamp (the labels aren't shown there).
 pub fn same_question(s: &Screen, fp: &str, status_updated_at: Option<u64>) -> bool {
     match s {
         Screen::Picker(p) => fingerprint(p, status_updated_at) == fp,
+        Screen::Review(r) if r.tabs.len() > 1 => review_fingerprint(r, status_updated_at) == fp,
         Screen::Review(r) => {
             let [(q, _)] = r.entries.as_slice() else {
                 return false;
@@ -569,6 +776,9 @@ pub enum Expect {
     Review,
     /// The review screen with `❯` on this row.
     ReviewCursor(usize),
+    /// A set's tab is done: the screen shows another open tab of these `tabs` than `from`, or
+    /// their review. Nothing more is pressed for this click.
+    Advanced { tabs: Vec<String>, from: usize },
     /// No picker any more (the answer went in).
     Gone,
 }
@@ -600,6 +810,10 @@ pub fn reached(s: Option<&Screen>, e: &Expect, a: &Answer) -> bool {
         }),
         (Expect::Review, Some(Screen::Review(_))) => true,
         (Expect::ReviewCursor(i), Some(Screen::Review(r))) => r.cursor == Some(*i),
+        (Expect::Advanced { tabs, .. }, Some(Screen::Review(r))) => &r.tabs == tabs,
+        (Expect::Advanced { tabs, from }, Some(Screen::Picker(p))) => {
+            &p.tabs == tabs && p.open_tab.is_some_and(|j| j != *from)
+        }
         _ => false,
     }
 }
@@ -626,9 +840,23 @@ pub fn plan(s: &Screen, a: &Answer, pasted: bool) -> Step {
         Screen::Review(r) => return plan_review(r, a),
         Screen::Picker(p) => p,
     };
-    if p.tabs.len() > 1 {
-        return Step::Stop("Several questions at once are answered in the terminal.".into());
-    }
+    // In a set, the submitting key of a tab only moves on to the next tab or the review.
+    let set = p.tabs.len() > 1;
+    let open = match (set, p.open_tab) {
+        (false, _) => 0,
+        (true, Some(i)) => i,
+        (true, None) => return Step::Stop(OPEN_TAB_UNKNOWN.into()),
+    };
+    let done = || {
+        if set {
+            Expect::Advanced {
+                tabs: p.tabs.clone(),
+                from: open,
+            }
+        } else {
+            Expect::Gone
+        }
+    };
     let Some(at) = p.cursor else {
         return Step::Stop("Can't tell which row is selected on the agent's screen.".into());
     };
@@ -655,9 +883,9 @@ pub fn plan(s: &Screen, a: &Answer, pasted: bool) -> Step {
             return step;
         }
         if a.other.is_some() {
-            return other_then_enter(p, to, a, pasted, Expect::Gone);
+            return other_then_enter(p, to, a, pasted, done());
         }
-        return Step::Key(Key::Enter, Expect::Gone);
+        return Step::Key(Key::Enter, done());
     }
     // Multi-select: fix every mark top-down, then the typed text, then Submit.
     for (i, r) in p.rows.iter().enumerate() {
@@ -703,13 +931,15 @@ pub fn plan(s: &Screen, a: &Answer, pasted: bool) -> Step {
     let Some(adv) = p.rows.iter().position(|r| r.kind == RowKind::Advance) else {
         return Step::Stop("No Submit row on the agent's screen.".into());
     };
-    if p.rows[adv].label != "Submit" {
-        return Step::Stop("Several questions at once are answered in the terminal.".into());
+    // "Next" leads to another tab: only in a set. The last tab's "Submit" leads to the review.
+    let label = p.rows[adv].label.as_str();
+    if !(label == "Submit" || set && label == "Next") {
+        return Step::Stop(format!("Unexpected \"{label}\" row on the agent's screen."));
     }
     if let Some(step) = toward(p, at, adv) {
         return step;
     }
-    Step::Key(Key::Enter, Expect::Review)
+    Step::Key(Key::Enter, if set { done() } else { Expect::Review })
 }
 
 /// On the "Type something" row `i`: paste once (it must be empty first), then (single-select)
@@ -738,10 +968,20 @@ fn other_then_enter(p: &Picker, i: usize, a: &Answer, pasted: bool, after: Expec
 
 fn plan_review(r: &Review, a: &Answer) -> Step {
     if r.unanswered {
-        return Step::Stop("The agent's screen says a question is unanswered.".into());
+        return Step::Stop(UNANSWERED_REASON.into());
+    }
+    if r.tabs.len() > 1 {
+        // A set: the reviewed answers were checked by the fingerprint (and an answer with
+        // choices was refused at Submit); only the final click is left. Enter ONLY on "Submit
+        // answers" (row 0): "Cancel" declines every question.
+        return match r.cursor {
+            Some(0) => Step::Key(Key::Enter, Expect::Gone),
+            Some(1) => Step::Key(Key::Up, Expect::ReviewCursor(0)),
+            _ => Step::Stop("Can't tell which row is selected on the agent's screen.".into()),
+        };
     }
     let [(_, shown)] = r.entries.as_slice() else {
-        return Step::Stop("Several questions at once are answered in the terminal.".into());
+        return Step::Stop("The review screen lists more than one question.".into());
     };
     if !review_matches(shown, a) {
         return Step::Stop(format!(
@@ -776,7 +1016,8 @@ pub fn review_matches(shown: &str, a: &Answer) -> bool {
 /// The picker part of a screen (from the separator above its tab row), for an uncertain
 /// result; the whole tail when there is no picker.
 pub fn picker_part(screen: &str) -> String {
-    let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    let plain: Vec<String> = screen.lines().map(|l| unstyle(l).0).collect();
+    let lines: Vec<&str> = plain.iter().map(|l| l.trim_end()).collect();
     let start = (1..lines.len())
         .rev()
         .find(|&i| is_separator(lines[i - 1]) && tab_row(lines[i]).is_some())

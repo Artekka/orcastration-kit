@@ -667,6 +667,7 @@ const TMUX_LITERALS: &[&str] = &[
     "-r",
     "-d",
     "-J",
+    "-e",
     "-t",
     "Enter",
     "observatory-{tag}",
@@ -727,6 +728,11 @@ fn tmux_runs_only_tmux_sends() {
         code.contains(r#"cap.args(["-p", "-J", "-t", pane]);"#),
         "capture-pane carries only -p, -J and the pane"
     );
+    assert!(
+        code.contains(r#"cap.args(["-p", "-J", "-e", "-t", pane]);"#),
+        "the styled capture only prints the pane too"
+    );
+    assert_eq!(code.matches("self.cmd(\"capture-pane\")").count(), 2);
     // `send-keys` only ever presses Enter: its argv is [-t, pane, Enter].
     assert!(
         code.contains(r#"enter.args(["-t", pane, "Enter"]);"#),

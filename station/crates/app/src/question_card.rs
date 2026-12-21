@@ -3,8 +3,11 @@
 //!
 //! - **Shown** from what the bridge read off the agent's screen (`Agent::question`): the
 //!   question, every option with its description, and "Type something" when the picker offers
-//!   it. In the preview layout only the focused option's preview is readable, with a note. A set
-//!   of several questions is shown read-only: it is answered in the terminal.
+//!   it. In the preview layout only the focused option's preview is readable, with a note.
+//! - **A set of several questions** is answered one tab at a time: the card shows the tab
+//!   on the agent's screen; "Next" fills that tab and the terminal moves on; then the review
+//!   screen's answers are shown and only "Submit answers" sends them. To stop, the human just
+//!   leaves it: nothing is pressed until that click (never Cancel, Esc or tab keys).
 //! - **Nothing is sent until Submit.** Picking, typing or changing agents writes nothing. Submit
 //!   is on only when the answer is complete ([`answer_problem`]), the bridge is connected, the
 //!   agent runs in tmux and no answer is in flight. The request needs a [`Submitted`], which only
@@ -30,9 +33,13 @@ pub const ANSWERING_NOTE: &str = "Answering in the agent's terminal…";
 pub const ANSWERED_NOTE: &str = "Answered.";
 /// Shown when the connection ended before the bridge answered.
 pub const LOST_NOTE: &str = "The bridge restarted before it answered; check the agent's terminal before doing anything else.";
-/// Shown for a set of several questions.
-pub const SET_NOTE: &str =
-    "This agent asked several questions at once. Answer them in its terminal.";
+/// Shown on every card of a set of several questions.
+pub const SET_NOTE: &str = "Nothing is sent until you click Submit answers on the review. To stop, \
+     just leave it: the agent's terminal keeps what is filled in.";
+/// Shown after one tab of a set was filled in.
+pub const TAB_DONE_NOTE: &str = "Filled in; the agent's terminal moved to the next question.";
+/// The review screen's heading on the card.
+pub const REVIEW_HEADING: &str = "The agent's screen shows these answers:";
 /// Shown after an uncertain result.
 pub const UNCERTAIN_NOTE: &str = "Not sure it was answered — check the agent's terminal.";
 /// The "Type something" choice.
@@ -40,6 +47,16 @@ pub const OTHER_LABEL: &str = "Type something";
 
 pub fn submit_label(agent: &Agent) -> String {
     format!("Submit answer to {}", agent.name)
+}
+
+/// A set's tab button.
+pub fn next_label(agent: &Agent) -> String {
+    format!("Next question for {}", agent.name)
+}
+
+/// A set's review button.
+pub fn submit_all_label(agent: &Agent) -> String {
+    format!("Submit answers to {}", agent.name)
 }
 
 /// (project, agent).
@@ -109,6 +126,10 @@ impl QuestionState {
             Reply::Waiting => return,
             Reply::Answered(AnswerResult::Answered) => Note {
                 text: ANSWERED_NOTE.into(),
+                screen: None,
+            },
+            Reply::Answered(AnswerResult::TabDone) => Note {
+                text: TAB_DONE_NOTE.into(),
                 screen: None,
             },
             Reply::Answered(AnswerResult::Refused { reason }) => {
@@ -230,15 +251,18 @@ pub fn card(
             );
             if q.is_set() {
                 ui.label(
-                    RichText::new(format!("Questions: {}", q.tabs.join(" · ")))
+                    RichText::new(format!("Questions: {}", tab_list(q)))
                         .size(12.0)
                         .color(pal.weak),
                 );
             }
-            ui.label(RichText::new(&q.text).strong());
-            ui.add_space(4.0);
-            let editable = !q.is_set() && !pending_here;
-            ui.add_enabled_ui(editable, |ui| options(ui, q, &mut draft, pal));
+            if let Some(entries) = &q.review {
+                review_view(ui, entries, pal);
+            } else {
+                ui.label(RichText::new(&q.text).strong());
+                ui.add_space(4.0);
+                ui.add_enabled_ui(!pending_here, |ui| options(ui, q, &mut draft, pal));
+            }
             if q.preview_layout {
                 if let Some((label, text)) = &q.preview {
                     ui.label(
@@ -255,8 +279,7 @@ pub fn card(
                 );
             }
             if q.is_set() {
-                ui.label(RichText::new(SET_NOTE).color(pal.weak));
-                return;
+                ui.label(RichText::new(SET_NOTE).size(12.0).color(pal.weak));
             }
             ui.add_space(4.0);
             let answer = draft.answer();
@@ -269,14 +292,17 @@ pub fn card(
                 st.pending.is_some(),
                 already,
             );
+            let (text, label) = if q.is_review() {
+                ("Submit answers", submit_all_label(agent))
+            } else if q.is_set() {
+                ("Next", next_label(agent))
+            } else {
+                ("Submit", submit_label(agent))
+            };
             ui.horizontal(|ui| {
-                let b = ui.add_enabled(state.is_ok(), egui::Button::new("Submit"));
+                let b = ui.add_enabled(state.is_ok(), egui::Button::new(text));
                 b.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::Role::Button,
-                        state.is_ok(),
-                        submit_label(agent),
-                    )
+                    egui::WidgetInfo::labeled(egui::Role::Button, state.is_ok(), label.clone())
                 });
                 clicked = b.clicked();
                 let hint = if pending_here {
@@ -297,6 +323,32 @@ pub fn card(
         note_view(ui, n, pal);
     }
     true
+}
+
+/// The set's tabs, answered ones ticked (`✓ Pet · Snacks · Time`).
+fn tab_list(q: &Question) -> String {
+    q.tabs
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            if q.tabs_answered.get(i) == Some(&true) {
+                format!("✓ {t}")
+            } else {
+                t.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// A set's review screen: each question and the answer the agent's screen shows for it.
+fn review_view(ui: &mut Ui, entries: &[(String, String)], pal: Palette) {
+    ui.label(RichText::new(REVIEW_HEADING).strong());
+    for (question, answer) in entries {
+        ui.label(RichText::new(question).size(12.0).color(pal.weak));
+        ui.indent(("review", question), |ui| ui.label(format!("→ {answer}")));
+    }
+    // A warning on the screen shows as the reason "Submit answers" is off.
 }
 
 /// The option rows: radio buttons (one answer) or checkboxes, then "Type something".
