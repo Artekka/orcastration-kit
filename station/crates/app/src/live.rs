@@ -409,6 +409,8 @@ fn map_thread(
     // Entries are the sessions' items in order with a restart divider between sessions, so the
     // divider count says which session (and log) an item came from.
     let mut session = 0;
+    // The pictures each item gave the human, for the panel's Sent tab.
+    let mut sent: Vec<Vec<crate::model::SentPicture>> = Vec::new();
     let items = t
         .entries()
         .into_iter()
@@ -428,7 +430,13 @@ fn map_thread(
                     distro,
                     windows: cfg!(windows),
                 };
-                map_item(i.kind, &ctx)
+                let item = map_item(i.kind, &ctx);
+                let time = i.timestamp_ms.map(|ms| ms.div_euclid(1000));
+                let given = crate::sent::of_item(&item, time);
+                if !given.is_empty() {
+                    sent.push(given);
+                }
+                item
             }
         })
         .collect();
@@ -446,6 +454,7 @@ fn map_thread(
         },
         items,
         pages: crate::pages::from_sessions(&t.sessions),
+        sent: crate::sent::newest_first(sent),
         target: target_of(t),
     }
 }

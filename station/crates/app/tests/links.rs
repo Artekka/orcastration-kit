@@ -33,6 +33,7 @@ fn model() -> ViewModel {
                     images: Vec::new(),
                 }],
                 pages: vec![],
+                sent: vec![],
                 target: Default::default(),
                 question: None,
             }],

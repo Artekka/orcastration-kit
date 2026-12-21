@@ -866,18 +866,24 @@ fn thumb_row(
         if right {
             more(ui);
             for img in images[..shown].iter().rev() {
-                thumb(ui, img, imgs, pal);
+                if thumb(ui, img, imgs, pal) {
+                    imgs.open = Some((*img).clone());
+                }
             }
         } else {
             for img in &images[..shown] {
-                thumb(ui, img, imgs, pal);
+                if thumb(ui, img, imgs, pal) {
+                    imgs.open = Some((*img).clone());
+                }
             }
             more(ui);
         }
     });
 }
 
-fn thumb(ui: &mut Ui, img: &Image, imgs: &mut ImageCache, pal: Palette) {
+/// One thumbnail (the chat's, also the Sent tab's older pictures). True when it was clicked; the
+/// caller decides what a click does (the chat opens the enlarged view).
+pub(crate) fn thumb(ui: &mut Ui, img: &Image, imgs: &mut ImageCache, pal: Palette) -> bool {
     // Off screen or reloading, an image keeps the size it last had on screen. A stand-in of another
     // size would change the chat's height whenever the image crossed the viewport edge; pinned to
     // the bottom, that moved the image back across the edge, every frame (the bounce at the
@@ -900,6 +906,7 @@ fn thumb(ui: &mut Ui, img: &Image, imgs: &mut ImageCache, pal: Palette) {
     let Some(hold) = hold else {
         return found_late(ui, img, imgs, &label, remember);
     };
+    let mut clicked = false;
     // Allocate first, then ask whether that spot is on screen: in a wrapping row the image may land
     // on the next line, so only the allocated rect says where it really is. Off screen, nothing
     // loads.
@@ -918,9 +925,7 @@ fn thumb(ui: &mut Ui, img: &Image, imgs: &mut ImageCache, pal: Palette) {
                 .paint_at(ui, egui::Rect::from_center_size(rect.center(), size * fit));
             let resp = resp.on_hover_text(img.path.as_deref().unwrap_or(&img.name));
             resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
-            if resp.clicked() {
-                imgs.open = Some(img.clone());
-            }
+            clicked = resp.clicked();
         }
         // Gone since it was drawn: hidden from the next frame on (see `thumb_row`).
         Some(Slot::Failed(_)) if img.hide_if_missing => {
@@ -952,6 +957,7 @@ fn thumb(ui: &mut Ui, img: &Image, imgs: &mut ImageCache, pal: Palette) {
             });
         }
     }
+    clicked
 }
 
 /// A thumbnail's on-screen size: the texture, at most [`THUMB_MAX_H`] tall.
@@ -972,7 +978,7 @@ fn found_late(
     imgs: &mut ImageCache,
     label: &str,
     remember: impl Fn(&Ui, egui::Vec2),
-) {
+) -> bool {
     let row = ui.max_rect();
     let probe = egui::Rect::from_min_size(
         egui::pos2(row.left(), ui.cursor().top()),
@@ -990,18 +996,17 @@ fn found_late(
                 .on_hover_text(img.path.as_deref().unwrap_or(&img.name));
             resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
             remember(ui, resp.rect.size());
-            if resp.clicked() {
-                imgs.open = Some(img.clone());
-            }
+            resp.clicked()
         }
         Some(Slot::Failed(_)) => {
             remember(ui, egui::Vec2::ZERO);
+            false
         }
-        Some(Slot::Pending) | None => {}
+        Some(Slot::Pending) | None => false,
     }
 }
 
-fn unavailable_box(ui: &mut Ui, shown: &str, pal: Palette) -> egui::Response {
+pub(crate) fn unavailable_box(ui: &mut Ui, shown: &str, pal: Palette) -> egui::Response {
     Frame::new()
         .fill(pal.code_bg)
         .stroke(Stroke::new(1.0, pal.card_stroke))

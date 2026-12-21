@@ -7,7 +7,8 @@
 //! [`MAX_THUMBS`] thumbnails stay resident (least recently drawn go first), more only while more
 //! than that are on screen at once (a 4K Visuals grid): what was drawn in the last two frames
 //! is never dropped, or the grid would reload the same tiles every frame. The full-size image
-//! exists only while the enlarged view is open.
+//! exists only while the enlarged view is open; the side panel's large picture (the Sent tab)
+//! has its own slot, so the two never evict each other, and it is freed once the tab is not drawn.
 //!
 //! Every failure (gone, rewritten log, not an image, too big) becomes an "image unavailable"
 //! placeholder with the reason; nothing here panics on bad input.
@@ -307,6 +308,14 @@ pub fn full_side(ctx: &egui::Context) -> u32 {
     gpu.min(window).clamp(1, MAX_SIDE as usize) as u32
 }
 
+/// The largest side the side panel's large picture may have: the panel at its widest, in pixels
+/// (never more than the enlarged view's limit).
+pub fn large_side(ctx: &egui::Context) -> u32 {
+    let ppp = ctx.input(|i| i.pixels_per_point);
+    let panel = (crate::pages::PANEL_MAX * ppp).ceil().max(1.0) as u32;
+    panel.min(full_side(ctx))
+}
+
 /// A cache entry.
 #[derive(Clone)]
 pub enum Slot {
@@ -315,9 +324,19 @@ pub enum Slot {
     Failed(String),
 }
 
+/// Which slot a load is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Thumb,
+    /// The enlarged view's image.
+    Full,
+    /// The side panel's large picture.
+    Large,
+}
+
 struct Job {
     src: ImageSrc,
-    full: bool,
+    kind: Kind,
     max: Option<(u32, u32)>,
     /// A recheck: the stamp the slot was made from. The file is read only if it changed.
     recheck: Option<Option<Stamp>>,
@@ -325,7 +344,7 @@ struct Job {
 
 struct Done {
     src: ImageSrc,
-    full: bool,
+    kind: Kind,
     /// `None`: a recheck found the file unchanged.
     loaded: Option<(Result<egui::ColorImage, String>, Option<Stamp>)>,
 }
@@ -340,7 +359,7 @@ fn run(job: Job) -> Done {
     };
     Done {
         src: job.src,
-        full: job.full,
+        kind: job.kind,
         loaded,
     }
 }
@@ -386,6 +405,8 @@ struct Thumb {
 pub struct ImageCache {
     thumbs: HashMap<ImageSrc, Thumb>,
     full: Option<(ImageSrc, Slot)>,
+    /// The side panel's large picture and the frame it was last drawn in.
+    large: Option<(ImageSrc, Slot, u64)>,
     frame: u64,
     /// Decode on a worker thread (the window) or inline (tests: deterministic frames).
     background: bool,
@@ -396,6 +417,9 @@ pub struct ImageCache {
     pub open: Option<Image>,
     /// Thumbnails loaded for the first time (rechecks not counted); tests check a grid settles.
     loads: u64,
+    /// Full-size and large loads started; tests check the viewer and the panel do not evict
+    /// each other.
+    big_loads: u64,
 }
 
 impl Default for ImageCache {
@@ -409,12 +433,14 @@ impl ImageCache {
         ImageCache {
             thumbs: HashMap::new(),
             full: None,
+            large: None,
             frame: 0,
             background: true,
             worker: None,
             skew: Duration::ZERO,
             open: None,
             loads: 0,
+            big_loads: 0,
         }
     }
 
@@ -440,6 +466,16 @@ impl ImageCache {
         self.loads
     }
 
+    /// Full-size and large images loaded (each load counts, a reload too).
+    pub fn big_loads(&self) -> u64 {
+        self.big_loads
+    }
+
+    /// Whether the side panel's large picture is held (loaded).
+    pub fn large_resident(&self) -> bool {
+        matches!(self.large, Some((_, Slot::Ready(_), _)))
+    }
+
     /// (thumbnails held, whether a full-size image is held).
     pub fn resident(&self) -> (usize, bool) {
         (
@@ -463,6 +499,12 @@ impl ImageCache {
         for d in done {
             self.apply(ctx, d);
         }
+        // The large picture lives while the Sent tab draws it (this frame or the last).
+        if let Some((_, _, drawn)) = &self.large
+            && drawn + 1 < self.frame
+        {
+            self.large = None;
+        }
         if self.thumbs.len() > MAX_THUMBS {
             let mut by_age: Vec<(u64, ImageSrc)> = self
                 .thumbs
@@ -483,13 +525,24 @@ impl ImageCache {
     /// Store a finished load or recheck where it belongs (dropped if that entry is gone).
     fn apply(&mut self, ctx: &egui::Context, d: Done) {
         let now = self.now();
-        if d.full {
-            if let (Some((src, s)), Some((result, _))) = (&mut self.full, d.loaded)
-                && *src == d.src
-            {
-                *s = to_slot(ctx, &d.src, true, result);
+        match d.kind {
+            Kind::Full => {
+                if let (Some((src, s)), Some((result, _))) = (&mut self.full, d.loaded)
+                    && *src == d.src
+                {
+                    *s = to_slot(ctx, &d.src, Kind::Full, result);
+                }
+                return;
             }
-            return;
+            Kind::Large => {
+                if let (Some((src, s, _)), Some((result, _))) = (&mut self.large, d.loaded)
+                    && *src == d.src
+                {
+                    *s = to_slot(ctx, &d.src, Kind::Large, result);
+                }
+                return;
+            }
+            Kind::Thumb => {}
         }
         let Some(t) = self.thumbs.get_mut(&d.src) else {
             return;
@@ -497,7 +550,7 @@ impl ImageCache {
         t.checking = false;
         t.checked = now;
         if let Some((result, stamp)) = d.loaded {
-            t.slot = to_slot(ctx, &d.src, false, result);
+            t.slot = to_slot(ctx, &d.src, Kind::Thumb, result);
             t.stamp = stamp;
         }
     }
@@ -536,7 +589,7 @@ impl ImageCache {
             t.checked = now;
             let job = Job {
                 src: src.clone(),
-                full: false,
+                kind: Kind::Thumb,
                 max: Some((THUMB_MAX_W, THUMB_MAX_H)),
                 recheck: Some(t.stamp),
             };
@@ -570,7 +623,7 @@ impl ImageCache {
         self.loads += 1;
         let job = Job {
             src: src.clone(),
-            full: false,
+            kind: Kind::Thumb,
             max: Some((THUMB_MAX_W, THUMB_MAX_H)),
             recheck: None,
         };
@@ -609,14 +662,54 @@ impl ImageCache {
         let side = full_side(ctx);
         let job = Job {
             src: src.clone(),
-            full: true,
+            kind: Kind::Full,
             max: Some((side, side)),
             recheck: None,
         };
+        self.big_loads += 1;
         if self.dispatch(ctx, job).is_err() {
             self.full = Some((src.clone(), Slot::Failed("the image reader stopped".into())));
         }
         self.full.as_ref().map_or(Slot::Pending, |(_, s)| s.clone())
+    }
+
+    /// The side panel's large picture for `src` (replaces the one held before), no larger than
+    /// [`large_side`]. Its own slot: an open enlarged view never evicts it, nor it the view.
+    /// Call only while it is drawn; it is freed once a frame passes without a call.
+    pub fn large(&mut self, ctx: &egui::Context, src: &ImageSrc) -> Slot {
+        let frame = self.frame;
+        if let Some((held, s, drawn)) = &mut self.large
+            && held == src
+        {
+            *drawn = frame;
+            return s.clone();
+        }
+        let first = match src {
+            ImageSrc::Unreadable(why) => Slot::Failed(why.clone()),
+            _ => Slot::Pending,
+        };
+        self.large = Some((src.clone(), first.clone(), frame));
+        if matches!(first, Slot::Failed(_)) {
+            return first;
+        }
+        let side = large_side(ctx);
+        let job = Job {
+            src: src.clone(),
+            kind: Kind::Large,
+            max: Some((side, side)),
+            recheck: None,
+        };
+        self.big_loads += 1;
+        if self.dispatch(ctx, job).is_err() {
+            self.large = Some((
+                src.clone(),
+                Slot::Failed("the image reader stopped".into()),
+                frame,
+            ));
+        }
+        self.large
+            .as_ref()
+            .map_or(Slot::Pending, |(_, s, _)| s.clone())
     }
 
     /// Close the enlarged view and free its pixels.
@@ -645,12 +738,12 @@ fn schedule_recheck(ctx: &egui::Context, src: &ImageSrc, t: &Thumb, now: Instant
 fn to_slot(
     ctx: &egui::Context,
     src: &ImageSrc,
-    full: bool,
+    kind: Kind,
     r: Result<egui::ColorImage, String>,
 ) -> Slot {
     match r {
         Ok(img) => {
-            let name = format!("{}:{src:?}", if full { "full" } else { "thumb" });
+            let name = format!("{kind:?}:{src:?}");
             Slot::Ready(ctx.load_texture(name, img, egui::TextureOptions::LINEAR))
         }
         Err(why) => Slot::Failed(why),

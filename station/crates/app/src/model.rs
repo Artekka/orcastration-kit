@@ -81,6 +81,20 @@ pub enum ChatItem {
     Notice { summary: String, body: String },
 }
 
+/// A picture an agent gave the human, for the panel's Sent tab.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SentPicture {
+    /// The same reference the chat shows (a reply's picture is hidden when missing; a sent one
+    /// shows "image unavailable").
+    pub image: Image,
+    /// Unix seconds of the chat item it came from.
+    pub time: Option<i64>,
+    /// The `SendUserFile` caption, else the reply's first line.
+    pub caption: Option<String>,
+    /// Sent with `SendUserFile` (not only named in a reply).
+    pub sent_file: bool,
+}
+
 /// What a `SendUserFile` call sent, besides its pictures (those are the call's `images`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sent {
@@ -103,6 +117,9 @@ pub struct Agent {
     pub items: Vec<ChatItem>,
     /// claude.ai pages this agent published, newest first.
     pub pages: Vec<crate::pages::Page>,
+    /// Pictures this agent gave the human (sent with `SendUserFile` or named by full path in a
+    /// reply), one per file, newest first: the panel's Sent tab.
+    pub sent: Vec<SentPicture>,
     /// Where the prompt box would send. A hint: the bridge re-checks at send time.
     pub target: Target,
     /// The question its terminal shows, from the session the prompt box targets. A
@@ -280,6 +297,7 @@ mod tests {
             turn_started: None,
             items: vec![],
             pages: vec![],
+            sent: vec![],
             target: Target::default(),
             question: None,
         }

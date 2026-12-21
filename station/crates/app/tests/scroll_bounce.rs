@@ -75,6 +75,7 @@ fn agent(items: Vec<ChatItem>) -> ViewModel {
                 turn_started: None,
                 items,
                 pages: vec![],
+                sent: vec![],
                 target: Default::default(),
                 question: None,
             }],

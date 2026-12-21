@@ -1194,6 +1194,72 @@ fn reply_pictures_are_hidden_when_missing_and_wsl_paths_of_any_distro_name_resol
     assert_eq!(images[1].name, "b.png");
 }
 
+/// Path, time, caption and sent-file flag of one Sent tab entry.
+type SentRow<'a> = (Option<&'a str>, Option<i64>, Option<&'a str>, bool);
+
+/// The Sent tab's list, built from a thread: newest first, one entry per file, and a file a
+/// `SendUserFile` call sent keeps that call's caption when a later reply names it again.
+#[test]
+fn a_thread_maps_to_sent_pictures_newest_first_one_per_file() {
+    let file = |p: &str| ImageRef::File { path: p.into() };
+    let send = ItemKind::ToolCall(ToolCall {
+        id: "s".into(),
+        name: "SendUserFile".into(),
+        message_id: None,
+        summary: "Sent 2 files".into(),
+        input: String::new(),
+        input_truncated: false,
+        result: None,
+        images: vec![file("/x/a.png"), file("/x/shared.png")],
+        sent: Some(Box::new(observatory_core::SentFiles {
+            caption: Some("first send".into()),
+            others: vec![],
+        })),
+    });
+    let reply = |text: &str, path: &str| ItemKind::AssistantText {
+        message_id: None,
+        text: text.into(),
+        images: vec![file(path)],
+    };
+    let mut ada = session("ada-1", Some("Ada"), 40, 10);
+    ada.items = vec![
+        item(30, send),
+        item(20, reply("Here is b", "/x/b.png")),
+        item(10, reply("The shared one again", "/x/shared.png")),
+    ];
+    let lines = vec![hello(), full("my-app", &ada)];
+    let (sh, _) = feed(&lines);
+    let g = sh.lock().unwrap();
+    let vm = g.state.view_model(&Seats::default(), NOW, utc_offset);
+    let agent = vm.projects[0]
+        .agents
+        .iter()
+        .find(|a| a.name == "Ada")
+        .expect("Ada mapped");
+    let got: Vec<SentRow> = agent
+        .sent
+        .iter()
+        .map(|p| {
+            (
+                p.image.path.as_deref(),
+                p.time,
+                p.caption.as_deref(),
+                p.sent_file,
+            )
+        })
+        .collect();
+    let at = |min_ago: i64| Some(NOW - min_ago * 60);
+    assert_eq!(
+        got,
+        vec![
+            (Some("/x/shared.png"), at(10), Some("first send"), true),
+            (Some("/x/b.png"), at(20), Some("Here is b"), false),
+            (Some("/x/a.png"), at(30), Some("first send"), true),
+        ],
+        "newest first, one entry per file, the send's caption kept"
+    );
+}
+
 /// A live update that inserts a project before the one whose Visuals are shown keeps
 /// that project's Visuals selected (by name), not the index it used to have.
 #[test]

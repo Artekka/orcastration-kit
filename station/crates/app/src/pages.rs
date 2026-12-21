@@ -1,5 +1,5 @@
 //! Pages: the claude.ai pages agents published, listed in the right-hand panel beside the
-//! chat (tabs: Pages, Visuals). A "Pages N" button in the top bar opens and closes it. A click on an entry asks the system
+//! chat (tabs: Pages, Visuals, Sent — the last in `sent.rs`). A "Pages N" button in the top bar opens and closes it. A click on an entry asks the system
 //! to open the page in the normal browser (`ctx.open_url`; eframe's `links` feature hands it to
 //! the OS); nothing is ever shown inside the app.
 
@@ -64,6 +64,8 @@ pub enum Tab {
     #[default]
     Pages,
     Visuals,
+    /// The pictures the agent gave the human.
+    Sent,
 }
 
 /// Whether the panel is open, what it lists, and how wide the user made it.
@@ -146,10 +148,11 @@ pub fn empty_text(agent: &str, whole_project: bool) -> String {
     }
 }
 
-/// A tab in the panel's tab strip. Its accessible name is "<name> tab".
+/// A tab in the panel's tab strip; `label` is its accessible name ("<name> tab").
 fn tab(
     ui: &mut Ui,
     (icon, name, count): (&str, &str, String),
+    label: String,
     on: bool,
     compact: bool,
     pal: Palette,
@@ -166,7 +169,6 @@ fn tab(
             .corner_radius(6.0)
             .min_size(vec2(0.0, 28.0)),
     );
-    let label = format!("{name} tab");
     resp.widget_info(|| WidgetInfo::selected(egui::Role::Tab, true, on, label.clone()));
     resp.clicked()
 }
@@ -176,11 +178,13 @@ pub const FULL_VISUALS_LABEL: &str = "Open Visuals full size";
 
 /// The right-hand panel. Call before the chat's `CentralPanel` so it takes its side first.
 /// Returns true when the Visuals tab asked to show the gallery full-pane.
+#[allow(clippy::too_many_arguments)]
 pub fn panel(
     ui: &mut Ui,
     project: &Project,
     agent: &Agent,
     state: &mut PanelState,
+    sent: &mut crate::sent::SentState,
     now: i64,
     imgs: &mut ImageCache,
     pal: Palette,
@@ -228,15 +232,30 @@ pub fn panel(
                     ui.spacing_mut().item_spacing.x = 4.0;
                     let n = agent.pages.len().to_string();
                     let on = state.tab == Tab::Pages;
-                    if tab(ui, (icons::FILE_TEXT, "Pages", n), on, compact, pal) {
+                    let label = "Pages tab".to_owned();
+                    if tab(ui, (icons::FILE_TEXT, "Pages", n), label, on, compact, pal) {
                         state.tab = Tab::Pages;
                     }
                     if let Some(g) = &project.gallery {
                         let n = crate::view::count_label(g.total as u64);
                         let on = state.tab == Tab::Visuals;
-                        if tab(ui, (icons::IMAGES, "Visuals", n), on, compact, pal) {
+                        let label = "Visuals tab".to_owned();
+                        if tab(ui, (icons::IMAGES, "Visuals", n), label, on, compact, pal) {
                             state.tab = Tab::Visuals;
                         }
+                    }
+                    let n = crate::sent::count(project, agent, state.whole_project, imgs);
+                    let on = state.tab == Tab::Sent;
+                    let label = crate::sent::tab_label(n);
+                    if tab(
+                        ui,
+                        (icons::IMAGES, "Sent", n.to_string()),
+                        label,
+                        on,
+                        compact,
+                        pal,
+                    ) {
+                        state.tab = Tab::Sent;
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let x = ui
@@ -273,6 +292,16 @@ pub fn panel(
             ui.add_space(4.0);
             match state.tab {
                 Tab::Pages => pages_tab(ui, project, agent, state, now, pal),
+                Tab::Sent => crate::sent::tab(
+                    ui,
+                    project,
+                    agent,
+                    &mut state.whole_project,
+                    sent,
+                    now,
+                    imgs,
+                    pal,
+                ),
                 Tab::Visuals => {
                     if let Some(g) = &project.gallery {
                         ui.label(

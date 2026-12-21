@@ -67,6 +67,7 @@ fn agent(
         turn_started: None,
         items: vec![],
         pages: vec![],
+        sent: vec![],
         target: Default::default(),
         question: None,
     }

@@ -165,6 +165,7 @@ fn agent(name: &str, status: Status, target: Target) -> Agent {
         turn_started: None,
         items: vec![],
         pages: vec![],
+        sent: vec![],
         target,
         question: None,
     }
