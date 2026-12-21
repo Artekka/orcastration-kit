@@ -23,11 +23,23 @@ fn screen_fx(name: &str) -> String {
     .unwrap()
 }
 
-/// Shows `screen`; records every call that could type.
+/// Picks the screen from (keys pressed so far, reads since the last key, counting from 1).
+type Script = Rc<dyn Fn(usize, usize) -> String>;
+
+/// Shows `screen` (or what `script` picks); records every call that could type.
 #[derive(Clone, Default)]
 struct Fake {
     screen: Rc<RefCell<String>>,
     typed: Rc<RefCell<Vec<String>>>,
+    script: Rc<RefCell<Option<Script>>>,
+    reads_since_key: Rc<RefCell<usize>>,
+}
+
+impl Fake {
+    fn pressed(&self, what: String) {
+        self.typed.borrow_mut().push(what);
+        *self.reads_since_key.borrow_mut() = 0;
+    }
 }
 
 impl Terminal for Fake {
@@ -43,18 +55,25 @@ impl Terminal for Fake {
     }
     fn discard(&mut self, _b: &str) {}
     fn paste(&mut self, p: &str, _b: &str) -> Result<(), String> {
-        self.typed.borrow_mut().push(format!("paste {p}"));
+        self.pressed(format!("paste {p}"));
         Ok(())
     }
     fn enter(&mut self, p: &str) -> Result<(), String> {
-        self.typed.borrow_mut().push(format!("enter {p}"));
+        self.pressed(format!("enter {p}"));
         Ok(())
     }
     fn key(&mut self, p: &str, k: Key) -> Result<(), String> {
-        self.typed.borrow_mut().push(format!("key {p} {k:?}"));
+        self.pressed(format!("key {p} {k:?}"));
         Ok(())
     }
     fn screen(&mut self, _p: &str) -> Result<String, String> {
+        *self.reads_since_key.borrow_mut() += 1;
+        if let Some(script) = self.script.borrow().as_ref() {
+            return Ok(script(
+                self.typed.borrow().len(),
+                *self.reads_since_key.borrow(),
+            ));
+        }
         Ok(self.screen.borrow().clone())
     }
 }
@@ -281,4 +300,58 @@ fn a_sets_review_screen_is_read_as_its_own_card() {
     // A single question's review (passed through inside one answer) is not a card.
     let (_b, _f, single) = rig("multi-review", &reg);
     assert_eq!(single, None);
+}
+
+/// `list-open` after one Down: the cursor on Beta. Derived from the capture by moving the cursor
+/// mark (no separate capture of this screen).
+fn list_on_beta() -> String {
+    let open = screen_fx("list-open");
+    let moved = open
+        .replace("\u{276f} 1. Alpha", "  1. Alpha")
+        .replace("  2. Beta", "\u{276f} 2. Beta");
+    assert_ne!(moved, open, "non-vacuity: the cursor mark moved");
+    moved
+}
+
+/// Answers Beta (Down, then Enter). After the Down the screen shows the expected change; on the
+/// read right before the Enter it shows `before_enter` instead. Returns the result and every key.
+fn answer_beta_with_a_change_before_enter(before_enter: String) -> (AnswerResult, Vec<String>) {
+    let reg = Reg::new("waiting", Some("input needed"), 77);
+    let (mut b, fake, q) = rig("list-open", &reg);
+    let fp = q.expect("the question rides in the status").fingerprint;
+    let open = screen_fx("list-open");
+    let on_beta = list_on_beta();
+    *fake.script.borrow_mut() = Some(Rc::new(move |keys, read| match (keys, read) {
+        (0, _) => open.clone(),
+        // The after-key check reads first and sees the cursor on Beta ...
+        (1, 1) => on_beta.clone(),
+        // ... then, before the Enter, the screen is no longer what that plan was made from.
+        _ => before_enter.clone(),
+    }));
+    let r = answer(&mut b, &fp, &["Beta"]);
+    let typed = fake.typed.borrow().clone();
+    (r, typed)
+}
+
+#[test]
+fn a_cursor_moved_at_the_terminal_between_keys_stops_before_the_next_key() {
+    // Someone pressed Up at the terminal: the same question, but its next key would differ.
+    let (r, typed) = answer_beta_with_a_change_before_enter(screen_fx("list-open"));
+    assert_eq!(typed, ["key %1 Down"], "nothing after the first key");
+    assert!(
+        matches!(&r, AnswerResult::Uncertain { reason, .. } if reason.contains("screen changed")),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn another_question_between_keys_stops_before_the_next_key() {
+    // A different question whose next key would be the same Enter: only the question check stops it.
+    let other = list_on_beta().replace("Pick one", "Pick two");
+    let (r, typed) = answer_beta_with_a_change_before_enter(other);
+    assert_eq!(typed, ["key %1 Down"], "nothing after the first key");
+    assert!(
+        matches!(&r, AnswerResult::Uncertain { reason, .. } if reason.contains("Another question")),
+        "{r:?}"
+    );
 }
