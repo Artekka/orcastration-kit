@@ -3,7 +3,9 @@
 //! (read-only, downscaled, LRU-capped), opens the largest image enlarged and closes it, printing
 //! the process RSS after each step.
 //!
-//!     cargo run --release -p observatory-app --example rss_probe -- <frames.jsonl>
+//!     bash scripts/cargo-q.sh run --release -p observatory-app --example rss_probe -- <frames.jsonl>
+//!
+//! (`scripts/cargo-q.sh` = the project toolchain + a host-wide build slot; never a bare `cargo`.)
 
 use observatory_app::images::{ImageCache, Slot};
 use observatory_app::live::{LiveState, Seats, utc_offset};

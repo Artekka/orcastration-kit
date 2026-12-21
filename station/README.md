@@ -121,8 +121,15 @@ bash scripts/deploy.sh --install-root /mnt/<drive>/Apps/OrcastrationStation
 `deploy.sh` has no default install folder: pass `--install-root`, set `OBSERVATORY_INSTALL_ROOT`, put
 `install_root=<dir>` in `~/.config/observatory/deploy.conf`, or let it ask in a terminal. It refuses a dirty `station/` folder (the rest of the repository is not checked), a commit whose `station/` folder isn't
 on `origin/main` (`--allow-unlanded` overrides), and any gate run whose last line isn't
-`GATE PASS (<N> tests)`. It runs the gate through the kit's `scripts/gate-throttle.sh` when it finds one,
-either in this folder or at the repository root.
+`GATE PASS (<N> tests)`.
+
+Builds are bounded for a machine several sessions share. `gate.sh` and `scripts/cargo-q.sh <cargo
+args>` (one cargo command) wait for a host-wide slot of the kit's `gate-throttle.sh` (`$OBS_THROTTLE`,
+this folder's `scripts/`, or the repository root's `scripts/`; with none they run unthrottled and say
+so). Each cargo run uses at most 6 parallel jobs (`OBSERVATORY_BUILD_JOBS`; a `CARGO_BUILD_JOBS` you
+set wins). If sccache is installed under the Rust dir
+(`cargo install sccache --locked --no-default-features --root $OBSERVATORY_RUST_DIR/sccache`), trees
+share compiled third-party crates; `OBSERVATORY_SCCACHE=0` turns it off.
 
 App options: `observatory [--demo] [--bridge <path>] [--seats <A,B,…>]`. `OBSERVATORY_SEATS` does the same
 as `--seats`.

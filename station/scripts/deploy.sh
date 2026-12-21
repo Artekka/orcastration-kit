@@ -27,7 +27,7 @@
 # it) fails loudly and leaves the old one intact.
 #
 # Test hook: DEPLOY_GATE_CMD (one shell command, run with bash -c) replaces the slow gate, and is
-# honoured ONLY when --install-root and --bridge-dir both resolve under $HOME, not under /mnt/ (drvfs is
+# honored ONLY when --install-root and --bridge-dir both resolve under $HOME, not under /mnt/ (drvfs is
 # case-insensitive, so no string compare is safe there), and the bridge dir is not its real default.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -145,10 +145,7 @@ if [ -n "${DEPLOY_GATE_CMD:-}" ]; then
     hook_refusal="DEPLOY_GATE_CMD is a test hook and cannot replace the gate for the real bridge dir $DEFAULT_BRIDGE_DIR (pass --bridge-dir)"
   fi
 else
-  # The kit's gate-throttle.sh: this tree's own copy, else the repo root's, else none.
-  THROTTLE=scripts/gate-throttle.sh
-  [ -f "$THROTTLE" ] || THROTTLE="$(git rev-parse --show-toplevel)/scripts/gate-throttle.sh"
-  if [ -f "$THROTTLE" ]; then GATE=(bash "$THROTTLE" bash scripts/gate.sh --release); else GATE=(bash scripts/gate.sh --release); fi
+  GATE=(bash scripts/gate.sh --release)   # gate.sh queues itself (env.sh obs_queue)
   GATE_SHOWN="${GATE[*]}"
   hook_refusal=""
 fi
@@ -176,7 +173,7 @@ fi
 
 # ---------------------------------------------------------------- 3. release builds
 step "3. release builds"
-run cargo build --release --locked --target x86_64-pc-windows-gnu -p observatory-app
+run bash scripts/cargo-q.sh build --release --locked --target x86_64-pc-windows-gnu -p observatory-app
 [ "$DRY" = 1 ] || [ -f "$EXE_BUILT" ] || die "built exe not found at $EXE_BUILT"
 BRIDGE_BUILT=""
 if [ -d crates/bridge ]; then
@@ -190,7 +187,7 @@ for p in m["packages"]:
 ' | sed -n '1p;2p' | paste -sd' ')"
   read -r BRIDGE_PKG BRIDGE_BIN <<<"$BRIDGE_BIN"
   [ -n "${BRIDGE_BIN:-}" ] || die "crates/bridge exists but cargo reports no binary target in it"
-  run cargo build --release --locked -p "$BRIDGE_PKG" --bin "$BRIDGE_BIN"
+  run bash scripts/cargo-q.sh build --release --locked -p "$BRIDGE_PKG" --bin "$BRIDGE_BIN"
   BRIDGE_BUILT="$CARGO_TARGET_DIR/release/$BRIDGE_BIN"
   [ "$DRY" = 1 ] || [ -f "$BRIDGE_BUILT" ] || die "built bridge not found at $BRIDGE_BUILT"
 else

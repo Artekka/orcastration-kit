@@ -25,6 +25,14 @@ base64 = "0.22"
 notify = { version = "8", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
+# Dev/test builds: line tables only for the workspace's own crates (panics and backtraces keep file:line),
+# no debug info for third-party libraries. Smaller build dirs, less to link.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 opt-level = "s"
 lto = true

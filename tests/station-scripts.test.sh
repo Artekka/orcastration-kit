@@ -20,7 +20,7 @@ GIT="git -c user.name=t -c user.email=t@example.com"
 git init -q --bare -b main "$SB/origin.git"
 git clone -q "$SB/origin.git" "$SB/main" 2>/dev/null
 mkdir -p "$SB/main/station/scripts"
-cp "$ROOT/station/scripts/deploy.sh" "$ROOT/station/scripts/env.sh" "$ROOT/station/scripts/lib-shortcut.sh" "$ROOT/station/scripts/lib-install.sh" "$SB/main/station/scripts/"
+cp "$ROOT/station/scripts/deploy.sh" "$ROOT/station/scripts/env.sh" "$ROOT/station/scripts/cargo-q.sh" "$ROOT/station/scripts/lib-shortcut.sh" "$ROOT/station/scripts/lib-install.sh" "$SB/main/station/scripts/"
 printf '[workspace.package]\nversion = "9.9.9"\n' > "$SB/main/station/Cargo.toml"
 echo kit > "$SB/main/README.md"
 ( cd "$SB/main" && git add -A && $GIT commit -qm init && git push -q origin HEAD:main && git fetch -q origin ) 2>/dev/null
@@ -121,7 +121,7 @@ real 'touch new-file.txt; echo "GATE PASS (3 tests)"'
 echo "$OUT" | grep -q 'the Station folder became dirty during the gate' && ok || bad "9 the refusal does not name the Station folder: $OUT"
 real 'echo "GATE PASS (3 tests)"'
 grep -c -- 'cargo build --release --locked' "$STAND_LOG" | grep -qx 1 && ok || bad "9 the app build did not pass --locked: $(cat "$STAND_LOG")"
-[ "$(grep -c 'cargo build.*--locked' "$ROOT/station/scripts/deploy.sh")" -eq 2 ] && ok || bad "9 deploy.sh does not pass --locked on both cargo build lines"
+[ "$(grep -c 'cargo-q.sh build.*--locked' "$ROOT/station/scripts/deploy.sh")" -eq 2 ] && ok || bad "9 deploy.sh does not pass --locked on both cargo build lines"
 
 # 11. the workflow pins what must not float: the Rust version, and the cargo-audit install that survives a cache hit
 W="$ROOT/.github/workflows/test.yml"
