@@ -86,6 +86,8 @@ pub struct Selection<'a> {
     /// Index of the project whose Visuals fill the main pane.
     pub visuals: &'a mut Option<usize>,
     pub panel: &'a mut crate::pages::PanelState,
+    /// The Performance view fills the main pane.
+    pub performance: &'a mut bool,
 }
 
 /// Accessible name of a project's folder row; a click folds or unfolds the group.
@@ -107,6 +109,7 @@ pub fn sidebar(ui: &mut Ui, vm: &ViewModel, sel: Selection<'_>, now: i64, pal: P
         agent: selected,
         visuals,
         panel,
+        performance,
     } = sel;
     let theme = ui.ctx().theme();
     ui.add_space(8.0);
@@ -148,7 +151,9 @@ pub fn sidebar(ui: &mut Ui, vm: &ViewModel, sel: Selection<'_>, now: i64, pal: P
                     && in_project
                     && panel.open
                     && panel.tab == crate::pages::Tab::Visuals);
+            let on = on && !*performance;
             if visuals_row(ui, p, g, on, pal).clicked() {
+                *performance = false;
                 // The side panel's Visuals tab shows the selected agent's project: stay on an
                 // agent of this project (its seat first), or show the gallery full-pane when
                 // the project has no agents to stand on.
@@ -180,14 +185,52 @@ pub fn sidebar(ui: &mut Ui, vm: &ViewModel, sel: Selection<'_>, now: i64, pal: P
                 } else {
                     SIBLING_INDENT
                 };
-            let is_selected = visuals.is_none() && *selected == Some(r);
+            let is_selected = visuals.is_none() && !*performance && *selected == Some(r);
             if agent_row(ui, a, is_selected, indent, now, pal, theme).clicked() {
                 *selected = Some(r);
                 *visuals = None;
+                *performance = false;
             }
         }
         ui.add_space(4.0);
     }
+    ui.add_space(6.0);
+    if performance_row(ui, *performance, pal).clicked() {
+        *performance = true;
+        *visuals = None;
+    }
+}
+
+/// The "Performance" row under the project list.
+fn performance_row(ui: &mut Ui, is_selected: bool, pal: Palette) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+    resp.widget_info(|| {
+        WidgetInfo::selected(
+            egui::Role::Button,
+            true,
+            is_selected,
+            crate::perf::ROW_LABEL,
+        )
+    });
+    row_bg(ui, rect, is_selected, resp.hovered(), pal);
+    let painter = ui.painter();
+    let x = rect.left() + 6.0;
+    let cy = rect.center().y;
+    painter.text(
+        pos2(x, cy),
+        Align2::LEFT_CENTER,
+        icons::GAUGE,
+        icon_font(16.0),
+        pal.weak,
+    );
+    painter.text(
+        pos2(x + 24.0, cy),
+        Align2::LEFT_CENTER,
+        "Performance",
+        FontId::new(14.0, bold_family()),
+        pal.text,
+    );
+    resp
 }
 
 /// The strip at the bottom of the sidebar: where the data comes from.

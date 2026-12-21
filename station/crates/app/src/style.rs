@@ -21,6 +21,7 @@ pub mod icons {
     pub const CARET_RIGHT: &str = "\u{E13A}";
     pub const CHAT_TEXT: &str = "\u{E17A}";
     pub const FILE_TEXT: &str = "\u{E23A}";
+    pub const GAUGE: &str = "\u{E628}";
     pub const FOLDER_SIMPLE: &str = "\u{E25A}";
     pub const FOLDER_OPEN: &str = "\u{E256}";
     pub const FOLDER_SIMPLE_USER: &str = "\u{EB60}";

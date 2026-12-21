@@ -44,6 +44,7 @@ use crate::config::Config;
 use crate::discover::{self, Found};
 use crate::liveness::{self, LiveProc};
 use crate::paste_store;
+use crate::perf::{self, PerfWatch};
 use crate::realpath::Resolver;
 use crate::screen;
 use crate::tail::{Changes, Tail};
@@ -107,6 +108,8 @@ pub struct Bridge<W: Write> {
     paste_dir: Option<paste_store::PasteDir>,
     /// Picture paths behind symlinks → their real paths (see [`crate::realpath`]).
     real: Resolver,
+    /// What each agent costs, sampled only while the app asks.
+    pub perf: PerfWatch,
 }
 
 impl<W: Write> Bridge<W> {
@@ -124,6 +127,37 @@ impl<W: Write> Bridge<W> {
             parent: Box::new(liveness::parent_of),
             paste_dir: None,
             real: Resolver::new(),
+            perf: PerfWatch::default(),
+        }
+    }
+
+    /// Start or stop the `perf` frames. Starting takes the agents from a fresh liveness scan, so
+    /// the first sample does not wait for the next periodic one.
+    pub fn set_perf(&mut self, on: bool) {
+        if on
+            && !self.perf.is_on()
+            && let Some(procs) = (self.scan)(&self.claude_dir)
+        {
+            self.perf.roots = perf::roots_of(&procs);
+        }
+        self.perf.set(on, Instant::now());
+    }
+
+    /// The app's requests ended (its stdin closed): nobody is looking, so stop sampling.
+    pub fn on_requests_closed(&mut self) {
+        self.perf.set(false, Instant::now());
+    }
+
+    /// When the next `perf` frame is due (`None` while off).
+    pub fn perf_due(&self) -> Option<Instant> {
+        self.perf.due()
+    }
+
+    /// Send a `perf` frame if one is due at `now`.
+    pub fn perf_tick(&mut self, now: Instant) -> io::Result<()> {
+        match self.perf.tick(now) {
+            Some(agents) => self.send(Frame::Perf { agents }),
+            None => Ok(()),
         }
     }
 
@@ -179,6 +213,14 @@ impl<W: Write> Bridge<W> {
                     ),
                 }
                 return self.send(Frame::AnswerResult { id, result });
+            }
+            Ok(Request::Perf { on }) => {
+                eprintln!(
+                    "observatory-bridge: performance numbers {}",
+                    if on { "on" } else { "off" }
+                );
+                self.set_perf(on);
+                return Ok(());
             }
             Err(e) => {
                 let head: String = line.chars().take(80).collect();
@@ -498,6 +540,7 @@ impl<W: Write> Bridge<W> {
         let Some(procs) = (self.scan)(&self.claude_dir) else {
             return Ok(()); // no process data on this platform: stays Unknown
         };
+        self.perf.roots = perf::roots_of(&procs);
         let mut questions = self.read_questions(&procs);
         let now = liveness::assign(
             self.tails

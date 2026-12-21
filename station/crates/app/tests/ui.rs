@@ -277,11 +277,12 @@ fn assert_pane_fits(h: &Harness<'_, ObservatoryApp>, tag: &str) -> usize {
     let app = h.state();
     let clip = app.chat_viewport.expect("chat pane was drawn");
     let now = app.clock.now();
-    // The sidebar, named: its title, "Projects", folder rows, agent rows, and the footer (the
-    // connection's icon and words, the version).
+    // The sidebar, named: its title, "Projects", folder rows, agent rows, the Performance entry,
+    // and the footer (the connection's icon and words, the version).
     let mut sidebar = vec![
         "Observatory".to_owned(),
         "Projects".to_owned(),
+        observatory_app::perf::ROW_LABEL.to_owned(),
         observatory_app::style::icons::PLUG.to_owned(),
         "Demo data".to_owned(),
         concat!("v", env!("CARGO_PKG_VERSION")).to_owned(),

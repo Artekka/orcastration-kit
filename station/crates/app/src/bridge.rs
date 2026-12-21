@@ -426,6 +426,40 @@ impl LiveSource {
         }
     }
 
+    /// Ask the bridge to start (`on`) or stop sending what each agent costs.
+    /// Stopping also forgets the last numbers, so a reopened view never shows stale ones.
+    pub fn perf_watch(&self, on: bool) -> Result<Sent, String> {
+        {
+            // Before the request goes out, so the first frame back is kept.
+            let mut sh = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            sh.state.perf_wanted = on;
+            if !on {
+                sh.state.perf = None;
+            }
+        }
+        self.write_request(|_| Request::Perf { on })
+    }
+
+    /// The Performance view's agent lines (`None` before the bridge's first numbers).
+    pub fn perf_rows(&self) -> Option<Vec<crate::perf::ProjectRows>> {
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .state
+            .perf_rows()
+    }
+
+    /// The current connection's number: it moves on every (re)start.
+    pub fn epoch(&self) -> u64 {
+        self.shared.lock().unwrap_or_else(|e| e.into_inner()).epoch
+    }
+
+    /// Connected, greeted, and speaking this app's protocol.
+    pub fn is_live(&self) -> bool {
+        let g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        g.conn == Conn::Live && g.state.refused.is_none()
+    }
+
     /// The answer to `sent`, taken (a second call says `Waiting` or `Lost`).
     pub fn reply(&self, sent: Sent) -> Reply {
         let mut g = self.shared.lock().unwrap_or_else(|e| e.into_inner());

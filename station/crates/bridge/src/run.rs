@@ -20,6 +20,8 @@ enum Msg {
     Fs(notify::Result<notify::Event>),
     Gallery(observatory_core::wire::Frame),
     Request(String),
+    /// Stdin closed: the app is gone (or will send nothing more).
+    RequestsClosed,
 }
 
 /// A stdin line longer than this is dropped unread: the longest valid send (its text and its
@@ -40,7 +42,10 @@ fn spawn_stdin(tx: mpsc::Sender<Msg>) {
                     .take(REQUEST_LINE_MAX as u64 + 1)
                     .read_until(b'\n', &mut buf)
                 {
-                    Ok(0) | Err(_) => return,
+                    Ok(0) | Err(_) => {
+                        let _ = tx.send(Msg::RequestsClosed);
+                        return;
+                    }
                     Ok(_) => {}
                 }
                 if buf.last() != Some(&b'\n') {
@@ -53,7 +58,9 @@ fn spawn_stdin(tx: mpsc::Sender<Msg>) {
                         }
                         continue;
                     }
-                    return; // stdin closed mid-line: a partial request is never acted on
+                    // stdin closed mid-line: a partial request is never acted on
+                    let _ = tx.send(Msg::RequestsClosed);
+                    return;
                 }
                 let line = String::from_utf8_lossy(&buf).into_owned();
                 if tx.send(Msg::Request(line)).is_err() {
@@ -124,10 +131,14 @@ pub fn run<W: Write>(bridge: &mut Bridge<W>, once: bool) -> io::Result<()> {
     let pd = bridge.projects_dir();
     loop {
         let now = Instant::now();
-        let wake = bridge.flush_due().map_or(next_live, |d| d.min(next_live));
+        let wake = [bridge.flush_due(), bridge.perf_due()]
+            .into_iter()
+            .flatten()
+            .fold(next_live, Instant::min);
         match rx.recv_timeout(wake.saturating_duration_since(now)) {
             Ok(Msg::Gallery(f)) => bridge.send(f)?,
             Ok(Msg::Request(line)) => bridge.on_request_line(&line)?,
+            Ok(Msg::RequestsClosed) => bridge.on_requests_closed(),
             Ok(Msg::Fs(Ok(ev))) => {
                 if matches!(ev.kind, EventKind::Access(_)) {
                     continue; // our own reads
@@ -153,5 +164,6 @@ pub fn run<W: Write>(bridge: &mut Bridge<W>, once: bool) -> io::Result<()> {
             bridge.refresh_liveness(true)?;
             next_live = now + live_every;
         }
+        bridge.perf_tick(Instant::now())?;
     }
 }

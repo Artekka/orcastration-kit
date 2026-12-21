@@ -23,12 +23,15 @@
 //! - `send_result` answers one [`Request::Send`] by its `id`: `sent` or `refused` with a reason.
 //! - `answer_result` answers one [`Request::Answer`] by its `id`: `answered`, `refused` or
 //!   `uncertain` (with the last screen).
+//! - `perf` is what each running agent costs, sent only while the app asked (`perf` request).
 //!
 //! **The other direction:** the app writes [`Request`] lines (JSON Lines) on the bridge's
 //! stdin. `send`: type `text` into the tmux pane of the live session `session_id`, as the
 //! human's own message, with up to [`IMAGE_MAX_COUNT`] pasted PNG images (`images`, base64,
 //! optional). `answer`: answer the open question of live session `session_id` (sent only on
-//! the card's Submit; see [`crate::question`]). Nothing else is ever accepted:
+//! the card's Submit; see [`crate::question`]). `perf`: start (`on: true`) or stop the `perf`
+//! frames, sent when the Performance view opens or closes (see [`crate::perf`]). Nothing else
+//! is ever accepted:
 //!
 //! ```json
 //! {"cmd":"send","id":7,"session_id":"…","text":"hello\nsecond line"}
@@ -60,7 +63,8 @@ use crate::session::{ChatItem, ImageRef, ItemKind, LineStats, Session, SessionMe
 /// 14: picture files a reply names: `AssistantText.images`.
 /// 15: `.glb` 3D models ride in the same image lists (sent files, reply-text paths).
 /// 16: `ImageRef::File.real` and `GalleryItem.real`: the path with symlinks resolved.
-pub const PROTOCOL: u32 = 16;
+/// 17: what each agent costs: [`Request::Perf`] and `Frame::Perf` ([`crate::perf`]).
+pub const PROTOCOL: u32 = 17;
 
 /// Longest text one [`Request::Send`] may carry, in bytes.
 pub const SEND_MAX_BYTES: usize = 32 * 1024;
@@ -146,6 +150,34 @@ pub enum Frame {
         id: u64,
         result: AnswerResult,
     },
+    /// What each running agent costs right now, heaviest first. Sent about once a second, only
+    /// between the app's [`Request::Perf`] `on` and `off` ([`crate::perf`]).
+    Perf {
+        #[serde(default)]
+        agents: Vec<AgentUsage>,
+    },
+}
+
+/// One running agent's own process plus everything it started, at one sample.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentUsage {
+    /// The agent's own process (its session-registry pid).
+    pub pid: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// The registry's agent name, for an agent the app holds no session of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Share of the CPUs Linux can use (all of the machine's unless `.wslconfig` limits them)
+    /// since the previous sample, 0–100; `None` on the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_pct: Option<f32>,
+    /// Resident memory of all its processes (shared pages counted in each).
+    #[serde(default)]
+    pub memory_bytes: u64,
+    /// Its processes, its own included.
+    #[serde(default)]
+    pub processes: u32,
 }
 
 /// What happened to one send.
@@ -182,6 +214,8 @@ pub enum Request {
         session_id: String,
         answer: Answer,
     },
+    /// The Performance view opened (`on`) or closed: start or stop `perf` frames.
+    Perf { on: bool },
 }
 
 impl Request {

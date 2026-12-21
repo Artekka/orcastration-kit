@@ -10,6 +10,7 @@ pub mod markdown;
 pub mod model;
 pub mod model3d;
 pub mod pages;
+pub mod perf;
 pub mod prompt;
 pub mod question_card;
 pub mod sent;
@@ -65,6 +66,8 @@ pub struct ObservatoryApp {
     pub questions: question_card::QuestionState,
     /// "Restart to update": this build against the installed one.
     pub update: update::UpdateState,
+    /// The Performance view and its samplers.
+    pub perf: perf::PerfState,
 }
 
 /// The live feed and how to map it.
@@ -91,6 +94,7 @@ impl ObservatoryApp {
             header_full_width: 0.0,
             questions: question_card::QuestionState::default(),
             update: update::UpdateState::default(),
+            perf: perf::PerfState::default(),
         }
     }
 
@@ -244,10 +248,27 @@ impl ObservatoryApp {
                         agent: &mut self.selected,
                         visuals: &mut self.visuals,
                         panel: &mut self.pages,
+                        performance: &mut self.perf.open,
                     };
                     view::sidebar(ui, &self.vm, sel, now, pal);
                 });
             });
+
+        // Samplers run only while the view is open; closing it stops both.
+        self.perf
+            .sync(ui.ctx(), self.live.as_ref().map(|l| &l.source));
+        if self.perf.open {
+            let rows = self.live.as_ref().and_then(|l| l.source.perf_rows());
+            CentralPanel::default()
+                .frame(Frame::central_panel(ui.style()).inner_margin(Margin::symmetric(18, 0)))
+                .show(ui, |ui| {
+                    ScrollArea::vertical()
+                        .auto_shrink(false)
+                        .show(ui, |ui| perf::view(ui, &self.perf, rows.as_deref(), pal));
+                });
+            ui.ctx().request_repaint_after(perf::SAMPLE_EVERY / 2);
+            return;
+        }
 
         if let Some(pi) = self.visuals {
             let project = &self.vm.projects[pi];

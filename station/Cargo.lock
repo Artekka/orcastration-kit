@@ -2170,6 +2170,7 @@ dependencies = [
  "pulldown-cmark",
  "serde_json",
  "webbrowser",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

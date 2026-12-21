@@ -15,6 +15,7 @@ pub mod fsro;
 pub mod gallery;
 pub mod liveness;
 pub mod paste_store;
+pub mod perf;
 pub mod realpath;
 pub mod run;
 pub mod screen;

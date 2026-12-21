@@ -25,6 +25,7 @@
 //! | most recently active non-gone session with `status.tmux` | `Agent.target = Tmux { session_id }` (else `NotInTmux` / `NoLiveSession`) |
 //! | `Frame::SendResult { id, result }` | held in [`LiveState::replies`] for the prompt box (not in the model) |
 //! | `Frame::AnswerResult { id, result }` | held in [`LiveState::answer_replies`] for the question card |
+//! | `Frame::Perf { agents }` | held in [`LiveState::perf`] for the Performance view (not in the model) |
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -136,6 +137,11 @@ pub struct LiveState {
     pub replies: BTreeMap<u64, SendResult>,
     /// Answers to this run's question answers, by request id (taken by the question card).
     pub answer_replies: BTreeMap<u64, observatory_core::question::AnswerResult>,
+    /// The bridge's latest `perf` frame; cleared when the view stops asking.
+    pub perf: Option<Vec<wire::AgentUsage>>,
+    /// The view asked for `perf` frames (`perf on` sent, no `perf off` since): one arriving
+    /// while this is false is late and dropped, so old numbers never flash on the next open.
+    pub perf_wanted: bool,
 }
 
 impl LiveState {
@@ -163,6 +169,7 @@ impl LiveState {
             self.galleries.clear();
             self.replies.clear();
             self.answer_replies.clear();
+            self.perf = None;
             self.greeted = true;
             self.distro = distro;
             self.seats = seats;
@@ -238,7 +245,35 @@ impl LiveState {
                 self.answer_replies.insert(id, result);
                 true
             }
+            // Read straight from here by the Performance view, which repaints itself: the
+            // sidebar and chat model need no rebuild for it.
+            Frame::Perf { agents } => {
+                if self.perf_wanted {
+                    self.perf = Some(agents);
+                }
+                false
+            }
         }
+    }
+
+    /// The project and sidebar name of the agent whose session is `session_id`.
+    pub fn name_of(&self, session_id: &str) -> Option<(String, String)> {
+        let (project, s) = self.sessions.get(session_id)?;
+        let key = ThreadKey {
+            project: project.clone(),
+            agent: s
+                .meta
+                .agent_name
+                .clone()
+                .unwrap_or_else(|| format!("session:{}", s.meta.session_id)),
+        };
+        Some((project.clone(), display_name(&key, Some(s))))
+    }
+
+    /// The Performance view's agent lines from the latest `perf` frame (`None` before one).
+    pub fn perf_rows(&self) -> Option<Vec<crate::perf::ProjectRows>> {
+        let agents = self.perf.as_ref()?;
+        Some(crate::perf::group(agents, |sid| self.name_of(sid)))
     }
 
     /// Parse and apply one line. A bad line or an unknown frame is skipped (false).

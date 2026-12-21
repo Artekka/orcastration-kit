@@ -9,6 +9,7 @@
 
 pub mod lines;
 pub mod pages;
+pub mod perf;
 pub mod project;
 pub mod question;
 pub mod record;
