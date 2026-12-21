@@ -65,24 +65,9 @@ impl Thread {
             .max()
     }
 
-    /// Put the sessions in thread order: by last activity, so the session that wrote most
-    /// recently is last and its newest items end the thread, even when a short session started
-    /// and ended inside a long one. Ties break on first activity, then session id
-    /// (deterministic); a session with no timestamps sorts first. The ONE ordering rule: the
-    /// app's live view calls this too.
+    /// Put the sessions in thread order ([`session_order`]). The app's live view calls this too.
     pub fn sort_sessions(&mut self) {
-        self.sessions.sort_by(|a, b| {
-            (
-                a.meta.last_activity_ms,
-                a.meta.first_activity_ms,
-                &a.meta.session_id,
-            )
-                .cmp(&(
-                    b.meta.last_activity_ms,
-                    b.meta.first_activity_ms,
-                    &b.meta.session_id,
-                ))
-        });
+        self.sessions.sort_by(session_order);
     }
 
     /// All items of all sessions in order, with a restart divider between sessions.
@@ -99,6 +84,25 @@ impl Thread {
         }
         out
     }
+}
+
+/// Thread order of two sessions of one thread: by last activity, so the session that wrote most
+/// recently is last and its newest items end the thread, even when a short session started and
+/// ended inside a long one. Ties break on first activity, then session id
+/// (deterministic); a session with no timestamps sorts first. The ONE ordering rule:
+/// [`Thread::sort_sessions`] and the bridge's liveness fallback (its `max_by` = the thread's
+/// last session) both use it.
+pub fn session_order(a: &Session, b: &Session) -> std::cmp::Ordering {
+    (
+        a.meta.last_activity_ms,
+        a.meta.first_activity_ms,
+        &a.meta.session_id,
+    )
+        .cmp(&(
+            b.meta.last_activity_ms,
+            b.meta.first_activity_ms,
+            &b.meta.session_id,
+        ))
 }
 
 fn key_for(s: &Session, project: &str) -> ThreadKey {

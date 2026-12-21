@@ -101,6 +101,7 @@ impl Reg {
             tmux: Some("s:@1.%1".into()),
             waiting_for: waiting_for.map(str::to_owned),
             status_updated_at: Some(stamp),
+            ..Default::default()
         })))
     }
 }
