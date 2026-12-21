@@ -1,0 +1,15 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway
+❯ 1. a prompt echo that looks like a row
+
+[49m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Icon  ☒ Count [38;5;16m[48;5;153m ✔ Submit [38;5;246m[49m →[39m                                                                                                                                            
+
+[1mReview your answers[0m                                                           
+
+ ● Which icon should mark a row with items?                                   
+   [38;5;114m→ (notes only)[39m                                                             
+ ● Where should the count go?                                                 
+   [38;5;114m→ Under the icon
+[39m                                                                                                                                                                  
+[38;5;153m❯[39m [38;5;246m1. [38;5;153mSubmit answers[39m                                                                                                                                             
+  [38;5;246m2. [39mCancel                                                                                                                                                                

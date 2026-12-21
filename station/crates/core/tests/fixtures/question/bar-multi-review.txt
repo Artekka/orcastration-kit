@@ -1,0 +1,13 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway
+❯ 1. a prompt echo that looks like a row
+
+[49m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Panels [38;5;16m[48;5;153m ✔ Submit [38;5;246m[49m →
+
+[1m[39mReview your answers[0m                                                                                                                  
+                                                                                                                                                                      
+ [2m│[0m ● Which of these panels should stay open when the window is resized very narrow and the side panel folds away under the main view area?                                 
+   [38;5;114m→ Notes, Timeline[39m                                                                                                                                                       
+                                                                                                                                                                           
+[38;5;153m❯[39m [38;5;246m1. [38;5;153mSubmit answers[39m                                                                                                                                                        
+  [38;5;246m2. [39mCancel                                               

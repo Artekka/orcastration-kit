@@ -452,9 +452,32 @@ fn parse_review(tabs: Vec<String>, tabs_answered: Vec<bool>, body: &[&str]) -> O
         cursor: None,
     };
     let mut submit_seen = false;
-    for l in body {
+    for &l in body {
         if is_separator(l) {
             break;
+        }
+        // Claude Code 2.1.337 draws a dim gutter beside a long or multi-line question: ` │ ● q`,
+        // then ` │   more of q`, a bare ` │` for a blank line in it. Read ONLY there: a
+        // bar anywhere else is unexpected.
+        if let Some(rest) = l
+            .strip_prefix(" │")
+            .filter(|r| r.is_empty() || r.starts_with(' '))
+        {
+            if let Some(q) = rest.strip_prefix(" ● ") {
+                r.entries.push((q.trim().to_owned(), String::new()));
+                continue;
+            }
+            let t = rest.trim();
+            match r.entries.last_mut() {
+                // More of the question (empty: its blank line): never an answer (`→`), never
+                // after one started or after "Submit answers".
+                Some(e) if e.1.is_empty() && !submit_seen && !t.starts_with('→') => {
+                    e.0.push('\n');
+                    e.0.push_str(t);
+                    continue;
+                }
+                _ => return None,
+            }
         }
         let t = l.trim();
         if t.starts_with(REVIEW_UNANSWERED) {
@@ -571,7 +594,13 @@ fn parse_picker(tabs: Vec<String>, tabs_answered: Vec<bool>, body: &[&str]) -> O
             continue;
         }
         match rows.last_mut() {
-            None => text.push(t),
+            // The question, without the dim `│ ` gutter of a long or multi-line one.
+            // A bare `│` is a blank line of the question.
+            None => text.push(match t.strip_prefix("│ ") {
+                Some(q) if l.starts_with("│ ") => q.trim_start(),
+                _ if l == "│" => "",
+                _ => t,
+            }),
             // Indented continuation: a description or more typed text.
             Some(r) if l.starts_with("     ") && r.kind != RowKind::Chat => {
                 r.detail.push(t.to_owned());

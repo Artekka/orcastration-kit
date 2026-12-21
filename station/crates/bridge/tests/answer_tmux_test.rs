@@ -783,3 +783,61 @@ fn a_question_swapped_mid_sequence_stops_after_that_key() {
         "the new question stays open"
     );
 }
+
+/// A person answering in the terminal: a 2-question set whose first question is long
+/// and multi-line, so Claude Code 2.1.337 draws it with a dim `│` gutter, in the picker and in
+/// the review. The last tab's Enter used to end "uncertain" (the review did not parse) and no
+/// "Submit answers" card showed. Now: each tab is done, the review is a card, and its Submit
+/// is one Enter. Exact bytes at every step.
+#[test]
+fn a_set_with_a_long_question_reaches_its_review_card_and_submits() {
+    if skip() {
+        return;
+    }
+    let long = "Tile badge on each list row: should it show just a dot, or a dot with a count?\n\
+                (The old version had no badge here.)";
+    let set = serde_json::json!([
+        {"header": "Badge", "question": long, "bar": true,
+         "options": [{"label": "Dot + count"}, {"label": "Dot only"}]},
+        {"header": "Detail", "question": "Same badge on the detail tabs?",
+         "options": [{"label": "Yes, both places"}, {"label": "List only"}]}
+    ]);
+    let mut rig = Rig::start("bar", set, serde_json::json!({}));
+    let mut seen = 0;
+    let q = rig.question().clone();
+    assert_eq!(q.text, long, "the card's text has no gutter");
+    assert_eq!(rig.answer(&["Dot only"], None), AnswerResult::TabDone);
+    assert_eq!(rig.received_since(&mut seen), b"\x1b[B\r");
+    let q = rig.reread().expect("tab 2 on the card");
+    assert_eq!(q.text, "Same badge on the detail tabs?");
+    // The step that failed: the last tab's Enter moves to the review with the bar entry.
+    assert_eq!(
+        rig.answer(&["Yes, both places"], None),
+        AnswerResult::TabDone
+    );
+    assert_eq!(rig.received_since(&mut seen), b"\r");
+    let q = rig.reread().expect("the review on the card");
+    assert!(q.is_review() && !q.unanswered);
+    assert_eq!(
+        q.review.clone().unwrap(),
+        [
+            (long.to_owned(), "Dot only".to_owned()),
+            (
+                "Same badge on the detail tabs?".into(),
+                "Yes, both places".into()
+            )
+        ]
+    );
+    assert!(
+        !rig.log().contains("AskUserQuestion"),
+        "nothing submitted yet"
+    );
+    assert_eq!(rig.answer(&[], None), AnswerResult::Answered);
+    assert_eq!(
+        rig.received_since(&mut seen),
+        b"\r",
+        "Submit: one Enter only"
+    );
+    assert_eq!(rig.received(), b"\x1b[B\r\r\r", "every byte, in order");
+    assert_eq!(rig.registry_status(), "busy");
+}

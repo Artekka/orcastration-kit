@@ -2,7 +2,9 @@
 # Draws the picker the way Claude Code 2.1.334 does (crates/core/tests/fixtures/question),
 # reads keys in raw mode, and plays the agent's side: its registry entry (waiting / busy and
 # statusUpdatedAt) and, once answered, the AskUserQuestion tool_use + tool_result in its log.
-# Every byte it receives is appended to the record file.
+# Every byte it receives is appended to the record file. A question with "bar": true is drawn as
+# Claude Code 2.1.337 draws a long or multi-line one: a dim `│` gutter beside its lines, in the
+# picker and in the review (fixtures/question/bar-*.txt).
 # Usage: python3 fake_picker.py <config.json>
 import json, os, sys, termios, tty, time, select
 
@@ -12,6 +14,7 @@ tty.setraw(fd)
 os.write(1, b"\x1b[?2004h")  # bracketed paste on, as Claude Code does
 SEP = "─" * 90
 HL, OFF = "\x1b[38;5;16m\x1b[48;5;153m", "\x1b[39m\x1b[49m"
+BAR = "\x1b[2m│\x1b[0m"
 stamp = 1000
 
 
@@ -143,13 +146,19 @@ def draw():
             out += ["⚠ Some questions are unanswered", ""]
         for i, x in enumerate(questions):
             if done(i) or not is_set():
-                out += [" ● " + x["question"], "   → " + answer_text(i)]
+                first, *more = x["question"].split("\n")
+                if x.get("bar"):
+                    out += [" " + BAR + " ● " + first] + [" " + BAR + "   " + m for m in more]
+                else:
+                    out += [" ● " + first] + ["   " + m for m in more]
+                out += ["   → " + answer_text(i)]
         out += [""]
         out += [("❯ " if review_cursor == 0 else "  ") + "1. Submit answers"]
         out += [("❯ " if review_cursor == 1 else "  ") + "2. Cancel", SEP]
     else:
         s, multi, ls = cur(), is_multi(), labels()
-        out += [qn()["question"], ""]
+        lines = qn()["question"].split("\n")
+        out += [(BAR + " " + l) if qn().get("bar") else l for l in lines] + [""]
         n = 0
         for i, (kind, idx) in enumerate(rows()):
             mark = "❯ " if i == s["cursor"] else "  "
