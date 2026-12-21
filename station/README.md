@@ -43,6 +43,8 @@ What you get:
 - Images the agents save or open appear as thumbnails in the chat, and so do the files an agent sends
   you (with its caption) and the pictures a reply names by full path. A **Sent** tab in the side panel
   lists every picture an agent gave you, newest first and the newest large; a click opens it full size.
+  A `.glb` 3D model sent or named the same way shows as a "3D model" tile and opens in a built-in
+  viewer (drag to orbit, wheel to zoom), drawn on the CPU on its own thread.
   Each project can also have a **Visuals** view: a live gallery of image folders you list in the config.
 - A list of the claude.ai pages the agents published. A click opens each one in your normal browser.
 - Typing to an agent that runs in tmux, with images pasted into the message box (see below).
