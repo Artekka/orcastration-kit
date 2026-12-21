@@ -36,6 +36,9 @@ pub struct LiveProc {
     pub tmux: Option<String>,
     /// Registry `waitingFor` (what the open question or dialog is) while `status` is `waiting`.
     pub waiting_for: Option<String>,
+    /// Registry `statusUpdatedAt` (Unix ms): changes at every status flip, so it tells one open
+    /// question from the next ([`observatory_core::question::fingerprint`]).
+    pub status_updated_at: Option<u64>,
 }
 
 impl LiveProc {
@@ -75,6 +78,11 @@ impl LiveProc {
     pub fn is_background(&self) -> bool {
         self.status.as_deref() == Some("shell")
     }
+
+    /// Waiting on a question (Claude Code's picker), not a dialog or permission prompt.
+    pub fn is_asking(&self) -> bool {
+        self.is_waiting() && self.waiting_for.as_deref() == Some(INPUT_NEEDED)
+    }
 }
 
 /// Registry statuses a send may type into. `idle`: the prompt is open. `busy`: a turn runs and
@@ -85,6 +93,9 @@ pub const SENDABLE: &[&str] = &["idle", "busy", "shell"];
 
 const NO_STATUS: &str = "Claude Code gives no status for this agent, so a question or a dialog \
                          may be open in its terminal. Check it there first.";
+
+/// Registry `waitingFor` while a question picker is open (dialogs say "dialog open").
+pub const INPUT_NEEDED: &str = "input needed";
 
 #[cfg(target_os = "linux")]
 #[derive(Debug, serde::Deserialize)]
@@ -98,6 +109,7 @@ struct RegEntry {
     status: Option<String>,
     tmux: Option<String>,
     waiting_for: Option<String>,
+    status_updated_at: Option<u64>,
 }
 
 /// Registry files to read: `*.json` directly in `dir`. Never a `*.key` (or anything else).
@@ -190,6 +202,7 @@ pub fn scan(claude_dir: &Path) -> Option<Vec<LiveProc>> {
             status: e.status,
             tmux: e.tmux,
             waiting_for: e.waiting_for,
+            status_updated_at: e.status_updated_at,
         });
     }
     for p in fsro::list_dir(proc_dir) {
@@ -211,6 +224,7 @@ pub fn scan(claude_dir: &Path) -> Option<Vec<LiveProc>> {
             status: None,
             tmux: None,
             waiting_for: None,
+            status_updated_at: None,
         });
     }
     Some(out)

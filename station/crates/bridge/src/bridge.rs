@@ -23,6 +23,11 @@
 //! stderr and ignored. Nothing is ever typed except in answer to a `send` line. A send's images
 //! are checked (base64, PNG, size, count) before anything else, saved by [`crate::paste_store`]
 //! only after the pane is resolved, and removed again if the send is then refused.
+//!
+//! **Questions**: at each liveness check, a session waiting on a question picker
+//! gets the question its screen shows in `status.question` (a change goes out as a header-only
+//! patch). An `answer` request (the card's Submit) is answered with one `answer_result`; keys
+//! are pressed only there ([`answer`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, Write};
@@ -31,6 +36,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine as _;
 
+use observatory_core::question::AnswerResult;
 use observatory_core::wire::{self, Frame, PROTOCOL, Request, SendResult};
 use observatory_core::{Liveness, ProjectSpec};
 
@@ -45,6 +51,12 @@ use crate::tmux::{self, Terminal, Tmux};
 /// The refusal when the agent's idle input box is not on its screen.
 const NO_INPUT_BOX: &str = "This agent's input box isn't on its screen (a question or a dialog \
                             may be open), so nothing more is typed. Check its terminal.";
+
+// A child module (it reads the bridge's private state), kept flat in src/ so the read-only
+// scan (tests/read_only.rs) covers it like every other source file.
+#[path = "answer.rs"]
+mod answer;
+pub use answer::{ASK_TOOL, KEY_WAIT_POLLS, LOG_WAIT_POLLS, MAX_STEPS};
 
 /// Re-reads of the screen while waiting for pasted image paths to become `[Image #N]`, each
 /// after [`Terminal::settle`] (150 ms with real tmux: up to 3 s in all).
@@ -135,13 +147,32 @@ impl<W: Write> Bridge<W> {
         if line.is_empty() {
             return Ok(());
         }
-        let Request::Send {
-            id,
-            session_id,
-            text,
-            images,
-        } = match Request::from_line(line) {
-            Ok(r) => r,
+        let (id, session_id, text, images) = match Request::from_line(line) {
+            Ok(Request::Send {
+                id,
+                session_id,
+                text,
+                images,
+            }) => (id, session_id, text, images),
+            Ok(Request::Answer {
+                id,
+                session_id,
+                answer,
+            }) => {
+                let result = self.answer(&session_id, answer, id);
+                match &result {
+                    AnswerResult::Answered => eprintln!(
+                        "observatory-bridge: answer {id} (session {session_id}): answered"
+                    ),
+                    AnswerResult::Refused { reason } => {
+                        eprintln!("observatory-bridge: answer {id} refused: {reason}")
+                    }
+                    AnswerResult::Uncertain { reason, .. } => eprintln!(
+                        "observatory-bridge: answer {id} UNCERTAIN (after a key): {reason}"
+                    ),
+                }
+                return self.send(&Frame::AnswerResult { id, result });
+            }
             Err(e) => {
                 let head: String = line.chars().take(80).collect();
                 eprintln!("observatory-bridge: ignored a request that is not a send ({e}): {head}");
@@ -457,6 +488,7 @@ impl<W: Write> Bridge<W> {
         let Some(procs) = (self.scan)(&self.claude_dir) else {
             return Ok(()); // no process data on this platform: stays Unknown
         };
+        let mut questions = self.read_questions(&procs);
         let now = liveness::assign(
             self.tails
                 .values()
@@ -487,6 +519,15 @@ impl<W: Write> Bridge<W> {
             let background =
                 new == Liveness::Running && in_shell.contains(t.session.meta.session_id.as_str());
             let mut hint_changed = false;
+            let q = if new == Liveness::NeedsYou {
+                questions.remove(&t.session.meta.session_id).map(Box::new)
+            } else {
+                None
+            };
+            if t.session.status.question != q {
+                t.session.status.question = q;
+                hint_changed = true;
+            }
             if tmux != t.session.status.tmux {
                 t.session.status.tmux = tmux;
                 hint_changed = true;

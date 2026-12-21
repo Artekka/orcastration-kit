@@ -73,6 +73,10 @@ pub struct Status {
     /// background command (a test run, a watcher) is still running.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background: bool,
+    /// Set by the bridge while the agent's terminal shows a question picker: the question as
+    /// the screen shows it ([`crate::question`]). `None`: no picker on screen (or unreadable).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<Box<crate::question::Question>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

@@ -22,6 +22,10 @@
 //! or through `send-keys`, so nothing in it is a key name or an expansion. Only the subcommands in
 //! [`SUBCOMMANDS`] are ever run (`tests/read_only.rs` checks this file's literals).
 //!
+//! **Answering a question**: [`resolve_question`] (the agent must be waiting on a
+//! picker), `capture-pane` before every key, and only `send-keys -t <pane> Up|Down|Enter`
+//! ([`Terminal::key`]) plus the text paste above for "Type something".
+//!
 //! **Images** (a send with pasted images): the bridge first pastes the saved files' paths as one
 //! paste of their own (Claude Code turns a paste that is only image paths into `[Image #N]`),
 //! then reads the pane's screen with `capture-pane -p -J` (read-only) and goes on to the text and
@@ -35,6 +39,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::liveness::LiveProc;
+pub use observatory_core::question::Key;
 
 /// The program run, and the only one.
 const TMUX_BIN: &str = "tmux";
@@ -100,23 +105,59 @@ pub fn resolve(
     panes: &[Pane],
     parent: &dyn Fn(u32) -> Option<u32>,
 ) -> Result<Target, String> {
+    let me = live_one(session_id, procs)?;
+    if let Some(why) = me.send_refusal() {
+        return Err(why);
+    }
+    pane_of(me, procs, panes, parent)
+}
+
+/// As [`resolve`], for ANSWERING: the agent must be waiting on a question picker
+/// (`waitingFor` "input needed"; a dialog or permission prompt is refused). Also returns the
+/// registry's `statusUpdatedAt`, read now.
+pub fn resolve_question(
+    session_id: &str,
+    procs: &[LiveProc],
+    panes: &[Pane],
+    parent: &dyn Fn(u32) -> Option<u32>,
+) -> Result<(Target, Option<u64>), String> {
+    let me = live_one(session_id, procs)?;
+    if !me.is_asking() {
+        return Err(match me.waiting_for.as_deref() {
+            Some(w) if me.is_waiting() => {
+                format!("This agent's terminal shows {w}, not a question; answer it there.")
+            }
+            _ => "This agent isn't waiting on a question any more (answered in the terminal \
+                  already?)."
+                .into(),
+        });
+    }
+    Ok((pane_of(me, procs, panes, parent)?, me.status_updated_at))
+}
+
+/// The one live process of `session_id`.
+fn live_one<'a>(session_id: &str, procs: &'a [LiveProc]) -> Result<&'a LiveProc, String> {
     let mine: Vec<&LiveProc> = procs
         .iter()
         .filter(|p| p.session_id.as_deref() == Some(session_id))
         .collect();
-    let me = match mine.as_slice() {
-        [] => return Err("This agent has no live session right now.".into()),
-        [one] => *one,
-        _ => {
-            return Err(format!(
-                "{} live processes claim this session, so the right one is unclear.",
-                mine.len()
-            ));
-        }
-    };
-    if let Some(why) = me.send_refusal() {
-        return Err(why);
+    match mine.as_slice() {
+        [] => Err("This agent has no live session right now.".into()),
+        [one] => Ok(*one),
+        _ => Err(format!(
+            "{} live processes claim this session, so the right one is unclear.",
+            mine.len()
+        )),
     }
+}
+
+/// The one pane holding `me` (module rules 2–4).
+fn pane_of(
+    me: &LiveProc,
+    procs: &[LiveProc],
+    panes: &[Pane],
+    parent: &dyn Fn(u32) -> Option<u32>,
+) -> Result<Target, String> {
     let found = panes_of(me.pid, panes, parent);
     let pane = match found.len() {
         0 => return Err("This agent isn't running in a tmux pane.".into()),
@@ -164,6 +205,11 @@ pub trait Terminal {
     fn enter(&mut self, pane: &str) -> Result<(), String>;
     /// The visible text of `pane`, read now (nothing is typed).
     fn screen(&mut self, pane: &str) -> Result<String, String>;
+    /// Answering a question: press ONE of the picker's keys in `pane`. Only the
+    /// [`Key`] names exist: never a digit, never text.
+    fn key(&mut self, _pane: &str, _key: Key) -> Result<(), String> {
+        Err("This terminal can't answer questions.".into())
+    }
     /// Pause between the paste and the Enter, so the app has taken the whole paste first.
     fn settle(&self) -> Duration {
         Duration::ZERO
@@ -329,6 +375,12 @@ impl Terminal for Tmux {
         let mut enter = self.cmd("send-keys");
         enter.args(["-t", pane, "Enter"]);
         Self::run(enter, None).map(|_| ())
+    }
+
+    fn key(&mut self, pane: &str, key: Key) -> Result<(), String> {
+        let mut k = self.cmd("send-keys");
+        k.args(["-t", pane, key.tmux_name()]);
+        Self::run(k, None).map(|_| ())
     }
 
     fn screen(&mut self, pane: &str) -> Result<String, String> {

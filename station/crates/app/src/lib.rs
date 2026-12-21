@@ -10,6 +10,7 @@ pub mod markdown;
 pub mod model;
 pub mod pages;
 pub mod prompt;
+pub mod question_card;
 pub mod style;
 pub mod view;
 
@@ -57,6 +58,8 @@ pub struct ObservatoryApp {
     pub prompt: prompt::PromptState,
     /// Last frame's width the top bar needed to show its buttons' labels; read by the tests.
     pub header_full_width: f32,
+    /// The question card's choices and outcomes.
+    pub questions: question_card::QuestionState,
 }
 
 /// The live feed and how to map it.
@@ -81,6 +84,7 @@ impl ObservatoryApp {
             pages: pages::PanelState::default(),
             prompt: prompt::PromptState::default(),
             header_full_width: 0.0,
+            questions: question_card::QuestionState::default(),
         }
     }
 
@@ -277,7 +281,10 @@ impl ObservatoryApp {
             .show(ui, |ui| {
                 Panel::bottom("footer").frame(Frame::NONE).show(ui, |ui| {
                     let live = self.live.as_ref().map(|l| &l.source);
-                    prompt::prompt_box(ui, project, agent, &mut self.prompt, live, pal);
+                    // A question in the agent's terminal takes the prompt box's place.
+                    if !question_card::card(ui, project, agent, &mut self.questions, live, pal) {
+                        prompt::prompt_box(ui, project, agent, &mut self.prompt, live, pal);
+                    }
                 });
                 CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
                     let out = ScrollArea::vertical()

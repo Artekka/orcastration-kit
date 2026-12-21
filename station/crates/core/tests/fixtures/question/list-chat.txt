@@ -1,0 +1,18 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ One 
+
+Pick one                                                                      
+
+  1. Alpha                                                                    
+     first option, with a description long enough that it might need to wrap across more than one line of this terminal window when shown
+  2. Beta
+     second                                                                                                                                                   
+  3. Type something.                                                                                                                                            
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 4. Chat about this                                                                                                                                            
+
+Enter to select · ↑/↓ to navigate · ctrl+g to edit in VS Code · Esc to cancel                                                                                   
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── demo-picker-sample ─

@@ -178,12 +178,12 @@ pub struct Sent {
     pub epoch: u64,
 }
 
-/// What the prompt box learns about a request it sent.
+/// What the prompt box (or the question card) learns about a request it sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Reply {
+pub enum Reply<T = SendResult> {
     /// No answer yet.
     Waiting,
-    Answered(SendResult),
+    Answered(T),
     /// The connection it went to is gone (retry, failure): it may or may not have been typed.
     Lost,
 }
@@ -363,6 +363,42 @@ impl LiveSource {
     /// bridge is live and its input is open.
     /// `images` are PNG files' bytes (sent as base64).
     pub fn send(&self, session_id: &str, text: &str, images: &[&[u8]]) -> Result<Sent, String> {
+        self.write_request(|id| Request::Send {
+            id,
+            session_id: session_id.to_owned(),
+            text: text.to_owned(),
+            images: images
+                .iter()
+                .map(|b| base64::engine::general_purpose::STANDARD.encode(b))
+                .collect(),
+        })
+    }
+
+    /// Write ONE answer request: only with the question card's Submit proof
+    /// ([`crate::question_card`]).
+    pub fn answer(&self, submitted: &crate::question_card::Submitted) -> Result<Sent, String> {
+        self.write_request(|id| Request::Answer {
+            id,
+            session_id: submitted.session_id().to_owned(),
+            answer: submitted.answer().clone(),
+        })
+    }
+
+    /// The answer to answer request `sent`, taken (a second call says `Waiting` or `Lost`).
+    pub fn answer_reply(&self, sent: Sent) -> Reply<observatory_core::question::AnswerResult> {
+        let mut g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        if g.epoch != sent.epoch {
+            return Reply::Lost;
+        }
+        match g.state.answer_replies.remove(&sent.id) {
+            Some(r) => Reply::Answered(r),
+            None if matches!(g.conn, Conn::Failed(_)) => Reply::Lost,
+            None => Reply::Waiting,
+        }
+    }
+
+    /// Write the request `build(id)` makes to the current connection, with a fresh id.
+    fn write_request(&self, build: impl FnOnce(u64) -> Request) -> Result<Sent, String> {
         let mut g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
         if g.conn != Conn::Live {
             return Err("Not connected to the bridge.".into());
@@ -372,16 +408,7 @@ impl LiveSource {
         let Some(Input(w)) = g.input.as_mut() else {
             return Err("The bridge can't take messages right now.".into());
         };
-        let line = Request::Send {
-            id,
-            session_id: session_id.to_owned(),
-            text: text.to_owned(),
-            images: images
-                .iter()
-                .map(|b| base64::engine::general_purpose::STANDARD.encode(b))
-                .collect(),
-        }
-        .to_line();
+        let line = build(id).to_line();
         let ok = w
             .write_all(line.as_bytes())
             .and_then(|_| w.write_all(b"\n"))

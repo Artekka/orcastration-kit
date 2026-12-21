@@ -68,6 +68,7 @@ fn agent(
         items: vec![],
         pages: vec![],
         target: Default::default(),
+        question: None,
     }
 }
 

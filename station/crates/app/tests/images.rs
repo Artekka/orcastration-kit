@@ -144,6 +144,7 @@ fn model() -> ViewModel {
                 items,
                 pages: vec![],
                 target: Default::default(),
+                question: None,
             }],
             gallery: None,
         }],

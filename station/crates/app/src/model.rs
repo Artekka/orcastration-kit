@@ -90,6 +90,9 @@ pub struct Agent {
     pub pages: Vec<crate::pages::Page>,
     /// Where the prompt box would send. A hint: the bridge re-checks at send time.
     pub target: Target,
+    /// The question its terminal shows, from the session the prompt box targets. A
+    /// hint: the bridge re-checks the screen at Submit and before every key.
+    pub question: Option<observatory_core::question::Question>,
 }
 
 /// Whether the human can type to an agent from here.
@@ -263,6 +266,7 @@ mod tests {
             items: vec![],
             pages: vec![],
             target: Target::default(),
+            question: None,
         }
     }
 

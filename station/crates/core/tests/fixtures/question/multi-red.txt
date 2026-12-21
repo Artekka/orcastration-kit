@@ -1,0 +1,21 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Colors  ✔ Submit  →
+
+Which colors should the new dashboard theme use for its charts?
+
+❯ 1. [✔] Red
+         warm
+  2. [ ] Green
+         cool                                                                                                                            
+  3. [ ] Blue
+         deep
+  4. [ ] Type something                                                                                                                                       
+     Submit                                                                                                                                                     
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this                                                                                                                                            
+
+Enter to select · ↑/↓ to navigate · Esc to cancel                                                                                                               
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── demo-picker-sample ─

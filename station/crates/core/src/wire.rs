@@ -21,15 +21,19 @@
 //!   frame for it comes first).
 //! - `gone` means the session's process is no longer running (the app dims it; never an error).
 //! - `send_result` answers one [`Request::Send`] by its `id`: `sent` or `refused` with a reason.
+//! - `answer_result` answers one [`Request::Answer`] by its `id`: `answered`, `refused` or
+//!   `uncertain` (with the last screen).
 //!
 //! **The other direction:** the app writes [`Request`] lines (JSON Lines) on the bridge's
-//! stdin. There is exactly one request, `send`: type `text` into the tmux pane of the live
-//! session `session_id`, as the human's own message, with up to [`IMAGE_MAX_COUNT`] pasted PNG
-//! images (`images`, base64, optional). Nothing else is ever accepted:
+//! stdin. `send`: type `text` into the tmux pane of the live session `session_id`, as the
+//! human's own message, with up to [`IMAGE_MAX_COUNT`] pasted PNG images (`images`, base64,
+//! optional). `answer`: answer the open question of live session `session_id` (sent only on
+//! the card's Submit; see [`crate::question`]). Nothing else is ever accepted:
 //!
 //! ```json
 //! {"cmd":"send","id":7,"session_id":"…","text":"hello\nsecond line"}
 //! {"cmd":"send","id":8,"session_id":"…","text":"what is this?","images":["iVBORw0KGgo…"]}
+//! {"cmd":"answer","id":9,"session_id":"…","answer":{"fingerprint":"…","picks":["Beta"]}}
 //! ```
 //!
 //! Item kinds are tagged by `"kind"` (`user_text`, `slash_command`, `agent_message`, `notice`,
@@ -38,6 +42,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::pages::Page;
+use crate::question::{Answer, AnswerResult};
 use crate::session::{ChatItem, LineStats, Session, SessionMeta, Status};
 
 /// 2: images by reference (`ImageRef`), `log_path`, `Hello.distro`.
@@ -47,7 +52,8 @@ use crate::session::{ChatItem, LineStats, Session, SessionMeta, Status};
 /// 7: `Request::Send.images` (pasted PNG images).
 /// 8: relaunching a gone agent (a separate change; app and bridge compare the number by equality).
 /// 9: `Status.background` (registry `shell`: a background command is running).
-pub const PROTOCOL: u32 = 9;
+/// 10: answering a question: `Status.question`, [`Request::Answer`], `AnswerResult`.
+pub const PROTOCOL: u32 = 10;
 
 /// Longest text one [`Request::Send`] may carry, in bytes.
 pub const SEND_MAX_BYTES: usize = 32 * 1024;
@@ -128,6 +134,11 @@ pub enum Frame {
         id: u64,
         result: SendResult,
     },
+    /// The answer to the [`Request::Answer`] with this `id`.
+    AnswerResult {
+        id: u64,
+        result: AnswerResult,
+    },
 }
 
 /// What happened to one send.
@@ -155,6 +166,14 @@ pub enum Request {
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<String>,
+    },
+    /// The human pressed Submit on the question card of live session `session_id`: press the
+    /// keys that give `answer` in its picker, re-checking the screen before every key
+    /// ([`crate::question`]).
+    Answer {
+        id: u64,
+        session_id: String,
+        answer: Answer,
     },
 }
 

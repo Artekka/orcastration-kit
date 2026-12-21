@@ -121,8 +121,8 @@ fn pages_travel_in_frames_line_by_line() {
     }
     assert_eq!(app.unwrap().pages, expected());
     assert_eq!(
-        PROTOCOL, 9,
-        "the frame shape changed (3: pages, 4: gallery, 5: typing, 6: hello seats/note, 7: send images, 8: relaunch, 9: background): protocol bumped"
+        PROTOCOL, 10,
+        "the frame shape changed (3: pages, 4: gallery, 5: typing, 6: hello seats/note, 7: send images, 8: relaunch, 9: background, 10: answer questions): protocol bumped"
     );
 }
 

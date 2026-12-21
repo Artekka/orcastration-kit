@@ -166,6 +166,7 @@ fn agent(name: &str, status: Status, target: Target) -> Agent {
         items: vec![],
         pages: vec![],
         target,
+        question: None,
     }
 }
 
@@ -507,7 +508,9 @@ fn shift_enter_is_a_new_line_and_sends_nothing() {
     h.run();
     let r = sink.requests();
     assert_eq!(r.len(), 1);
-    let Request::Send { text, .. } = &r[0];
+    let Request::Send { text, .. } = &r[0] else {
+        panic!("not a send: {:?}", r[0]);
+    };
     assert_eq!(
         text, "line one\nline two",
         "multi-line arrives as one message"
@@ -885,7 +888,10 @@ fn an_image_paste_adds_a_thumbnail_and_goes_with_the_send() {
     assert_eq!(r.len(), 1);
     let Request::Send {
         text, images: sent, ..
-    } = &r[0];
+    } = &r[0]
+    else {
+        panic!("not a send: {:?}", r[0]);
+    };
     assert_eq!(text, "what is this?");
     assert_eq!(sent.len(), 1);
     let png = base64::engine::general_purpose::STANDARD
@@ -915,7 +921,10 @@ fn an_image_alone_can_be_sent_and_a_refusal_keeps_it() {
     assert_eq!(r.len(), 1, "an image with no text is a message");
     let Request::Send {
         text, images: sent, ..
-    } = &r[0];
+    } = &r[0]
+    else {
+        panic!("not a send: {:?}", r[0]);
+    };
     assert!(text.is_empty() && sent.len() == 1);
     feed(
         src(&h),

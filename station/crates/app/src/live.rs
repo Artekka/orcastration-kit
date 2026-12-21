@@ -23,6 +23,7 @@
 //! | `Frame::Gallery { project, total, items }` | `Project.gallery` (replaced whole; a project with a gallery is listed even with no agents) |
 //! | newest non-gone session with `status.tmux` | `Agent.target = Tmux { session_id }` (else `NotInTmux` / `NoLiveSession`) |
 //! | `Frame::SendResult { id, result }` | held in [`LiveState::replies`] for the prompt box (not in the model) |
+//! | `Frame::AnswerResult { id, result }` | held in [`LiveState::answer_replies`] for the question card |
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -132,6 +133,8 @@ pub struct LiveState {
     pub note: Option<String>,
     /// Answers to this run's sends, by request id (taken by the prompt box).
     pub replies: BTreeMap<u64, SendResult>,
+    /// Answers to this run's question answers, by request id (taken by the question card).
+    pub answer_replies: BTreeMap<u64, observatory_core::question::AnswerResult>,
 }
 
 impl LiveState {
@@ -152,6 +155,7 @@ impl LiveState {
             self.sessions.clear();
             self.galleries.clear();
             self.replies.clear();
+            self.answer_replies.clear();
             self.greeted = true;
             self.distro = distro;
             self.seats = seats;
@@ -222,6 +226,10 @@ impl LiveState {
             }
             Frame::SendResult { id, result } => {
                 self.replies.insert(id, result);
+                true
+            }
+            Frame::AnswerResult { id, result } => {
+                self.answer_replies.insert(id, result);
                 true
             }
         }
@@ -426,6 +434,7 @@ fn map_thread(
         .collect();
     Agent {
         role: seats.role(&name, &[]),
+        question: question_of(t),
         name,
         status,
         last_activity: t.last_activity_ms().map(|ms| ms.div_euclid(1000)),
@@ -439,6 +448,17 @@ fn map_thread(
         pages: crate::pages::from_sessions(&t.sessions),
         target: target_of(t),
     }
+}
+
+/// The question the prompt box's target session shows, if any.
+pub fn question_of(t: &Thread) -> Option<observatory_core::question::Question> {
+    let Target::Tmux { session_id } = target_of(t) else {
+        return None;
+    };
+    t.sessions
+        .iter()
+        .find(|s| s.meta.session_id == session_id && s.status.liveness == Liveness::NeedsYou)
+        .and_then(|s| s.status.question.as_deref().cloned())
 }
 
 /// Where a thread's prompt box sends: its newest live session that runs in tmux.
