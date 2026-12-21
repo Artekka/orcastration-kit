@@ -113,6 +113,12 @@ impl PromptState {
             .map_or("", String::as_str)
     }
 
+    /// Some thread holds a message not sent yet: text, or a pasted image.
+    pub fn has_unsent(&self) -> bool {
+        self.drafts.values().any(|d| !d.trim().is_empty())
+            || self.images.values().any(|v| !v.is_empty())
+    }
+
     pub fn set_draft(&mut self, project: &str, agent: &str, text: &str) {
         self.drafts
             .insert((project.to_owned(), agent.to_owned()), text.to_owned());

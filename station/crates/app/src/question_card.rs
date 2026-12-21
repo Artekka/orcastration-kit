@@ -116,6 +116,18 @@ pub struct QuestionState {
 }
 
 impl QuestionState {
+    /// Some thread holds typed "Other" text not sent yet: its question is still `asked` (by
+    /// thread key and fingerprint) and was not submitted from here. A draft outlives its
+    /// question (the card keeps it until the next one), so neither alone is enough.
+    pub fn has_unsent(&self, asked: impl Fn(&(String, String), &str) -> bool) -> bool {
+        self.drafts.iter().any(|(k, d)| {
+            d.other_on
+                && !d.other.trim().is_empty()
+                && self.submitted.get(k) != Some(&d.fingerprint)
+                && asked(k, &d.fingerprint)
+        })
+    }
+
     /// Take the pending answer's result, if it came.
     fn poll(&mut self, live: Option<&LiveSource>) {
         let Some((key, sent)) = self.pending.clone() else {

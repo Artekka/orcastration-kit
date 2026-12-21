@@ -152,6 +152,12 @@ impl LiveState {
             note,
         } = frame
         {
+            self.refused = (protocol != PROTOCOL).then_some(protocol);
+            if self.refused.is_some() {
+                // A bridge this app cannot read: keep the last view.
+                self.greeted = true;
+                return true;
+            }
             let had = !self.sessions.is_empty() || !self.galleries.is_empty() || !self.greeted;
             self.sessions.clear();
             self.galleries.clear();
@@ -161,8 +167,7 @@ impl LiveState {
             self.distro = distro;
             self.seats = seats;
             self.note = note;
-            self.refused = (protocol != PROTOCOL).then_some(protocol);
-            return had || self.refused.is_some();
+            return had;
         }
         if self.refused.is_some() {
             return false;

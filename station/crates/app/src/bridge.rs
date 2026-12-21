@@ -244,7 +244,7 @@ pub fn pump(out: impl Read, shared: &Mutex<Shared>, repaint: &Repaint, epoch: u6
             if (g.state.greeted, g.state.refused) != before {
                 g.conn = match g.state.refused {
                     Some(p) => Conn::Failed(format!(
-                        "The bridge speaks protocol {p}; this app speaks {}. Update both together.",
+                        "The bridge speaks protocol {p}; this window speaks {}.",
                         observatory_core::wire::PROTOCOL
                     )),
                     None => Conn::Live,
@@ -312,7 +312,10 @@ impl LiveSource {
         thread::sleep(self.retry_gap);
         {
             let mut g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
-            g.state = LiveState::default();
+            // The last good view stays until the new bridge's hello is ACCEPTED (an accepted
+            // hello starts over; a refused one keeps it). Only the greeting resets.
+            g.state.greeted = false;
+            g.state.refused = None;
             g.conn = Conn::Connecting;
             g.generation += 1;
             g.noise.clear();
@@ -440,6 +443,15 @@ impl LiveSource {
     #[doc(hidden)]
     pub fn attach_input(&self, w: impl Write + Send + 'static) {
         self.shared.lock().unwrap_or_else(|e| e.into_inner()).input = Some(Input(Box::new(w)));
+    }
+
+    /// The protocol of a bridge this app refused (it speaks another one), if any.
+    pub fn refused(&self) -> Option<u32> {
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .state
+            .refused
     }
 
     pub fn conn(&self) -> Conn {

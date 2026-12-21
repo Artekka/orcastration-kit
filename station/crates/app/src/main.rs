@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use observatory_app::bridge::{Launch, LiveSource};
 use observatory_app::live::{Seats, local_offset};
+use observatory_app::update::{self, UpdateState};
 use observatory_app::{Clock, ObservatoryApp};
 
 struct Args {
@@ -45,8 +46,30 @@ fn parse_args() -> Args {
     a
 }
 
+/// "Restart to update" for this exe: the install dir (Windows keeps reporting the exe's original
+/// path after a deploy renamed it aside, so this is where the NEW exe and VERSION.txt are) and
+/// a restart that starts the exe at that path with this run's arguments. Leftover aside files
+/// in that dir are deleted first.
+fn update_state() -> UpdateState {
+    let Ok(exe) = std::env::current_exe() else {
+        return UpdateState::default();
+    };
+    let dir = exe.parent().map(std::path::Path::to_path_buf);
+    if let Some(d) = &dir {
+        update::clean_leftovers(d);
+    }
+    let restart: update::Restart = Box::new(move || {
+        std::process::Command::new(&exe)
+            .args(std::env::args_os().skip(1))
+            .spawn()
+            .map(drop)
+    });
+    UpdateState::new(update::BUILD, dir.as_deref(), Some(restart))
+}
+
 fn main() -> eframe::Result {
     let args = parse_args();
+    let update = update_state();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Observatory")
@@ -60,19 +83,18 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             ObservatoryApp::install(&cc.egui_ctx);
             if args.demo {
-                return Ok(Box::new(ObservatoryApp::demo()));
+                let mut app = ObservatoryApp::demo();
+                app.update = update;
+                return Ok(Box::new(app));
             }
             let ctx = cc.egui_ctx.clone();
             let source = LiveSource::start(
                 Launch::for_platform(args.bridge),
                 Arc::new(move || ctx.request_repaint()),
             );
-            Ok(Box::new(ObservatoryApp::live(
-                source,
-                args.seats,
-                local_offset,
-                Clock::System,
-            )))
+            let mut app = ObservatoryApp::live(source, args.seats, local_offset, Clock::System);
+            app.update = update;
+            Ok(Box::new(app))
         }),
     )
 }

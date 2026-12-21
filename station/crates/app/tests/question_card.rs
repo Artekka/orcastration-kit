@@ -13,6 +13,7 @@ use observatory_app::live::{Seats, utc_offset};
 use observatory_app::question_card::{
     ANSWERED_NOTE, REVIEW_HEADING, SET_NOTE, TAB_DONE_NOTE, UNCERTAIN_NOTE,
 };
+use observatory_app::update::{self, UpdateState};
 use observatory_app::{Clock, ObservatoryApp};
 use observatory_core::question::{
     AnswerResult, OPEN_TAB_UNKNOWN, PREVIEW_LAYOUT_NOTE, QOption, Question, UNANSWERED_REASON,
@@ -487,4 +488,65 @@ fn a_set_tab_whose_open_tab_is_unknown_cannot_be_sent() {
     h.get_by_label("Next question for Ada").click();
     h.run();
     assert!(sink.requests().is_empty());
+}
+
+/// Make the app outdated (VERSION.txt names another build) with a restart command, so the
+/// "Restart now" button shows unless something is unsent.
+fn outdated(h: &mut Harness<'static, ObservatoryApp>, tag: &str) {
+    let d = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("update-{tag}"));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(
+        d.join(update::VERSION_FILE),
+        "observatory 0.0.1 (9f8e7d6)\n",
+    )
+    .unwrap();
+    h.state_mut().update = UpdateState::new(Some("1a2b3c4"), Some(&d), Some(Box::new(|| Ok(()))));
+    h.run();
+}
+
+fn restart_shown(h: &Harness<'static, ObservatoryApp>) -> bool {
+    h.query_by_label(update::RESTART).is_some()
+}
+
+/// Type "Other" text into the card (not submitted).
+fn type_other(h: &mut Harness<'static, ObservatoryApp>, text: &str) {
+    h.get_by_label("Type something").click();
+    h.run();
+    h.get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .focus();
+    h.run();
+    h.get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .type_text(text);
+    h.run();
+}
+
+#[test]
+fn typed_other_text_hides_restart_now() {
+    let (mut h, sink) = harness_with(Some(question(false)));
+    outdated(&mut h, "q-typed");
+    assert!(restart_shown(&h), "non-vacuity: nothing typed yet");
+    type_other(&mut h, "my own");
+    assert!(h.state().has_unsent());
+    assert!(!restart_shown(&h), "a typed Other answer would be lost");
+    assert!(shows(&h, update::HAS_DRAFT));
+    assert!(sink.requests().is_empty());
+}
+
+#[test]
+fn a_sent_other_answer_no_longer_counts_as_unsent() {
+    let (mut h, sink) = harness_with(Some(question(false)));
+    outdated(&mut h, "q-sent");
+    type_other(&mut h, "my own");
+    assert!(!restart_shown(&h), "non-vacuity: typed and not sent");
+    h.get_by_label("Submit answer to Ada").click();
+    h.run();
+    assert_eq!(sink.requests().len(), 1, "the answer was sent");
+    // The terminal still shows the question (it has not caught up): sent is sent.
+    assert!(!h.state().has_unsent());
+    assert!(restart_shown(&h));
+    // The question goes; the draft stays in the card's memory and still does not count.
+    feed(src(&h), &[full(&session(None))]);
+    h.run();
+    assert!(!h.state().has_unsent());
+    assert!(restart_shown(&h));
 }

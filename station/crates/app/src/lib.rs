@@ -14,6 +14,7 @@ pub mod prompt;
 pub mod question_card;
 pub mod sent;
 pub mod style;
+pub mod update;
 pub mod view;
 
 use egui::{CentralPanel, Frame, Margin, Panel, ScrollArea, Ui};
@@ -62,6 +63,8 @@ pub struct ObservatoryApp {
     pub header_full_width: f32,
     /// The question card's choices and outcomes.
     pub questions: question_card::QuestionState,
+    /// "Restart to update": this build against the installed one.
+    pub update: update::UpdateState,
 }
 
 /// The live feed and how to map it.
@@ -87,6 +90,7 @@ impl ObservatoryApp {
             prompt: prompt::PromptState::default(),
             header_full_width: 0.0,
             questions: question_card::QuestionState::default(),
+            update: update::UpdateState::default(),
         }
     }
 
@@ -137,6 +141,24 @@ impl ObservatoryApp {
         });
     }
 
+    /// The agent of thread `key` (project name, agent name), if it is in the model.
+    fn agent_named(&self, key: &(String, String)) -> Option<&model::Agent> {
+        let p = self.vm.projects.iter().find(|p| p.name == key.0)?;
+        p.agents.iter().find(|a| a.name == key.1)
+    }
+
+    /// Something the human typed and has not sent, which a restart would lose: prompt text or a
+    /// pasted image, or a question's "Other" text while that question is still asked and not yet
+    /// answered from here.
+    pub fn has_unsent(&self) -> bool {
+        let asked = |k: &(String, String), fp: &str| {
+            self.agent_named(k)
+                .and_then(|a| a.question.as_ref())
+                .is_some_and(|q| q.fingerprint == fp)
+        };
+        self.prompt.has_unsent() || self.questions.has_unsent(asked)
+    }
+
     /// The live connection's banner text and whether it offers Retry.
     pub fn banner(&self) -> Option<(String, bool)> {
         let live = self.live.as_ref()?;
@@ -168,6 +190,19 @@ impl ObservatoryApp {
         let now = self.clock.now();
         self.sync(now);
         self.images.begin_frame(ui.ctx());
+        self.update.poll(std::time::Instant::now());
+        let refused = self
+            .live
+            .as_ref()
+            .is_some_and(|l| l.source.refused().is_some());
+        if self.update.outdated() || refused {
+            let unsent = self.has_unsent();
+            Panel::top("update-notice")
+                .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(14, 0)))
+                .show(ui, |ui| {
+                    update::notice(ui, &mut self.update, refused, unsent, pal)
+                });
+        }
         if let Some((text, retry)) = self.banner() {
             let mut clicked = false;
             Panel::top("bridge-banner")
