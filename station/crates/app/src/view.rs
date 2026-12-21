@@ -286,7 +286,7 @@ pub struct ChatOpts {
 pub const CHAT_SIDE_MARGIN: f32 = 24.0;
 
 /// The chat column's width and left pad for a pane `available` points wide: the
-/// `COLUMN_CHARS` column, capped so it fits the pane minus a side margin, centred.
+/// `COLUMN_CHARS` column, capped so it fits the pane minus a side margin, centered.
 /// Never wider than `available`, so nothing is clipped at any window size.
 pub fn chat_column(column: f32, available: f32) -> (f32, f32) {
     let available = available.max(0.0);
@@ -479,9 +479,101 @@ fn thumb_row(
 }
 
 fn thumb(ui: &mut Ui, img: &Image, imgs: &mut ImageCache, pal: Palette) {
-    // Off screen: hold the spot without loading anything. Only the vertical position matters
-    // (the chat scrolls vertically), so probe the row's full width at the cursor's height; this
-    // holds for left-to-right and right-to-left rows alike.
+    // Off screen or reloading, an image keeps the size it last had on screen. A stand-in of another
+    // size would change the chat's height whenever the image crossed the viewport edge; pinned to
+    // the bottom, that moved the image back across the edge, every frame (the bounce at the
+    // bottom). The key is effectively the image source alone (sibling rows share a scope id), so
+    // one image has one remembered size wherever it appears.
+    let seen_id = ui.scope_id().with(("thumb-seen-size", &img.src));
+    let seen = ui.data(|d| d.get_temp::<egui::Vec2>(seen_id));
+    let remember = |ui: &Ui, size: egui::Vec2| {
+        ui.data_mut(|d| d.insert_temp(seen_id, size));
+    };
+    let label = thumb_label(img);
+    // The spot to hold: the remembered size, else the stand-in. A hide-if-missing image of unknown
+    // size holds none (it never shows a stand-in, even for one frame).
+    let hold = match seen {
+        Some(size) if size != egui::Vec2::ZERO => Some(size),
+        Some(_) => None,
+        None if img.hide_if_missing => None,
+        None => Some(THUMB_PLACEHOLDER),
+    };
+    let Some(hold) = hold else {
+        return found_late(ui, img, imgs, &label, remember);
+    };
+    // Allocate first, then ask whether that spot is on screen: in a wrapping row the image may land
+    // on the next line, so only the allocated rect says where it really is. Off screen, nothing
+    // loads.
+    let (rect, resp) = ui.allocate_exact_size(hold, Sense::click());
+    let slot = ui
+        .is_rect_visible(rect)
+        .then(|| imgs.thumb(ui.ctx(), &img.src));
+    match slot {
+        Some(Slot::Ready(tex)) => {
+            let size = thumb_size(&tex);
+            // A first load (or a changed file) lands in the held spot for one frame; from the next
+            // frame on the spot is the image's own size.
+            remember(ui, size);
+            let fit = (rect.width() / size.x).min(rect.height() / size.y).min(1.0);
+            egui::Image::new((tex.id(), size))
+                .paint_at(ui, egui::Rect::from_center_size(rect.center(), size * fit));
+            let resp = resp.on_hover_text(img.path.as_deref().unwrap_or(&img.name));
+            resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+            if resp.clicked() {
+                imgs.open = Some(img.clone());
+            }
+        }
+        // Gone since it was drawn: hidden from the next frame on (see `thumb_row`).
+        Some(Slot::Failed(_)) if img.hide_if_missing => {
+            remember(ui, egui::Vec2::ZERO);
+        }
+        Some(Slot::Failed(why)) => {
+            let shown = img.path.as_deref().unwrap_or(&img.name);
+            // Laid out in the held spot with the row's own layout (so a right-to-left row keeps
+            // it right-aligned, as before); remembered, so the next frame holds exactly its size.
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(
+                egui::Rect::from_min_size(rect.min, vec2(rect.width(), f32::INFINITY)),
+            ));
+            let resp = unavailable_box(&mut child, shown, pal).on_hover_text(why);
+            resp.widget_info(|| {
+                WidgetInfo::labeled(
+                    egui::Role::Label,
+                    true,
+                    format!("image unavailable {shown}"),
+                )
+            });
+            remember(ui, resp.rect.size());
+        }
+        Some(Slot::Pending) | None => {
+            if !img.hide_if_missing {
+                ui.painter().rect_filled(rect, 6.0, pal.code_bg);
+            }
+            resp.widget_info(|| {
+                WidgetInfo::labeled(egui::Role::Label, true, format!("{label} loading"))
+            });
+        }
+    }
+}
+
+/// A thumbnail's on-screen size: the texture, at most [`THUMB_MAX_H`] tall.
+fn thumb_size(tex: &egui::TextureHandle) -> egui::Vec2 {
+    let mut size = tex.size_vec2();
+    if size.y > THUMB_MAX_H as f32 {
+        size *= THUMB_MAX_H as f32 / size.y;
+    }
+    size
+}
+
+/// A hide-if-missing image of unknown size (not found yet, or missing): nothing is drawn until it
+/// is found, then it takes its own size. It holds no spot, so it is tested at the cursor; and an
+/// image already found (`thumb_row` resolves the row's files) is drawn wherever it lands.
+fn found_late(
+    ui: &mut Ui,
+    img: &Image,
+    imgs: &mut ImageCache,
+    label: &str,
+    remember: impl Fn(&Ui, egui::Vec2),
+) {
     let row = ui.max_rect();
     let probe = egui::Rect::from_min_size(
         egui::pos2(row.left(), ui.cursor().top()),
@@ -490,67 +582,46 @@ fn thumb(ui: &mut Ui, img: &Image, imgs: &mut ImageCache, pal: Palette) {
     let slot = if ui.is_rect_visible(probe) {
         Some(imgs.thumb(ui.ctx(), &img.src))
     } else {
-        None
+        imgs.peek(&img.src)
     };
-    let label = thumb_label(img);
     match slot {
         Some(Slot::Ready(tex)) => {
-            let mut size = tex.size_vec2();
-            if size.y > THUMB_MAX_H as f32 {
-                size *= THUMB_MAX_H as f32 / size.y;
-            }
             let resp = ui
-                .add(egui::Image::new((tex.id(), size)).sense(Sense::click()))
+                .add(egui::Image::new((tex.id(), thumb_size(&tex))).sense(Sense::click()))
                 .on_hover_text(img.path.as_deref().unwrap_or(&img.name));
-            resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+            resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+            remember(ui, resp.rect.size());
             if resp.clicked() {
                 imgs.open = Some(img.clone());
             }
         }
-        // Hidden when missing (see `thumb_row`); never a placeholder, even for one frame.
-        Some(Slot::Failed(_)) if img.hide_if_missing => {}
-        Some(Slot::Failed(why)) => {
-            let shown = img.path.as_deref().unwrap_or(&img.name);
-            Frame::new()
-                .fill(pal.code_bg)
-                .stroke(Stroke::new(1.0, pal.card_stroke))
-                .corner_radius(6.0)
-                .inner_margin(8.0)
-                .show(ui, |ui| {
-                    ui.set_max_width(260.0);
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("image unavailable")
-                                .size(12.5)
-                                .color(pal.weak),
-                        );
-                        ui.add(
-                            Label::new(RichText::new(shown).size(11.5).monospace().color(pal.weak))
-                                .wrap(),
-                        );
-                    });
-                })
-                .response
-                .on_hover_text(why)
-                .widget_info(|| {
-                    WidgetInfo::labeled(
-                        egui::Role::Label,
-                        true,
-                        format!("image unavailable {shown}"),
-                    )
-                });
+        Some(Slot::Failed(_)) => {
+            remember(ui, egui::Vec2::ZERO);
         }
-        // Not resolved yet and may turn out missing: draw nothing rather than a placeholder that
-        // would vanish (the row only ever grows when it loads, never jumps back).
-        Some(Slot::Pending) | None if img.hide_if_missing => {}
-        Some(Slot::Pending) | None => {
-            let (rect, resp) = ui.allocate_exact_size(THUMB_PLACEHOLDER, Sense::hover());
-            ui.painter().rect_filled(rect, 6.0, pal.code_bg);
-            resp.widget_info(|| {
-                WidgetInfo::labeled(egui::Role::Label, true, format!("{label} loading"))
-            });
-        }
+        Some(Slot::Pending) | None => {}
     }
+}
+
+fn unavailable_box(ui: &mut Ui, shown: &str, pal: Palette) -> egui::Response {
+    Frame::new()
+        .fill(pal.code_bg)
+        .stroke(Stroke::new(1.0, pal.card_stroke))
+        .corner_radius(6.0)
+        .inner_margin(8.0)
+        .show(ui, |ui| {
+            ui.set_max_width(260.0);
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("image unavailable")
+                        .size(12.5)
+                        .color(pal.weak),
+                );
+                ui.add(
+                    Label::new(RichText::new(shown).size(11.5).monospace().color(pal.weak)).wrap(),
+                );
+            });
+        })
+        .response
 }
 
 /// The enlarged image, over the window: fits the window, keeps its aspect ratio, shows its name
