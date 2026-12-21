@@ -44,6 +44,8 @@ What you get:
   **Visuals** view: a live gallery of image folders you list in the config.
 - A list of the claude.ai pages the agents published. A click opens each one in your normal browser.
 - Typing to an agent that runs in tmux, with images pasted into the message box (see below).
+- Answering an agent's question (Claude Code's question picker, also a set of several questions)
+  from a card in the chat (see below).
 
 Out of scope on purpose: approve/deny buttons, reviewing diffs, editing code, and starting or stopping
 sessions. The kit's own scripts keep doing that.
@@ -186,8 +188,8 @@ A leading `~/` means `$HOME`. The app reads this config once at startup, so rest
 
 ## Typing to an agent: the safety rules
 
-Typing is the only thing the Station does besides reading (plus saving the images you paste, see
-below), so it is narrow on purpose:
+Typing is the only thing the Station does besides reading (plus saving the images you paste, and
+answering a question, both below), so it is narrow on purpose:
 
 - **Only on an explicit Send.** Nothing is typed until you click Send or press Enter (Shift+Enter is a
   new line). Nothing sends on startup, reconnect or focus, and a draft is never resent on its own.
@@ -215,6 +217,29 @@ below), so it is narrow on purpose:
   paths is left as text. Only then does it check the pane again and paste the text and press Enter.
   If the images don't attach, it stops: no text, no Enter, and the app keeps your draft. Saved images
   older than 30 days are deleted when the bridge starts.
+
+## Answering a question: the safety rules
+
+When an agent's terminal shows a question picker, the chat's message box is replaced by a card with
+the question, its options and their descriptions, and "Type something" when the picker offers it. The
+card is read from the agent's screen (`tmux capture-pane`, read only); it never presses a key to read.
+
+- **Nothing is pressed until Submit.** Picking, typing or switching agents sends nothing. Submit is on
+  only when the answer is complete, the bridge is connected, the agent runs in tmux and no answer is
+  in flight. To leave a question unanswered, just leave the card: the Station never presses Cancel,
+  Esc or the tab keys.
+- **Only the question the card shows.** At Submit the bridge finds the pane as for a send (the agent
+  must still be waiting on a question), reads the screen and checks that it is the same question
+  and that it takes this answer.
+- **Checked before every key.** Before each key: the same pane and process, the agent still waiting
+  on the same question, and a fresh screen that plans the same next key. After each key the screen
+  must show exactly the expected change (cursor moved, option marked, text typed). Any difference
+  stops the answer; nothing more is pressed and nothing is retried.
+- **A set, one tab at a time.** "Next" answers the tab on screen and stops once the terminal moves on;
+  the review screen's answers are shown on the card and only "Submit answers" sends them.
+- **The result is shown.** After the last key the bridge waits for the agent's log to record the
+  answer: the card then says answered, refused (nothing was pressed) or uncertain (with what the
+  terminal showed).
 
 ## Privacy checks in the gate
 
@@ -252,6 +277,9 @@ Each check skips when its input is missing. Create `~/.config/observatory/strict
   check is updated: an unknown screen refuses, it never sends. The refusal tests for the question
   menu and the permission dialog use shapes derived from Claude Code's code, not captured from a
   live dialog.
+- **The question card depends on how Claude Code draws its picker.** The tests use screens captured
+  from Claude Code 2.1.334 and 2.1.337. A picker drawn differently is not read: no card appears and
+  nothing is pressed.
 - **What `shell` means is inferred, not documented.** Claude Code's registry reports `shell` for some
   live sessions. On one machine with ten live sessions (each registry file checked against its
   process's start time in `/proc`), every `shell` entry had a running shell child process and no idle
