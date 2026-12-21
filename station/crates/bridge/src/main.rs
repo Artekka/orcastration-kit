@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::time::SystemTime;
 
 use observatory_bridge::bridge::Bridge;
-use observatory_bridge::{config, paste_store, run};
+use observatory_bridge::{config, paste_store, record_store, run};
 
 const USAGE: &str =
     "usage: observatory-bridge [--once] [--config <path>] [--claude-dir <dir>] [--cutoff-days <n>]";
@@ -67,6 +67,11 @@ fn main() -> ExitCode {
         bridge = bridge.with_paste_dir(paste_dir);
     } else {
         eprintln!("observatory-bridge: $HOME is not an absolute path, so pasted images are off");
+    }
+    // Relaunch records: same rule (no absolute $HOME, nothing recorded, nothing relaunchable).
+    match record_store::RecordDir::under_home(Path::new(&home)) {
+        Some(dir) => bridge = bridge.with_record_dir(dir),
+        None => eprintln!("observatory-bridge: $HOME is not an absolute path, so Relaunch is off"),
     }
     match run::run(&mut bridge, once) {
         Ok(()) => ExitCode::SUCCESS,

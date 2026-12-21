@@ -22,6 +22,8 @@
 //! | `Frame::Gallery { project, total, items }` | `Project.gallery` (replaced whole; a project with a gallery is listed even with no agents) |
 //! | newest non-gone session with `status.tmux` | `Agent.target = Tmux { session_id }` (else `NotInTmux` / `NoLiveSession`) |
 //! | `Frame::SendResult { id, result }` | held in [`LiveState::replies`] for the prompt box (not in the model) |
+//! | every session gone, newest one's `status.relaunch` | `Agent.relaunch` ([`crate::relaunch::offer_of`]) |
+//! | `Frame::RelaunchResult { id, result }` | held in [`LiveState::relaunch_replies`] for the relaunch row |
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -131,6 +133,8 @@ pub struct LiveState {
     pub note: Option<String>,
     /// Answers to this run's sends, by request id (taken by the prompt box).
     pub replies: BTreeMap<u64, SendResult>,
+    /// Answers to this run's relaunches, by request id (taken by the relaunch row).
+    pub relaunch_replies: BTreeMap<u64, wire::RelaunchResult>,
 }
 
 impl LiveState {
@@ -151,6 +155,7 @@ impl LiveState {
             self.sessions.clear();
             self.galleries.clear();
             self.replies.clear();
+            self.relaunch_replies.clear();
             self.greeted = true;
             self.distro = distro;
             self.seats = seats;
@@ -221,6 +226,10 @@ impl LiveState {
             }
             Frame::SendResult { id, result } => {
                 self.replies.insert(id, result);
+                true
+            }
+            Frame::RelaunchResult { id, result } => {
+                self.relaunch_replies.insert(id, result);
                 true
             }
         }
@@ -420,8 +429,10 @@ fn map_thread(
             }
         })
         .collect();
+    let relaunch = crate::relaunch::offer_of(t, &name);
     Agent {
         role: seats.role(&name, &[]),
+        relaunch,
         name,
         status,
         last_activity: t.last_activity_ms().map(|ms| ms.div_euclid(1000)),

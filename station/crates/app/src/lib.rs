@@ -10,6 +10,7 @@ pub mod markdown;
 pub mod model;
 pub mod pages;
 pub mod prompt;
+pub mod relaunch;
 pub mod style;
 pub mod view;
 
@@ -57,6 +58,8 @@ pub struct ObservatoryApp {
     pub prompt: prompt::PromptState,
     /// Last frame's width the top bar needed to show its buttons' labels; read by the tests.
     pub header_full_width: f32,
+    /// The Relaunch row and its confirm box.
+    pub relaunch: relaunch::RelaunchState,
 }
 
 /// The live feed and how to map it.
@@ -81,6 +84,7 @@ impl ObservatoryApp {
             pages: pages::PanelState::default(),
             prompt: prompt::PromptState::default(),
             header_full_width: 0.0,
+            relaunch: relaunch::RelaunchState::default(),
         }
     }
 
@@ -161,6 +165,12 @@ impl ObservatoryApp {
         let pal = Palette::for_theme(ui.ctx().theme());
         let now = self.clock.now();
         self.sync(now);
+        self.relaunch.update(
+            ui.ctx(),
+            self.live.as_ref().map(|l| &l.source),
+            &self.vm,
+            now,
+        );
         self.images.begin_frame(ui.ctx());
         if let Some((text, retry)) = self.banner() {
             let mut clicked = false;
@@ -258,6 +268,8 @@ impl ObservatoryApp {
                     },
                     pal,
                 );
+                let live = self.live.as_ref().map(|l| &l.source);
+                relaunch::bar(ui, project, agent, &mut self.relaunch, live, &self.vm, pal);
             });
         if pages::panel(
             ui,
@@ -297,6 +309,8 @@ impl ObservatoryApp {
             });
 
         view::image_viewer(ui.ctx(), &mut self.images, pal);
+        let live = self.live.as_ref().map(|l| &l.source);
+        relaunch::confirm_box(ui.ctx(), &mut self.relaunch, live, &self.vm, pal);
         ui.ctx()
             .request_repaint_after(repaint_after(&self.vm, self.selected));
     }

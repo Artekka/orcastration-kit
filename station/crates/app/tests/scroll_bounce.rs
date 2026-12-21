@@ -76,6 +76,7 @@ fn agent(items: Vec<ChatItem>) -> ViewModel {
                 items,
                 pages: vec![],
                 target: Default::default(),
+                relaunch: Default::default(),
             }],
             gallery: None,
         }],

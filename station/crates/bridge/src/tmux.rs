@@ -22,6 +22,10 @@
 //! or through `send-keys`, so nothing in it is a key name or an expansion. Only the subcommands in
 //! [`SUBCOMMANDS`] are ever run (`tests/read_only.rs` checks this file's literals).
 //!
+//! **Relaunch**: `has-session -t =<name>` (read-only) and ONE
+//! `new-window -d -t =<session>: -n <name> -c <cwd> -- <command…>` per confirmed request; the
+//! bridge validates every value first ([`observatory_core::relaunch`]).
+//!
 //! **Images** (a send with pasted images): the bridge first pastes the saved files' paths as one
 //! paste of their own (Claude Code turns a paste that is only image paths into `[Image #N]`),
 //! then reads the pane's screen with `capture-pane -p -J` (read-only) and goes on to the text and
@@ -46,6 +50,8 @@ pub const SUBCOMMANDS: &[&str] = &[
     "delete-buffer",
     "send-keys",
     "capture-pane",
+    "has-session",
+    "new-window",
 ];
 /// A screen read that takes longer than this fails, and the send is refused.
 const SCREEN_TIMEOUT: Duration = Duration::from_secs(2);
@@ -167,6 +173,22 @@ pub trait Terminal {
     /// Pause between the paste and the Enter, so the app has taken the whole paste first.
     fn settle(&self) -> Duration {
         Duration::ZERO
+    }
+    /// Relaunch: does tmux session `name` exist (exact name)? Read-only.
+    fn has_session(&mut self, _name: &str) -> Result<bool, String> {
+        Err("This terminal can't relaunch agents.".into())
+    }
+    /// Relaunch: open ONE window in the existing session `session` (exact name), in the
+    /// background, named `name`, starting in `cwd`, running `command` (argv[0] first; tmux
+    /// runs it as given, adding no shell of its own). The only call that starts a program.
+    fn new_window(
+        &mut self,
+        _session: &str,
+        _name: &str,
+        _cwd: &str,
+        _command: &[String],
+    ) -> Result<(), String> {
+        Err("This terminal can't relaunch agents.".into())
     }
 }
 
@@ -339,6 +361,48 @@ impl Terminal for Tmux {
 
     fn settle(&self) -> Duration {
         self.enter_delay
+    }
+
+    fn has_session(&mut self, name: &str) -> Result<bool, String> {
+        let mut has = self.cmd("has-session");
+        has.args(["-t", &format!("={name}")]);
+        match Self::run(has, None) {
+            Ok(_) => Ok(true),
+            Err(e)
+                if e.contains("can't find session")
+                    || e.contains("no server running")
+                    || e.contains("error connecting") =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn new_window(
+        &mut self,
+        session: &str,
+        name: &str,
+        cwd: &str,
+        command: &[String],
+    ) -> Result<(), String> {
+        // Several command arguments: tmux runs them directly and adds no shell of its own.
+        if command.len() < 2 {
+            return Err("The relaunch command is incomplete.".into());
+        }
+        let mut win = self.cmd("new-window");
+        win.args([
+            "-d",
+            "-t",
+            &format!("={session}:"),
+            "-n",
+            name,
+            "-c",
+            cwd,
+            "--",
+        ]);
+        win.args(command);
+        Self::run(win, None).map(|_| ())
     }
 }
 

@@ -69,6 +69,10 @@ pub struct Status {
     /// prompt box. A hint for the UI only: the bridge re-resolves the pane at every send.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tmux: bool,
+    /// Set by the bridge: what it recorded while this session was live, so a gone agent can be
+    /// relaunched ([`crate::relaunch`]). `None`: never seen live (no relaunch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relaunch: Option<Box<crate::relaunch::Record>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

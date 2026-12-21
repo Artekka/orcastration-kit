@@ -21,15 +21,18 @@
 //!   frame for it comes first).
 //! - `gone` means the session's process is no longer running (the app dims it; never an error).
 //! - `send_result` answers one [`Request::Send`] by its `id`: `sent` or `refused` with a reason.
+//! - `relaunch_result` answers one [`Request::Relaunch`] by its `id`: `launched` or `refused`.
 //!
 //! **The other direction:** the app writes [`Request`] lines (JSON Lines) on the bridge's
-//! stdin. There is exactly one request, `send`: type `text` into the tmux pane of the live
-//! session `session_id`, as the human's own message, with up to [`IMAGE_MAX_COUNT`] pasted PNG
-//! images (`images`, base64, optional). Nothing else is ever accepted:
+//! stdin. `send`: type `text` into the tmux pane of the live session `session_id`, as the
+//! human's own message, with up to [`IMAGE_MAX_COUNT`] pasted PNG images (`images`, base64,
+//! optional). `relaunch`: reopen the gone session `session_id` (sent only after the human's
+//! click AND confirm; see [`crate::relaunch`]). Nothing else is ever accepted:
 //!
 //! ```json
 //! {"cmd":"send","id":7,"session_id":"…","text":"hello\nsecond line"}
 //! {"cmd":"send","id":8,"session_id":"…","text":"what is this?","images":["iVBORw0KGgo…"]}
+//! {"cmd":"relaunch","id":9,"session_id":"…"}
 //! ```
 //!
 //! Item kinds are tagged by `"kind"` (`user_text`, `slash_command`, `agent_message`, `notice`,
@@ -45,7 +48,8 @@ use crate::session::{ChatItem, LineStats, Session, SessionMeta, Status};
 /// 5: typing to an agent: [`Request`] on stdin, `SendResult` (sent/refused/uncertain),
 /// `Status.tmux`. 6: `Hello.seats` and `Hello.note` (the bridge config).
 /// 7: `Request::Send.images` (pasted PNG images).
-pub const PROTOCOL: u32 = 7;
+/// 8: relaunch: `Status.relaunch`, [`Request::Relaunch`], `RelaunchResult`.
+pub const PROTOCOL: u32 = 8;
 
 /// Longest text one [`Request::Send`] may carry, in bytes.
 pub const SEND_MAX_BYTES: usize = 32 * 1024;
@@ -126,6 +130,21 @@ pub enum Frame {
         id: u64,
         result: SendResult,
     },
+    /// The answer to the [`Request::Relaunch`] with this `id`.
+    RelaunchResult {
+        id: u64,
+        result: RelaunchResult,
+    },
+}
+
+/// What happened to one relaunch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum RelaunchResult {
+    /// tmux opened the window; `command` is what it runs (as the confirm box showed it).
+    Launched { command: String },
+    /// Nothing was started; `reason` is one plain sentence for the human.
+    Refused { reason: String },
 }
 
 /// What happened to one send.
@@ -141,7 +160,7 @@ pub enum SendResult {
     Uncertain { reason: String },
 }
 
-/// One line the app writes on the bridge's stdin. `send` is the only request there is.
+/// One line the app writes on the bridge's stdin: `send` or `relaunch`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
@@ -154,6 +173,9 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<String>,
     },
+    /// The human clicked Relaunch on gone session `session_id` AND confirmed it: reopen it from
+    /// the bridge's record (the bridge checks everything again first).
+    Relaunch { id: u64, session_id: String },
 }
 
 impl Request {

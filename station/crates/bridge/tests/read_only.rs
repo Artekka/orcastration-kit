@@ -1,12 +1,14 @@
 //! Hard read-only guard, with one pinned writer.
-//! 1. Source scan: only `src/fsro.rs` and `src/paste_store.rs` may name the filesystem. fsro has
-//!    no write-capable call; paste_store (pasted images, `~/.cache/observatory/paste` only) has
-//!    exactly its own short allow-list of calls.
+//! 1. Source scan: only `src/fsro.rs`, `src/paste_store.rs` and `src/record_store.rs` may name the
+//!    filesystem. fsro has no write-capable call; paste_store (pasted images,
+//!    `~/.cache/observatory/paste` only) and record_store (relaunch records,
+//!    `~/.cache/observatory/relaunch` only) each have exactly their own short allow-list of calls.
 //! 2. Registry: only `*.json` is selected; a `*.key` beside it never is.
 //! 3. Live (Linux): every fd the running bridge holds under the tree is O_RDONLY, and the
 //!    tree is byte-identical before and after it runs (see `live_test.rs` for the run itself).
 //! 4. Processes: only `src/tmux.rs` may start one, the program is `tmux`, and its
-//!    literals are allow-listed (the five subcommands of a send, their flags, the pane format).
+//!    literals are allow-listed (the subcommands of a send and of a relaunch, their flags, the
+//!    pane format). A relaunch's `new-window` runs only `claude` with the record's arguments.
 
 mod common;
 
@@ -58,6 +60,7 @@ fn only_fsro_touches_the_filesystem() {
         if p.extension().is_none_or(|x| x != "rs")
             || p.ends_with("fsro.rs")
             || p.ends_with("paste_store.rs")
+            || p.ends_with("record_store.rs")
         {
             continue;
         }
@@ -523,12 +526,17 @@ fn no_process_or_unsafe_anywhere() {
             if p.ends_with("tmux.rs") && (bad == "Command" || bad == "Stdio") {
                 continue;
             }
-            if p.ends_with("paste_store.rs") && bad == "OpenOptions" {
+            if (p.ends_with("paste_store.rs") || p.ends_with("record_store.rs"))
+                && bad == "OpenOptions"
+            {
                 continue;
             }
             assert!(!has_word(&code, bad), "{} names `{bad}`", p.display());
         }
-        if !p.ends_with("fsro.rs") && !p.ends_with("paste_store.rs") {
+        if !p.ends_with("fsro.rs")
+            && !p.ends_with("paste_store.rs")
+            && !p.ends_with("record_store.rs")
+        {
             assert!(
                 !has_word(&code, "os"),
                 "{}: std::os belongs in fsro.rs",
@@ -658,6 +666,13 @@ const TMUX_LITERALS: &[&str] = &[
     "delete-buffer",
     "send-keys",
     "capture-pane",
+    "has-session",
+    "new-window",
+    "={name}",
+    "={session}:",
+    "-n",
+    "-c",
+    "--",
     "-L",
     "-a",
     "-F",
@@ -707,9 +722,9 @@ fn tmux_runs_only_tmux_sends() {
     ] {
         assert!(bare.iter().any(|l| *l == sub), "non-vacuity: {sub}");
     }
-    // The subcommand list is exactly these six: capture-pane (read the screen) is the only one
+    // The subcommand list is exactly these eight: capture-pane (read the screen) is the only one
     // added for images and the input-box check, and it only ever runs as
-    // `capture-pane -p -J -t <pane>`.
+    // `capture-pane -p -J -t <pane>`; has-session and new-window are relaunch's.
     assert_eq!(
         observatory_bridge::tmux::SUBCOMMANDS,
         [
@@ -718,9 +733,28 @@ fn tmux_runs_only_tmux_sends() {
             "paste-buffer",
             "delete-buffer",
             "send-keys",
-            "capture-pane"
+            "capture-pane",
+            "has-session",
+            "new-window"
         ]
     );
+    // has-session only asks (exact name); new-window opens ONE background window in an EXISTING
+    // session (exact name), then `--` and the command as separate arguments (tmux passes them
+    // on as they are; the command is the record's login-shell launch, pinned below). Compared
+    // without whitespace or trailing commas, so formatting can't hide or fake a match.
+    let flat: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    let flat = flat.replace(",]", "]");
+    assert!(flat.contains(r#"has.args(["-t",&format!("={name}")]);"#));
+    assert!(
+        flat.contains(r#"win.args(["-d","-t",&format!("={session}:"),"-n",name,"-c",cwd,"--"]);"#)
+    );
+    assert_eq!(
+        flat.matches("win.args(").count(),
+        2,
+        "the flags, then the command"
+    );
+    assert!(flat.contains("win.args(command);"));
+    assert_eq!(code.matches("self.cmd(\"new-window\")").count(), 1);
     // capture-pane only prints the visible pane (`-p`, `-J` joins wrapped lines), never into a
     // buffer or another pane.
     assert!(
@@ -734,4 +768,251 @@ fn tmux_runs_only_tmux_sends() {
     );
     // The text goes in on stdin only (load-buffer `-`), never as an argument.
     assert!(code.contains(r#"load.args(["-b", buffer, "-"]);"#));
+}
+
+/// ALLOW-LIST for the second writer (relaunch records). Write-capable entries, each on purpose:
+/// `fs::create_dir_all` and `fs::set_permissions` (the folder, 0700); `OpenOptions` with `write`,
+/// `create_new` and `mode` (a NEW temp file, 0600); `write_all` and `flush` (its bytes);
+/// `fs::rename` (the temp file onto `<session id>.json`, in the same folder); `fs::remove_file`
+/// (the temp file after a failed write). Nothing truncates, appends, or names another folder.
+const RECORD_PATHS: &[&str] = &[
+    "OpenOptions::new",
+    "RandomState::new",
+    "Vec::new",
+    "fs::Permissions::from_mode",
+    "fs::create_dir_all",
+    "fs::read_dir",
+    "fs::read_to_string",
+    "fs::remove_file",
+    "fs::rename",
+    "fs::set_permissions",
+    "fs::symlink_metadata",
+    "observatory_core::relaunch",
+    "serde_json::from_str",
+    "serde_json::to_string",
+    "std::collections::hash_map::RandomState",
+    "std::fs",
+    "std::hash",
+    "std::io::ErrorKind::AlreadyExists",
+    "std::io::Write",
+    "std::os::unix::fs::OpenOptionsExt",
+    "std::os::unix::fs::PermissionsExt",
+    "std::path",
+    "std::process::id",
+];
+const RECORD_METHODS: &[&str] = &[
+    "all",
+    "and_then",
+    "as_bytes",
+    "as_encoded_bytes",
+    "as_os_str",
+    "build_hasher",
+    "cmp",
+    "create_new",
+    "display",
+    "file_name",
+    "file_type",
+    "finish",
+    "flatten",
+    "flush",
+    "is_absolute",
+    "is_dir",
+    "into",
+    "is_file",
+    "is_none",
+    "is_ok_and",
+    "is_symlink",
+    "join",
+    "kind",
+    "len",
+    "map_err",
+    "mode",
+    "ok",
+    "open",
+    "path",
+    "problem",
+    "push",
+    "sort_by",
+    "split",
+    "strip_suffix",
+    "then",
+    "to_str",
+    "write",
+    "write_all",
+    "write_u64",
+];
+const RECORD_BARE: &[&str] = &[
+    "Err",
+    "Ok",
+    "RecordDir",
+    "Some",
+    "cfg",
+    "derive",
+    "dir_for",
+    "drop",
+    "ensure_dir",
+    "is_uuid",
+    "load",
+    "path",
+    "random_stem",
+    "save",
+    "under_home",
+];
+const RECORD_USES: &[&str] = &[
+    "use std::collections::hash_map::RandomState;",
+    "use std::fs::{self, OpenOptions};",
+    "use std::hash::{BuildHasher, Hasher};",
+    "use std::io::Write;",
+    "use std::path::{Path, PathBuf};",
+    "use observatory_core::relaunch::{Record, is_uuid};",
+    "use std::os::unix::fs::PermissionsExt;",
+    "use std::os::unix::fs::OpenOptionsExt;",
+    "use super::*;",
+];
+
+#[test]
+fn record_store_uses_only_allow_listed_calls() {
+    let full = code_of(&Path::new(SRC).join("record_store.rs"));
+    let code = full.split("#[cfg(test)]\nmod tests").next().unwrap();
+    let (paths, methods, bare) = calls(code);
+    let check = |kind: &str, got: &BTreeSet<String>, allowed: &[&str]| {
+        let extra: Vec<&String> = got
+            .iter()
+            .filter(|g| !allowed.contains(&g.as_str()))
+            .collect();
+        assert!(
+            extra.is_empty(),
+            "record_store.rs uses {kind} not on the allow-list: {extra:?}"
+        );
+        assert!(!got.is_empty(), "non-vacuity: no {kind} found");
+    };
+    check("paths", &paths, RECORD_PATHS);
+    check("methods", &methods, RECORD_METHODS);
+    check("bare calls", &bare, RECORD_BARE);
+    for l in code.lines().map(str::trim).filter(|l| is_use_line(l)) {
+        assert!(!l.starts_with("pub"), "record_store.rs re-exports: {l}");
+        assert!(
+            RECORD_USES.contains(&l),
+            "record_store.rs import not on the allow-list: {l}"
+        );
+    }
+    assert!(
+        code.contains("pub struct RecordDir(PathBuf);"),
+        "the field stays private"
+    );
+    assert_eq!(
+        code.matches("RecordDir(").count(),
+        2,
+        "the struct and its one constructor"
+    );
+    assert_eq!(
+        code.matches("RecordDir(home.join(DIR_UNDER_HOME))").count(),
+        1,
+        "built only from home + the pinned folder"
+    );
+    // The two names it writes: `<uuid>.json` and a temp `<uuid>.<16 hex>.tmp`, both in `dir`,
+    // and only after the record passed every allow-pattern.
+    assert_eq!(code.matches("dir.join(").count(), 2);
+    assert!(code.contains(r#"dir.join(format!("{}.json", rec.session_id))"#));
+    assert!(code.contains(r#"dir.join(format!("{}.{}.tmp", rec.session_id, random_stem()))"#));
+    assert_eq!(code.matches("fs::rename(").count(), 1);
+    assert!(code.contains("fs::rename(&tmp, &path)"));
+    assert!(code.contains("if let Some(p) = rec.problem() {"));
+    for bad in [
+        "truncate",
+        "append",
+        "hard_link",
+        "fs::write",
+        "File::create",
+        "copy",
+    ] {
+        assert!(!code.contains(bad), "record_store.rs names `{bad}`");
+    }
+}
+
+/// Only the binary's start-up names the record folder (from `$HOME`), once; the writer is reached
+/// only from bridge.rs, main.rs and lib.rs.
+#[test]
+fn record_dir_is_pinned_and_built_only_by_main() {
+    use observatory_bridge::record_store;
+    assert_eq!(record_store::DIR_UNDER_HOME, ".cache/observatory/relaunch");
+    let mut in_main = 0;
+    for e in fs::read_dir(SRC).unwrap() {
+        let p = e.unwrap().path();
+        let full = code_of(&p);
+        let code = full.split("#[cfg(test)]").next().unwrap();
+        let n = code.matches("under_home").count();
+        if p.ends_with("main.rs") {
+            in_main = n;
+        } else if p.ends_with("record_store.rs") {
+            assert_eq!(n, 1, "record_store.rs: only the definition");
+        } else {
+            assert_eq!(n, 0, "{} calls under_home", p.display());
+        }
+        let may = p.ends_with("bridge.rs") || p.ends_with("main.rs") || p.ends_with("lib.rs");
+        assert!(
+            !has_word(&full, "record_store") || may || p.ends_with("record_store.rs"),
+            "{} reaches record_store",
+            p.display()
+        );
+    }
+    assert_eq!(in_main, 1, "non-vacuity: main.rs builds it once");
+    let main = code_of(&Path::new(SRC).join("main.rs"));
+    assert!(main.contains("record_store::RecordDir::under_home(Path::new(&home))"));
+}
+
+/// A relaunch starts only `bash -l -c 'exec claude "$@"' claude --resume <id> --name <name>
+/// [--model m] [--permission-mode p]`,
+/// from ONE place in the bridge, which is reached only from a `relaunch` request.
+#[test]
+fn new_window_runs_only_the_records_claude_command() {
+    use observatory_core::relaunch::{CLAUDE_BIN, Record};
+    assert_eq!(CLAUDE_BIN, "claude");
+    let r = Record {
+        session_id: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d".into(),
+        name: "Ada".into(),
+        model: Some("opus[1m]".into()),
+        permission_mode: Some("auto".into()),
+        remote_control: None,
+        cwd: "/w".into(),
+        tmux_session: Some("s".into()),
+    };
+    assert_eq!(
+        r.claude_argv(),
+        [
+            "claude",
+            "--resume",
+            "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+            "--name",
+            "Ada",
+            "--model",
+            "opus[1m]",
+            "--permission-mode",
+            "auto"
+        ]
+    );
+    // Through a login shell with a FIXED script; the values are positional arguments after it.
+    use observatory_core::relaunch::{LOGIN_SCRIPT, LOGIN_SHELL};
+    assert_eq!((LOGIN_SHELL, LOGIN_SCRIPT), ("bash", r#"exec claude "$@""#));
+    let la = r.launch_argv();
+    assert_eq!(la[..4], ["bash", "-l", "-c", r#"exec claude "$@""#]);
+    assert_eq!(la[4..], r.claude_argv()[..]);
+    let mut calls = 0;
+    for e in fs::read_dir(SRC).unwrap() {
+        let p = e.unwrap().path();
+        let code = code_of(&p);
+        let n = code.matches(".new_window(").count();
+        if p.ends_with("bridge.rs") {
+            calls = n;
+            assert!(
+                code.contains(".new_window(&session, &rec.name, &rec.cwd, &rec.launch_argv())?;")
+            );
+            // `relaunch` is called only from the `Request::Relaunch` arm.
+            assert_eq!(code.matches("self.relaunch(").count(), 1);
+            assert!(code.contains("Ok(Request::Relaunch { id, session_id }) => {\n                let result = match self.relaunch(&session_id) {"));
+        } else {
+            assert_eq!(n, 0, "{} opens a window", p.display());
+        }
+    }
+    assert_eq!(calls, 1, "non-vacuity: one launch site");
 }

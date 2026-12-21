@@ -45,8 +45,13 @@ What you get:
 - A list of the claude.ai pages the agents published. A click opens each one in your normal browser.
 - Typing to an agent that runs in tmux, with images pasted into the message box (see below).
 
-Out of scope on purpose: approve/deny buttons, reviewing diffs, editing code, and starting or stopping
-sessions. The kit's own scripts keep doing that.
+- **Relaunch** for an agent that is gone: after a confirm box that shows the exact command, the
+  bridge reopens that agent's own conversation in a new background window of its existing tmux
+  session (see below).
+
+Out of scope on purpose: approve/deny buttons, reviewing diffs, editing code, and starting new
+sessions or stopping any. The kit's own scripts keep doing that. Relaunch is the one exception: it
+only resumes a conversation the Station saw running.
 
 `docs/BRIEF.md` is the product spec. `crates/bridge/README.md` documents the bridge and its config.
 
@@ -215,6 +220,17 @@ below), so it is narrow on purpose:
   paths is left as text. Only then does it check the pane again and paste the text and press Enter.
   If the images don't attach, it stops: no text, no Enter, and the app keeps your draft. Saved images
   older than 30 days are deleted when the bridge starts.
+
+## Relaunching a gone agent
+
+While an agent runs, the bridge saves a small record of how it was started (its folder, its tmux
+session, and its `claude` arguments, each from an allow-list) in `~/.cache/observatory/relaunch`. When the
+agent is gone, its card offers Relaunch. Nothing starts until you confirm the exact command. Right
+before the launch, the bridge checks again that the conversation file still exists, that no live
+process (in any project) holds this conversation or an agent of the same name, and that the tmux
+session exists. It then opens ONE background window there (`tmux new-window -d`) that runs your login
+shell with that `claude` command. A just-relaunched agent can't be relaunched again for a short hold
+time, so a double click starts nothing twice.
 
 ## Privacy checks in the gate
 

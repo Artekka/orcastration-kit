@@ -71,6 +71,7 @@ fn agent(name: &str) -> Agent {
         items: vec![],
         pages: vec![],
         target: Default::default(),
+        relaunch: Default::default(),
     }
 }
 
