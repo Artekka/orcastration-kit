@@ -34,7 +34,8 @@ What you get:
 
 - One sidebar group per project. Seats come first, then siblings, each with a status dot
   (working / idle / needs you / gone) and the time since its last activity.
-- The selected agent's chat. Your messages show as bubbles, the agent's replies as Markdown, each tool
+- The selected agent's chat. Your messages show as bubbles (also the ones you typed while the agent
+  was busy, which Claude Code logs differently), the agent's replies as Markdown, each tool
   call folded into one line you can expand, and thinking hidden behind a toggle. When an agent restarts
   under the same name, its new session continues the same thread after a divider.
 - Images the agents save or open appear as thumbnails in the chat. Each project can also have a

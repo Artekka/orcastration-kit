@@ -178,7 +178,8 @@ pub enum ImageRef {
         line_offset: Option<u64>,
         /// The line's length in bytes, without its newline.
         line_len: u64,
-        /// Index of the block in the line's `message.content` array.
+        /// Index of the block in the line's `message.content` array (for a held message, its
+        /// `attachment.prompt` array).
         block: usize,
         /// Index of the image inside a `tool_result` block's `content` array.
         part: Option<usize>,
