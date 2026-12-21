@@ -13,6 +13,7 @@ use observatory_app::live::{LiveState, Seats, map_gallery, utc_offset};
 use observatory_app::model::{
     Agent, Gallery, GalleryImage, Image, ImageSrc, Project, Role, Status, ViewModel,
 };
+use observatory_app::pages::{FULL_VISUALS_LABEL, Tab};
 use observatory_app::view::{self, VISUALS_PAGE};
 use observatory_app::{Clock, ObservatoryApp};
 use observatory_core::Frame;
@@ -121,9 +122,15 @@ fn harness_for(vm: ViewModel, size: [f32; 2]) -> Harness<'static, ObservatoryApp
     h
 }
 
+/// The grid full-pane: the sidebar row opens the side panel's Visuals tab, its "full size"
+/// button fills the main pane (a project with no agents goes full-pane from the row itself).
 fn open_visuals(h: &mut Harness<'_, ObservatoryApp>, label: &str) {
     h.get_by_label(label).click();
     h.run();
+    if h.state().visuals.is_none() {
+        h.get_by_label(FULL_VISUALS_LABEL).click();
+        h.run();
+    }
 }
 
 fn count(h: &Harness<'_, ObservatoryApp>, label: &str) -> usize {
@@ -205,6 +212,30 @@ fn selecting_visuals_replaces_the_chat_and_an_agent_brings_it_back() {
     assert_eq!(h.state().visuals, None);
     assert_eq!(count(&h, "visual 0.png"), 0);
     h.get_by_label(observatory_app::prompt::DEMO_NOTE);
+}
+
+#[test]
+fn the_row_opens_the_side_panels_visuals_tab_beside_the_chat() {
+    let mut h = harness_for(model(missing(3)), [1180.0, 900.0]);
+    assert!(!h.state().pages.open, "opens with the panel closed");
+    h.get_by_label("Visuals (3), art").click();
+    h.run();
+    assert_eq!(h.state().visuals, None, "the chat stays in the main pane");
+    assert!(h.state().pages.open);
+    assert_eq!(h.state().pages.tab, Tab::Visuals);
+    assert_eq!(count(&h, "visual "), 3, "the grid is in the panel");
+    h.get_by_label(observatory_app::prompt::DEMO_NOTE);
+    let sel = h.state().selected.expect("an agent stays selected");
+    assert_eq!(sel.project, 0, "an agent of the gallery's project");
+    // Full size moves the grid into the main pane.
+    h.get_by_label(FULL_VISUALS_LABEL).click();
+    h.run();
+    assert_eq!(h.state().visuals, Some(0));
+    assert!(
+        h.query_by_label(observatory_app::prompt::DEMO_NOTE)
+            .is_none(),
+        "the prompt box is gone"
+    );
 }
 
 #[test]

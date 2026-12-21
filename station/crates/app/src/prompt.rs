@@ -28,7 +28,7 @@ use observatory_core::wire::{IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, SendResult, send_
 
 use crate::bridge::{Conn, LiveSource, Reply, Sent};
 use crate::model::{Agent, Project, Status, Target};
-use crate::style::Palette;
+use crate::style::{Palette, icons};
 
 /// Why the box is off with no bridge at all (the demo, fixed test models).
 pub const DEMO_NOTE: &str = "Demo data: typing is off.";
@@ -231,6 +231,34 @@ pub fn send_label(agent: &Agent) -> String {
     format!("Send to {}", agent.name)
 }
 
+/// The round Send button (an up arrow); its accessible name is [`send_label`]. True if clicked.
+fn send_button(ui: &mut Ui, agent: &Agent, enabled: bool, pal: Palette) -> bool {
+    let size = egui::vec2(32.0, 32.0);
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(size, sense);
+    let label = send_label(agent);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label.clone()));
+    let (fill, fg) = match (enabled, resp.hovered()) {
+        (true, true) => (pal.link, pal.card),
+        (true, false) => (pal.link.gamma_multiply(0.85), pal.card),
+        (false, _) => (pal.card_stroke, pal.weak),
+    };
+    ui.painter().circle_filled(rect.center(), 15.0, fill);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        icons::ARROW_UP,
+        crate::style::icon_font(16.0),
+        fg,
+    );
+    let resp = resp.on_hover_text(label);
+    enabled && resp.clicked()
+}
+
 /// Remove plain Enter presses (no modifiers at all) from this frame's input; true if any.
 /// Shift+Enter stays for the text box, which inserts the new line.
 fn take_plain_enter(ui: &Ui) -> bool {
@@ -310,13 +338,24 @@ pub fn prompt_box(
         }
     }
 
-    ui.add_space(8.0);
+    ui.add_space(6.0);
     let mut clicked = false;
+    let theme = ui.ctx().theme();
+    let stroke = if focused {
+        pal.link.gamma_multiply(0.8)
+    } else {
+        pal.card_stroke
+    };
     Frame::new()
         .fill(pal.card)
-        .stroke(Stroke::new(1.0, pal.card_stroke))
-        .corner_radius(8.0)
-        .inner_margin(Margin::symmetric(12, 8))
+        .stroke(Stroke::new(1.0, stroke))
+        .corner_radius(12.0)
+        .inner_margin(Margin {
+            left: 14,
+            right: 10,
+            top: 10,
+            bottom: 8,
+        })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let mut remove = None;
@@ -362,13 +401,42 @@ pub fn prompt_box(
                 ui.add(
                     TextEdit::multiline(draft)
                         .id(edit_id)
+                        .frame(Frame::NONE)
                         .desired_rows(2)
                         .desired_width(f32::INFINITY)
-                        .hint_text(format!("Message {}…", agent.name))
+                        .hint_text(format!(
+                            "Message {}…   Enter sends · Shift+Enter for a new line",
+                            agent.name
+                        ))
                         .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
                 );
             });
+            ui.add_space(4.0);
+            // The inner bottom row: who it goes to, the note, and the round Send.
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                // The target agent, as a quiet chip: dot + name (cut with "…" past a third of
+                // the row, so a long session title never pushes Send off the pane).
+                let chip_max = (ui.available_width() / 3.0).max(40.0);
+                Frame::new()
+                    .fill(pal.code_bg)
+                    .corner_radius(8.0)
+                    .inner_margin(Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        ui.set_max_width(chip_max);
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::vec2(8.0, 16.0), egui::Sense::hover());
+                        ui.painter().circle_filled(
+                            r.center(),
+                            4.0,
+                            crate::style::status_color(agent.status, theme),
+                        );
+                        ui.add(
+                            egui::Label::new(RichText::new(&agent.name).size(13.0).color(pal.text))
+                                .truncate(),
+                        );
+                    });
                 let note = match &avail {
                     Err(why) => Some((why.clone(), pal.weak)),
                     Ok(_) if st.pending.is_some() => Some((SENDING_NOTE.into(), pal.weak)),
@@ -386,29 +454,28 @@ pub fn prompt_box(
                     st.shown = now_shown;
                     ui.ctx().request_discard("prompt note changed");
                 }
-                if let Some((text, color)) = note {
-                    // Wraps within the row, leaving the button its room: a plain label in a
-                    // horizontal row never wraps and would push the button off the pane.
-                    let w = (ui.available_width() - 160.0).max(120.0);
-                    let col = egui::Layout::top_down(egui::Align::Min);
-                    ui.allocate_ui_with_layout(egui::vec2(w, 0.0), col, |ui| {
-                        ui.set_max_width(w);
+                // Room for the round Send button on the right; never more than the row has.
+                // One line of note is centered on the chip's line (taller notes grow down).
+                let w = (ui.available_width() - 44.0).max(0.0);
+                let col =
+                    egui::Layout::top_down(egui::Align::Min).with_main_align(egui::Align::Center);
+                ui.allocate_ui_with_layout(egui::vec2(w, 24.0), col, |ui| {
+                    ui.set_max_width(w);
+                    if let Some((text, color)) = note {
+                        // Wraps within its room; a plain label in a horizontal row never wraps
+                        // and would push Send off the pane.
                         ui.add(
                             egui::Label::new(RichText::new(text).size(13.0).color(color)).wrap(),
                         );
-                    });
-                }
-                // A one-row strip: a bare right_to_left here would claim the panel's height.
-                let w = ui.available_width();
+                    }
+                });
                 let layout = egui::Layout::right_to_left(egui::Align::Center);
-                ui.allocate_ui_with_layout(egui::vec2(w, 24.0), layout, |ui| {
-                    clicked = ui
-                        .add_enabled(can_send, egui::Button::new(send_label(agent)))
-                        .clicked();
+                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 32.0), layout, |ui| {
+                    clicked = send_button(ui, agent, can_send, pal);
                 });
             });
         });
-    ui.add_space(8.0);
+    ui.add_space(10.0);
 
     // One submit per frame at most, whatever arrived (a click and an Enter together count once).
     if !(enter || clicked) || !can_send {
