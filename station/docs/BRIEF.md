@@ -49,7 +49,8 @@ main pane with the prompt box at the bottom. The Station maps that to:
   `Messaged Sib1`). Click to expand input and output, which are truncated and monospace.
 - Thinking blocks are hidden by default, with a toggle.
 - **Restarts**: when a new session with the same agent name appears, continue the same thread with a
-  divider "Orca restarted · <time>". Older sessions stay scrollable.
+  divider "Orca restarted · <time>". Older sessions stay scrollable. Sessions are in order of their
+  last activity, so the chat always ends with the most recently active one.
 - Readability first: a good proportional UI font plus a mono font (bundled, open-licensed), generous
   line height, ~70-character text column, dark and light themes.
 - **Live**: Claude Code writes each finished block (text, tool call, result) as a JSONL line. So

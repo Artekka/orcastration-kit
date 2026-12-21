@@ -80,7 +80,8 @@ an error, so a typo shows up as a warning instead of being silently ignored. The
 
 Changes are picked up by inotify (the `notify` crate), not by polling. Liveness (Running/Gone) comes
 from `<claude>/sessions/<pid>.json` (only `*.json` files are read, never `*.key`), checked against
-`/proc`, with a `claude --name` + cwd fallback (`src/liveness.rs`). `NeedsYou` while the registry says `waiting` (a question or dialog is open; sends are refused then).
+`/proc`, with a `claude --name` + cwd fallback (`src/liveness.rs`) that marks the agent's most recently
+active session, or exactly the session its `--resume <id>` names, never one a registry entry marks. `NeedsYou` while the registry says `waiting` (a question or dialog is open; sends are refused then).
 
 ## Read-only, with one writer
 
