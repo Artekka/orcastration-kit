@@ -15,7 +15,8 @@
 //!   header-only `patch`.
 //! - A partial last line sends nothing until its newline arrives.
 //! - A session's `status.tmux` hint (its live process runs in tmux, per the registry) is set at
-//!   each liveness check; a change goes out as a header-only `patch`.
+//!   each liveness check; a change goes out as a header-only `patch`. So is `status.background`
+//!   (registry status `shell` on a `Running` session: a background command outlives the turn).
 //!
 //! **Requests**: each stdin line goes to [`Bridge::on_request_line`]. A `send` is resolved
 //! and typed by [`crate::tmux`] and answered with one `send_result`; anything else is logged on
@@ -468,6 +469,11 @@ impl<W: Write> Bridge<W> {
             .filter(|p| p.tmux.is_some())
             .filter_map(|p| p.session_id.as_deref())
             .collect();
+        let in_shell: BTreeSet<&str> = procs
+            .iter()
+            .filter(|p| p.is_background())
+            .filter_map(|p| p.session_id.as_deref())
+            .collect();
         let mut gone = Vec::new();
         let mut revived = Vec::new();
         for (path, t) in self.tails.iter_mut() {
@@ -478,12 +484,20 @@ impl<W: Write> Bridge<W> {
             let old = t.session.status.liveness;
             let tmux =
                 new != Liveness::Gone && in_tmux.contains(t.session.meta.session_id.as_str());
+            let background =
+                new == Liveness::Running && in_shell.contains(t.session.meta.session_id.as_str());
+            let mut hint_changed = false;
             if tmux != t.session.status.tmux {
                 t.session.status.tmux = tmux;
-                if new == old {
-                    revived.push(path.clone()); // header-only patch with the new hint
-                    continue;
-                }
+                hint_changed = true;
+            }
+            if background != t.session.status.background {
+                t.session.status.background = background;
+                hint_changed = true;
+            }
+            if hint_changed && new == old {
+                revived.push(path.clone()); // header-only patch with the new hints
+                continue;
             }
             if new == old {
                 continue;

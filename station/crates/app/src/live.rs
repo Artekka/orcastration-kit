@@ -18,6 +18,7 @@
 //! | `Liveness::Gone` | `Status::Gone` (dimmed) |
 //! | `Liveness::NeedsYou` | `Status::NeedsYou` |
 //! | `Activity::Working` (not gone) | `Status::Working` + `turn_started` |
+//! | `Activity::Idle` (not gone) + `status.background` | `Status::Background` ("background task") |
 //! | `Activity::Idle` (not gone) | `Status::Idle` |
 //! | `Frame::Gallery { project, total, items }` | `Project.gallery` (replaced whole; a project with a gallery is listed even with no agents) |
 //! | newest non-gone session with `status.tmux` | `Agent.target = Tmux { session_id }` (else `NotInTmux` / `NoLiveSession`) |
@@ -378,6 +379,7 @@ pub fn map_status(st: &session::Status) -> Status {
         (Liveness::Gone, _) => Status::Gone,
         (Liveness::NeedsYou, _) => Status::NeedsYou,
         (_, Activity::Working) => Status::Working,
+        (_, Activity::Idle) if st.background => Status::Background,
         (_, Activity::Idle) => Status::Idle,
     }
 }
@@ -391,6 +393,8 @@ fn map_thread(
     distro: Option<&str>,
 ) -> Agent {
     let latest = t.latest();
+    // Status, model and permission mode come from the live session when there is one.
+    let current = t.current();
     let st = t.status();
     let status = map_status(&st);
     let name = display_name(key, latest);
@@ -425,8 +429,8 @@ fn map_thread(
         name,
         status,
         last_activity: t.last_activity_ms().map(|ms| ms.div_euclid(1000)),
-        model: latest.and_then(|s| s.meta.model.clone()),
-        permission_mode: latest.and_then(|s| s.meta.permission_mode.clone()),
+        model: current.and_then(|s| s.meta.model.clone()),
+        permission_mode: current.and_then(|s| s.meta.permission_mode.clone()),
         turn_started: match status {
             Status::Working => st.working_since_ms.map(|ms| ms.div_euclid(1000)),
             _ => None,

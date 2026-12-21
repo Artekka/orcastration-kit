@@ -69,6 +69,12 @@ impl LiveProc {
             )),
         }
     }
+
+    /// The turn is over but a background command it started still runs (registry `shell`; the
+    /// pane footer says "1 shell").
+    pub fn is_background(&self) -> bool {
+        self.status.as_deref() == Some("shell")
+    }
 }
 
 /// Registry statuses a send may type into. `idle`: the prompt is open. `busy`: a turn runs and

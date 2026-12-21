@@ -69,6 +69,10 @@ pub struct Status {
     /// prompt box. A hint for the UI only: the bridge re-resolves the pane at every send.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tmux: bool,
+    /// Set by the bridge: Claude Code's registry says `shell`, i.e. the turn is over but a
+    /// background command (a test run, a watcher) is still running.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

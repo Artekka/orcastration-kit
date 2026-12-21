@@ -437,6 +437,50 @@ fn an_open_question_makes_the_session_needs_you_and_back() {
 }
 
 #[test]
+fn a_background_command_rides_in_the_status_and_back() {
+    // Claude Code sets registry status `shell` while a background command it started runs after
+    // the turn ended; the log reads idle then.
+    let c = standard_tree("background");
+    let procs: Procs = Rc::new(RefCell::new(vec![LiveProc {
+        pid: 1,
+        session_id: Some("7a1e5c00".into()),
+        status: Some("shell".into()),
+        ..Default::default()
+    }]));
+    let mut b = bridge(&c, &procs);
+    b.startup().unwrap();
+    let out = take_keep(&mut b);
+    let s = sessions(&out);
+    let held = s
+        .iter()
+        .find(|(_, s)| s.meta.session_id == "7a1e5c00")
+        .unwrap();
+    assert!(held.1.status.background, "the startup frame carries it");
+    assert_eq!(held.1.status.liveness, Liveness::Running);
+    let mut status_now = |st: &str| {
+        procs.borrow_mut()[0].status = Some(st.into());
+        b.refresh_liveness(true).unwrap();
+        b.flush().unwrap();
+        let out = take_keep(&mut b);
+        assert_eq!(out.len(), 1, "{st}: one header patch: {out:?}");
+        let Frame::Patch { items, status, .. } = &out[0] else {
+            panic!("{:?}", out[0])
+        };
+        assert!(items.is_empty());
+        (status.liveness, status.background)
+    };
+    assert_eq!(status_now("idle"), (Liveness::Running, false));
+    assert_eq!(status_now("shell"), (Liveness::Running, true));
+    assert_eq!(status_now("waiting"), (Liveness::NeedsYou, false));
+    assert_eq!(status_now("shell"), (Liveness::Running, true));
+    assert_eq!(status_now("busy"), (Liveness::Running, false));
+    // Unchanged → silence.
+    b.refresh_liveness(true).unwrap();
+    b.flush().unwrap();
+    assert!(take_keep(&mut b).is_empty());
+}
+
+#[test]
 fn hello_carries_the_configs_seats_and_note() {
     let c = standard_tree("hello-cfg");
     let procs: Procs = Rc::default();

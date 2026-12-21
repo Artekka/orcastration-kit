@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::project::{ProjectSpec, project_for_slug};
-use crate::session::{ChatItem, Session, Status};
+use crate::session::{ChatItem, Liveness, Session, Status};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ThreadKey {
@@ -41,9 +41,20 @@ impl Thread {
         self.sessions.last()
     }
 
-    /// Status of the newest session (an older one cannot be working once a newer one exists).
+    /// The session that speaks for the thread: its newest session that is not gone, else (every
+    /// session gone) its newest. An older session can still be live after a newer one of the same
+    /// name exited; "not gone" matches the prompt target.
+    pub fn current(&self) -> Option<&Session> {
+        self.sessions
+            .iter()
+            .rev()
+            .find(|s| s.status.liveness != Liveness::Gone)
+            .or_else(|| self.latest())
+    }
+
+    /// Status of [`Thread::current`]: gone only when every session is gone.
     pub fn status(&self) -> Status {
-        self.latest().map(|s| s.status.clone()).unwrap_or_default()
+        self.current().map(|s| s.status.clone()).unwrap_or_default()
     }
 
     pub fn last_activity_ms(&self) -> Option<i64> {

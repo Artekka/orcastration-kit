@@ -45,7 +45,9 @@ use crate::session::{ChatItem, LineStats, Session, SessionMeta, Status};
 /// 5: typing to an agent: [`Request`] on stdin, `SendResult` (sent/refused/uncertain),
 /// `Status.tmux`. 6: `Hello.seats` and `Hello.note` (the bridge config).
 /// 7: `Request::Send.images` (pasted PNG images).
-pub const PROTOCOL: u32 = 7;
+/// 8: relaunching a gone agent (a separate change; app and bridge compare the number by equality).
+/// 9: `Status.background` (registry `shell`: a background command is running).
+pub const PROTOCOL: u32 = 9;
 
 /// Longest text one [`Request::Send`] may carry, in bytes.
 pub const SEND_MAX_BYTES: usize = 32 * 1024;

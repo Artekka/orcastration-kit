@@ -12,6 +12,8 @@ pub enum Status {
     Working,
     /// Turn finished, waiting for input.
     Idle,
+    /// Turn finished, but a background command it started is still running (registry `shell`).
+    Background,
     /// Blocked on the human (permission prompt, question).
     NeedsYou,
     /// Not running. Rendered dimmed, never as an error.
@@ -23,6 +25,7 @@ impl Status {
         match self {
             Status::Working => "working",
             Status::Idle => "idle",
+            Status::Background => "background task",
             Status::NeedsYou => "needs you",
             Status::Gone => "gone",
         }
@@ -49,7 +52,7 @@ impl Role {
 pub enum ChatItem {
     /// Typed by the human. Right-aligned bubble; pasted images as thumbnails under it.
     User { text: String, images: Vec<Image> },
-    /// Sent by another agent (arrives in the log as user-role text). Left-aligned labelled card.
+    /// Sent by another agent (arrives in the log as user-role text). Left-aligned labeled card.
     AgentMessage { from: String, body: String },
     /// The agent's reply, Markdown.
     Assistant { markdown: String },

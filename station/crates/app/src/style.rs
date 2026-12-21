@@ -206,6 +206,8 @@ pub fn status_color(status: crate::model::Status, theme: Theme) -> Color32 {
         (Working, _) => Color32::from_rgb(0x3f, 0xb9, 0x50),
         (Idle, Theme::Dark) => Color32::from_rgb(0x6e, 0x8f, 0xb8),
         (Idle, Theme::Light) => Color32::from_rgb(0x54, 0x77, 0xa6),
+        (Background, Theme::Dark) => Color32::from_rgb(0xa3, 0x71, 0xf7),
+        (Background, Theme::Light) => Color32::from_rgb(0x82, 0x50, 0xdf),
         (NeedsYou, _) => Color32::from_rgb(0xe3, 0xa0, 0x08),
         (Gone, Theme::Dark) => Color32::from_rgb(0x55, 0x5a, 0x62),
         (Gone, Theme::Light) => Color32::from_rgb(0xb0, 0xb6, 0xbd),

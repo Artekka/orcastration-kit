@@ -10,11 +10,12 @@ use egui::{Key, Modifiers, Theme, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use observatory_app::bridge::{Conn, Launch, LiveSource, Repaint, pump};
-use observatory_app::live::{LiveState, Seats, target_of, utc_offset};
+use observatory_app::live::{LiveState, Seats, map_status, target_of, utc_offset};
 use observatory_app::model::{Agent, Role, Status, Target};
 use observatory_app::prompt::{
     self, BUSY_NOTE, DEMO_NOTE, LOST_NOTE, UNCERTAIN_NOTE, availability,
 };
+use observatory_app::style::status_color;
 use observatory_app::{Clock, ObservatoryApp};
 use observatory_core::session::SessionMeta;
 use observatory_core::wire::{PROTOCOL, Request, SendResult};
@@ -277,6 +278,187 @@ fn the_model_carries_the_target_from_the_frames() {
                 }
             ),
         ]
+    );
+}
+
+// ------------------------------------------------------------------ status of a restarted agent
+
+/// The agent named `name` in the model built from these sessions' frames.
+fn agent_from(sessions: &[Session], name: &str) -> Agent {
+    let mut st = LiveState::default();
+    st.apply_line(&hello());
+    for s in sessions {
+        st.apply_line(&full(s));
+    }
+    let vm = st.view_model(&Seats::parse(""), NOW, utc_offset);
+    vm.projects[0]
+        .agents
+        .iter()
+        .find(|a| a.name == name)
+        .unwrap_or_else(|| panic!("no agent {name} in the model"))
+        .clone()
+}
+
+/// Ada's sessions: an older one alive in tmux, and a newer one (same name) that already exited.
+fn live_old_gone_new() -> (Session, Session) {
+    let mut old = session("sid-old", "Ada", 60, true);
+    old.meta.model = Some("claude-opus-5-5".into());
+    old.meta.permission_mode = Some("auto".into());
+    let mut new = session("sid-new", "Ada", 1, true);
+    new.meta.model = Some("claude-sonnet-5-5".into());
+    new.meta.permission_mode = Some("default".into());
+    new.status.liveness = Liveness::Gone;
+    (old, new)
+}
+
+#[test]
+fn a_live_agent_is_not_gone_when_a_newer_session_of_it_exited() {
+    let (old, new) = live_old_gone_new();
+    let a = agent_from(&[old, new], "Ada");
+    assert_eq!(a.status, Status::Idle, "the live session's status shows");
+    assert_eq!(
+        a.target,
+        Target::Tmux {
+            session_id: "sid-old".into()
+        }
+    );
+    assert_eq!(a.model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(a.permission_mode.as_deref(), Some("auto"));
+    assert_eq!(
+        availability(Some(&Conn::Live), &a),
+        Ok("sid-old".into()),
+        "the box is on and sends to the live session"
+    );
+}
+
+#[test]
+fn an_older_live_session_that_needs_you_shows_needs_you() {
+    let (mut old, new) = live_old_gone_new();
+    old.status.liveness = Liveness::NeedsYou;
+    let a = agent_from(&[old, new], "Ada");
+    assert_eq!(a.status, Status::NeedsYou);
+}
+
+#[test]
+fn all_gone_is_gone_and_a_live_newest_session_still_decides() {
+    let (mut old, new) = live_old_gone_new();
+    old.status.liveness = Liveness::Gone;
+    let a = agent_from(&[old, new], "Ada");
+    assert_eq!(a.status, Status::Gone, "every session gone: gone");
+    assert_eq!(
+        a.model.as_deref(),
+        Some("claude-sonnet-5-5"),
+        "all gone: the newest session's model, as before"
+    );
+    assert_eq!(
+        availability(Some(&Conn::Live), &a),
+        Err("Ada has no live session.".into())
+    );
+
+    // Both live: the newest one decides (status, model, turn start, target), as before.
+    let (old, mut new) = live_old_gone_new();
+    new.status.liveness = Liveness::Running;
+    new.status.activity = Activity::Working;
+    new.status.working_since_ms = Some((NOW - 30) * 1000);
+    let a = agent_from(&[old, new], "Ada");
+    assert_eq!(a.status, Status::Working);
+    assert_eq!(a.model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(a.permission_mode.as_deref(), Some("default"));
+    assert_eq!(a.turn_started, Some(NOW - 30));
+    assert_eq!(
+        a.target,
+        Target::Tmux {
+            session_id: "sid-new".into()
+        }
+    );
+}
+
+// ------------------------------------------------------------------ background task
+
+/// Ada, live in tmux, turn over, with a background command running (registry `shell`).
+fn background_ada() -> Session {
+    let mut s = session("sid-ada", "Ada", 1, true);
+    s.status.background = true;
+    s
+}
+
+#[test]
+fn registry_shell_shows_background_task_not_idle() {
+    let a = agent_from(&[background_ada()], "Ada");
+    assert_eq!(a.status, Status::Background);
+    assert_eq!(a.status.label(), "background task");
+    assert_eq!(
+        availability(Some(&Conn::Live), &a),
+        Ok("sid-ada".into()),
+        "a background task does not lock the box"
+    );
+}
+
+#[test]
+fn background_never_hides_working_needs_you_or_gone() {
+    let mut st = background_ada().status;
+    assert_eq!(map_status(&st), Status::Background);
+    st.activity = Activity::Working;
+    assert_eq!(map_status(&st), Status::Working, "the log's open turn wins");
+    st.activity = Activity::Idle;
+    st.liveness = Liveness::NeedsYou;
+    assert_eq!(map_status(&st), Status::NeedsYou);
+    st.liveness = Liveness::Gone;
+    assert_eq!(map_status(&st), Status::Gone);
+    st.liveness = Liveness::Running;
+    st.background = false;
+    assert_eq!(map_status(&st), Status::Idle, "no background command: idle");
+}
+
+#[test]
+fn background_shows_through_the_newest_live_session() {
+    // The rule: an older live session speaks for the thread when a newer one exited.
+    let old = background_ada();
+    let mut new = session("sid-new", "Ada", 0, true);
+    new.meta.first_activity_ms = Some((NOW - 10) * 1000);
+    new.status.liveness = Liveness::Gone;
+    let a = agent_from(&[old, new], "Ada");
+    assert_eq!(a.status, Status::Background);
+}
+
+#[test]
+fn background_task_has_its_own_color() {
+    for theme in [Theme::Dark, Theme::Light] {
+        let bg = status_color(Status::Background, theme);
+        for other in [
+            Status::Working,
+            Status::Idle,
+            Status::NeedsYou,
+            Status::Gone,
+        ] {
+            assert_ne!(bg, status_color(other, theme), "{other:?} {theme:?}");
+            assert_ne!(Status::Background.label(), other.label());
+        }
+    }
+}
+
+#[test]
+fn a_background_agent_shows_it_in_the_row_and_header_and_still_sends() {
+    let src = LiveSource::idle(Launch::for_platform(None), noop());
+    feed(&src, &[hello(), full(&background_ada())]);
+    let sink = Sink::default();
+    src.attach_input(sink.clone());
+    let app = ObservatoryApp::live(src, Seats::parse(""), utc_offset, Clock::Fixed(NOW));
+    let mut h = harness(app);
+    h.get_by_label("Ada, sibling, background task, 1m");
+    select(&mut h, "Ada");
+    h.get_by_label("background task");
+    type_into_box(&mut h, "status?");
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(
+        sink.requests(),
+        vec![Request::Send {
+            id: 1,
+            session_id: "sid-ada".into(),
+            text: "status?".into(),
+            images: Vec::new()
+        }]
     );
 }
 

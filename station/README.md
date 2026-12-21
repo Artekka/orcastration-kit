@@ -33,7 +33,7 @@ Two programs:
 What you get:
 
 - One sidebar group per project, in a sidebar you can resize. Seats come first, then siblings, each
-  on one line with a status dot (working / idle / needs you / gone) and the time since its last
+  on one line with a status dot (working / idle / background task / needs you / gone) and the time since its last
   activity. A top bar over the chat shows the selected agent and the Thinking, theme, Pages and
   Visuals toggles; pages and visuals open in a resizable side panel.
 - The selected agent's chat. Your messages show as bubbles (also the ones you typed while the agent
