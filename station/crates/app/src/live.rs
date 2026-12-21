@@ -11,7 +11,7 @@
 //! | `SlashCommand { name, args }` | `User { text: "/name args" }` |
 //! | `AgentMessage { from, body, task_id }` | `AgentMessage { from, body }` (`subagent <id>` when a task id) |
 //! | `Notice { notice, summary, body }` (every `NoticeKind`) | `Notice { summary, body }` |
-//! | `AssistantText { text }` | `Assistant { markdown: text }` |
+//! | `AssistantText { text, images }` | `Assistant { markdown: text, images }` (every image hide-if-missing) |
 //! | `Thinking { text }` | `Thinking { text }` |
 //! | `ToolCall(c)` | `ToolCall { summary, input, output: result.text, is_error: result.is_error, images }` (+ "… (cut)" when truncated) |
 //! | thread `Restart { at_ms }` | `Restart { at_label }` (local time: "HH:MM" today, "Mon DD HH:MM" else) |
@@ -34,7 +34,7 @@ use observatory_core::{
 };
 
 use crate::model::{
-    Agent, ChatItem, Gallery, GalleryImage, Image, Project, Role, Status, Target, ViewModel,
+    Agent, ChatItem, Gallery, GalleryImage, Image, Project, Role, Sent, Status, Target, ViewModel,
 };
 
 /// How to turn a session's image references into paths this process can open.
@@ -511,7 +511,18 @@ pub fn map_item(kind: ItemKind, ctx: &PathCtx) -> ChatItem {
             body,
         },
         ItemKind::Notice { summary, body, .. } => ChatItem::Notice { summary, body },
-        ItemKind::AssistantText { text, .. } => ChatItem::Assistant { markdown: text },
+        ItemKind::AssistantText { text, images, .. } => ChatItem::Assistant {
+            markdown: text,
+            // Named in prose, often a file made later or deleted since: nothing when missing.
+            images: ctx
+                .images(&images)
+                .into_iter()
+                .map(|im| Image {
+                    hide_if_missing: true,
+                    ..im
+                })
+                .collect(),
+        },
         ItemKind::Thinking { text, .. } => ChatItem::Thinking { text },
         ItemKind::ToolCall(c) => {
             let input = if c.input_truncated {
@@ -545,6 +556,10 @@ pub fn map_item(kind: ItemKind, ctx: &PathCtx) -> ChatItem {
                     }
                     images
                 },
+                sent: c.sent.map(|s| Sent {
+                    caption: s.caption,
+                    others: s.others,
+                }),
             }
         }
     }

@@ -55,7 +55,10 @@ use crate::session::{ChatItem, LineStats, Session, SessionMeta, Status};
 /// 10: answering a question: `Status.question`, [`Request::Answer`], `AnswerResult`.
 /// 11: question sets one tab at a time: `Question.review` / `unanswered` / `tabs_answered`,
 /// `AnswerResult::TabDone`.
-pub const PROTOCOL: u32 = 11;
+/// 12: answering a permission prompt (a separate change; app and bridge compare the number by equality).
+/// 13: files an agent sent the human: `ToolCall.sent` (caption, non-image files).
+/// 14: picture files a reply names: `AssistantText.images`.
+pub const PROTOCOL: u32 = 14;
 
 /// Longest text one [`Request::Send`] may carry, in bytes.
 pub const SEND_MAX_BYTES: usize = 32 * 1024;

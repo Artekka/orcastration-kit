@@ -90,6 +90,7 @@ fn scenario() -> (Vec<Session>, Vec<String>) {
         ItemKind::AssistantText {
             message_id: None,
             text: "## Plan\n\n- **Parser** goes to Bo".into(),
+            images: Vec::new(),
         },
     ));
     lead.status.activity = Activity::Working;
@@ -155,6 +156,7 @@ fn scenario() -> (Vec<Session>, Vec<String>) {
                     is_error: true,
                 }),
                 images: vec![],
+                sent: None,
             }),
         ),
         item(
@@ -263,7 +265,8 @@ fn frame_stream_maps_to_the_expected_view_model() {
                 images: vec![]
             },
             ChatItem::Assistant {
-                markdown: "## Plan\n\n- **Parser** goes to Bo".into()
+                markdown: "## Plan\n\n- **Parser** goes to Bo".into(),
+                images: Vec::new()
             },
         ]
     );
@@ -316,6 +319,7 @@ fn frame_stream_maps_to_the_expected_view_model() {
                 output: Some("1 failed\n… (cut)".into()),
                 is_error: true,
                 images: vec![],
+                sent: None,
             },
             ChatItem::Notice {
                 summary: "Conversation compacted".into(),
@@ -354,6 +358,7 @@ fn gone_dims_and_patch_updates_in_place() {
         ItemKind::AssistantText {
             message_id: None,
             text: "done".into(),
+            images: Vec::new(),
         },
     ));
     let last = ada.items.len() - 1;
@@ -382,7 +387,8 @@ fn gone_dims_and_patch_updates_in_place() {
     assert_eq!(
         items[7],
         ChatItem::Assistant {
-            markdown: "done".into()
+            markdown: "done".into(),
+            images: Vec::new()
         }
     );
 
@@ -1108,6 +1114,7 @@ fn bash_file_refs_are_hidden_when_missing_read_refs_are_not() {
             images: vec![ImageRef::File {
                 path: "/x/a.png".into(),
             }],
+            sent: None,
         })
     };
     let hide = |name: &str| match map_item(call(name), &PathCtx::default()) {
@@ -1116,6 +1123,75 @@ fn bash_file_refs_are_hidden_when_missing_read_refs_are_not() {
     };
     assert!(hide("Bash"));
     assert!(!hide("Read") && !hide("Write") && !hide("Edit"));
+}
+
+#[test]
+fn send_user_file_maps_caption_and_names_and_never_hides_a_missing_picture() {
+    use observatory_app::live::{PathCtx, map_item};
+    use observatory_app::model::Sent;
+    let call = ItemKind::ToolCall(ToolCall {
+        id: "s".into(),
+        name: "SendUserFile".into(),
+        message_id: None,
+        summary: "Sent 2 files".into(),
+        input: String::new(),
+        input_truncated: false,
+        result: None,
+        images: vec![ImageRef::File {
+            path: "/x/gone.png".into(),
+        }],
+        sent: Some(Box::new(observatory_core::SentFiles {
+            caption: Some("a caption".into()),
+            others: vec!["/x/notes.md".into()],
+        })),
+    });
+    match map_item(call, &PathCtx::default()) {
+        ChatItem::ToolCall { images, sent, .. } => {
+            assert!(!images[0].hide_if_missing);
+            assert_eq!(
+                sent,
+                Some(Sent {
+                    caption: Some("a caption".into()),
+                    others: vec!["/x/notes.md".into()],
+                })
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn reply_pictures_are_hidden_when_missing_and_wsl_paths_of_any_distro_name_resolve() {
+    use observatory_app::live::{PathCtx, map_item};
+    use observatory_app::model::ImageSrc;
+    let file = |p: &str| ImageRef::File { path: p.into() };
+    let reply = ItemKind::AssistantText {
+        message_id: None,
+        text: "pictures".into(),
+        images: vec![
+            file("/home/user/a.png"),
+            file(r"\\wsl.localhost\Ubuntu\home\user\b.png"),
+            file(r"\\wsl$\Other\home\user\c.png"),
+        ],
+    };
+    let ctx = PathCtx {
+        log_path: None,
+        distro: Some("Debian-12"),
+        windows: false,
+    };
+    let ChatItem::Assistant { images, .. } = map_item(reply, &ctx) else {
+        panic!("not a reply")
+    };
+    assert!(images.iter().all(|i| i.hide_if_missing));
+    let srcs: Vec<_> = images.iter().map(|i| i.src.clone()).collect();
+    assert_eq!(srcs[0], ImageSrc::File("/home/user/a.png".into()));
+    assert_eq!(
+        srcs[1],
+        ImageSrc::File("/home/user/b.png".into()),
+        "a distro name other than the bridge's: still the Linux path it names"
+    );
+    assert_eq!(srcs[2], ImageSrc::File("/home/user/c.png".into()));
+    assert_eq!(images[1].name, "b.png");
 }
 
 /// A live update that inserts a project before the one whose Visuals are shown keeps
@@ -1154,7 +1230,7 @@ fn visuals_follow_the_project_by_name_across_live_updates() {
 }
 
 /// A home-folder session (synthetic fixture, no agent name or title) is its own group,
-/// after the configured projects, labelled by its first human line, with its page; no gallery.
+/// after the configured projects, labeled by its first human line, with its page; no gallery.
 #[test]
 fn home_folder_session_is_its_own_group_named_by_its_first_line() {
     const HOME: &str = include_str!("../../core/tests/fixtures/synthetic_home.jsonl");

@@ -38,6 +38,7 @@ fn agent(name: &str, role: Role, pages: Vec<Page>) -> Agent {
             },
             ChatItem::Assistant {
                 markdown: "Published: the agent viewer is live.".into(),
+                images: Vec::new(),
             },
         ],
         pages,

@@ -54,8 +54,12 @@ pub enum ChatItem {
     User { text: String, images: Vec<Image> },
     /// Sent by another agent (arrives in the log as user-role text). Left-aligned labeled card.
     AgentMessage { from: String, body: String },
-    /// The agent's reply, Markdown.
-    Assistant { markdown: String },
+    /// The agent's reply, Markdown; thumbnails under it for the picture files it names by full
+    /// path (hidden when missing).
+    Assistant {
+        markdown: String,
+        images: Vec<Image>,
+    },
     /// Hidden unless the "Show thinking" toggle is on.
     Thinking { text: String },
     /// One tool call, folded to `summary` (e.g. "Read docs/BRIEF.md").
@@ -66,12 +70,23 @@ pub enum ChatItem {
         is_error: bool,
         /// Thumbnails under the card: what the result showed, else the image files it names.
         images: Vec<Image>,
+        /// Files an agent sent the human (`SendUserFile`): caption above the thumbnails, other
+        /// files as name lines, all visible without unfolding the call.
+        sent: Option<Sent>,
     },
     /// A new session with the same agent name started. `at_label` is preformatted local time.
     Restart { at_label: String },
     /// A system-ish line (task notification, compaction, command output, interrupt): a dim
     /// one-line `summary`, click to expand `body` when there is one.
     Notice { summary: String, body: String },
+}
+
+/// What a `SendUserFile` call sent, besides its pictures (those are the call's `images`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sent {
+    pub caption: Option<String>,
+    /// Non-image files, as the agent named them (absolute WSL paths).
+    pub others: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -175,7 +175,7 @@ fn snapshot_agent_messages_and_working() {
 
 fn markdown_snapshot(theme: Theme, name: &str) {
     let md = match &demo::orca().items.last() {
-        Some(observatory_app::model::ChatItem::Assistant { markdown }) => markdown.clone(),
+        Some(observatory_app::model::ChatItem::Assistant { markdown, .. }) => markdown.clone(),
         other => panic!("demo's last Orca item should be the markdown reply: {other:?}"),
     };
     let mut h = Harness::builder()
@@ -248,6 +248,7 @@ fn long_rows_demo() -> ObservatoryApp {
         output: Some("o".into()),
         is_error: false,
         images: Vec::new(),
+        sent: None,
     });
     let notice: String = "Background command \"Run the parser tests on the new branch and write \
         the whole output to a log file in the temp folder\" completed (exit code 0) and then \
@@ -263,7 +264,7 @@ fn long_rows_demo() -> ObservatoryApp {
     items.push(ChatItem::Assistant {
         markdown: format!(
             "| {TABLE_MARK} a | {TABLE_MARK} b | {TABLE_MARK} c |\n|---|---|---|\n| {cell} | {cell} | {cell} |"
-        ),
+        ), images: Vec::new()
     });
     app
 }

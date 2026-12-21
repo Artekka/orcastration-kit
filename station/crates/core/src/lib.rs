@@ -19,6 +19,8 @@ pub mod wire;
 
 pub use pages::Page;
 pub use project::{ProjectSpec, project_for_slug, slugify};
-pub use session::{Activity, ChatItem, ImageRef, ItemKind, Liveness, NoticeKind, Session, Status};
+pub use session::{
+    Activity, ChatItem, ImageRef, ItemKind, Liveness, NoticeKind, SentFiles, Session, Status,
+};
 pub use thread::{Thread, ThreadEntry, ThreadKey, build_threads};
 pub use wire::{Frame, Request, SendResult};

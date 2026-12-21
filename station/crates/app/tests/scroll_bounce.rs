@@ -109,9 +109,11 @@ fn long_chat(count: usize) -> Vec<ChatItem> {
             } else {
                 vec![]
             },
+            sent: None,
         });
         items.push(ChatItem::Assistant {
             markdown: format!("## Part {i}\n\n{}\n\n- one\n- two\n", para.repeat(3)),
+            images: Vec::new(),
         });
     }
     items
@@ -122,6 +124,7 @@ fn report_chat() -> ViewModel {
     let mut items = long_chat(60);
     items.push(ChatItem::Assistant {
         markdown: format!("Final paragraph.\n\n{END}"),
+        images: Vec::new(),
     });
     agent(items)
 }
@@ -143,6 +146,7 @@ fn sweep_items(lines: usize, hidden: bool) -> Vec<ChatItem> {
                 hide_if_missing: true,
                 ..file(&shot, "/home/user/shots/sweep.png")
             }],
+            sent: None,
         });
     } else {
         items.push(ChatItem::User {
@@ -153,6 +157,7 @@ fn sweep_items(lines: usize, hidden: bool) -> Vec<ChatItem> {
     let body: String = (0..lines).map(|i| format!("line {i}\n")).collect();
     items.push(ChatItem::Assistant {
         markdown: format!("```\n{body}```\n\n{END}"),
+        images: Vec::new(),
     });
     items
 }
@@ -364,6 +369,7 @@ fn follows_the_bottom_until_the_human_scrolls_up() {
         .items
         .push(ChatItem::Assistant {
             markdown: "zz-new-one".into(),
+            images: Vec::new(),
         });
     let mut f = frame(&mut h, "zz-new-one");
     for _ in 0..5 {
@@ -383,6 +389,7 @@ fn follows_the_bottom_until_the_human_scrolls_up() {
         .items
         .push(ChatItem::Assistant {
             markdown: "zz-new-two".into(),
+            images: Vec::new(),
         });
     for _ in 0..5 {
         f = frame(&mut h, "zz-new-two");
@@ -455,11 +462,13 @@ fn wrapped_row(kind: &str, lines: usize) -> Vec<ChatItem> {
             output: None,
             is_error: false,
             images,
+            sent: None,
         },
     });
     let body: String = (0..lines).map(|i| format!("line {i}\n")).collect();
     items.push(ChatItem::Assistant {
         markdown: format!("```\n{body}```\n\n{END}"),
+        images: Vec::new(),
     });
     items
 }

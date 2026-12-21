@@ -57,6 +57,7 @@ fn app() -> ObservatoryApp {
             output: Some((1..=20).map(|i| format!("line {i}\n")).collect()),
             is_error: false,
             images: Vec::new(),
+            sent: None,
         });
         orca.items.push(ChatItem::ToolCall {
             summary: "Searched fn frame_at".into(),
@@ -64,12 +65,14 @@ fn app() -> ObservatoryApp {
             output: Some("src/replay.rs:41".into()),
             is_error: false,
             images: Vec::new(),
+            sent: None,
         });
         orca.items.push(ChatItem::Assistant {
-            markdown: "The release build passed too. Say **deploy** when you're ready and I'll install it.".into(),
+            markdown: "The release build passed too. Say **deploy** when you're ready and I'll install it.".into(), images: Vec::new()
         });
         orca.items.push(ChatItem::Assistant {
             markdown: LONG.into(),
+            images: Vec::new(),
         });
     }
     let mut home = Project {

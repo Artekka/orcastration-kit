@@ -102,7 +102,8 @@ pub fn host_path(p: &str, distro: Option<&str>, windows: bool) -> Result<String,
     }
 }
 
-fn file_name(p: &str) -> String {
+/// The last component of a WSL or Windows path.
+pub fn file_name(p: &str) -> String {
     p.rsplit(['/', '\\'])
         .next()
         .filter(|n| !n.is_empty())
@@ -120,8 +121,13 @@ impl Image {
     ) -> Self {
         match r {
             ImageRef::File { path } => Image {
-                src: host_path(path, distro, windows)
-                    .map_or_else(ImageSrc::Unreadable, ImageSrc::File),
+                src: match observatory_core::session::wsl_unc_parts(path) {
+                    // `\\wsl.localhost\<distro>\…` (any distro name: agents often write a shorter
+                    // one than the real distro's): the Linux path it names, read like any other.
+                    Some((_, linux)) => host_path(&linux, distro, windows),
+                    None => host_path(path, distro, windows),
+                }
+                .map_or_else(ImageSrc::Unreadable, ImageSrc::File),
                 name: file_name(path),
                 path: Some(path.clone()),
                 hide_if_missing: false,

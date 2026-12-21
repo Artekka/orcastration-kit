@@ -9,11 +9,11 @@ use egui::{
     vec2,
 };
 
-use crate::images::{ImageCache, Slot, THUMB_MAX_H};
+use crate::images::{ImageCache, Slot, THUMB_MAX_H, file_name};
 use crate::markdown;
 use crate::model::{
-    Agent, AgentRef, ChatItem, Gallery, GalleryImage, Image, Project, Role, Status, ViewModel,
-    format_age, format_working, sidebar_order, truncate,
+    Agent, AgentRef, ChatItem, Gallery, GalleryImage, Image, Project, Role, Sent, Status,
+    ViewModel, format_age, format_working, sidebar_order, truncate,
 };
 use crate::style::{
     BODY_SIZE, COLUMN_CHARS, LINE_HEIGHT, Palette, bold_family, icon_font, icon_text, icons,
@@ -719,8 +719,12 @@ fn chat_item(
         ChatItem::AgentMessage { from, body } => {
             agent_message(ui, from, body, salt, col, pal);
         }
-        ChatItem::Assistant { markdown: md } => {
+        ChatItem::Assistant {
+            markdown: md,
+            images,
+        } => {
             markdown::render(ui, md, ("md", salt), pal, col);
+            thumb_row(ui, images, false, salt, imgs, pal);
         }
         ChatItem::Thinking { text } => {
             if opts.show_thinking {
@@ -747,12 +751,56 @@ fn chat_item(
             output,
             is_error,
             images,
+            sent,
         } => {
             tool_call(ui, summary, input, output.as_deref(), *is_error, salt, pal);
+            if let Some(Sent {
+                caption: Some(c), ..
+            }) = sent
+            {
+                sent_caption(ui, c, col, pal);
+            }
             thumb_row(ui, images, false, salt, imgs, pal);
+            if let Some(s) = sent {
+                sent_others(ui, &s.others, pal);
+            }
         }
         ChatItem::Restart { at_label } => restart_divider(ui, &a.name, at_label, pal),
         ChatItem::Notice { summary, body } => notice(ui, summary, body, salt, pal),
+    }
+}
+
+/// The caption of files an agent sent: plain text under the call, always shown.
+fn sent_caption(ui: &mut Ui, caption: &str, col: f32, pal: Palette) {
+    Frame::new()
+        .inner_margin(Margin {
+            top: 2,
+            bottom: 4,
+            ..Default::default()
+        })
+        .show(ui, |ui| {
+            ui.add(Label::new(body_job(caption, pal.text, false, col)));
+        });
+}
+
+/// Accessible name of a sent file that is not a picture; tests find it by this.
+pub fn sent_file_label(path: &str) -> String {
+    format!("file {}", file_name(path))
+}
+
+/// Sent files that are not pictures: one line each, icon and file name (the path on hover).
+fn sent_others(ui: &mut Ui, others: &[String], pal: Palette) {
+    for p in others {
+        let name = file_name(p);
+        let resp = ui
+            .add(Label::new(icon_text(
+                icons::FILE_TEXT,
+                &name,
+                13.5,
+                pal.text,
+            )))
+            .on_hover_text(p);
+        resp.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, sent_file_label(p)));
     }
 }
 
@@ -1154,7 +1202,7 @@ fn agent_message(
 
 /// A tool summary split into its verb ("Ran", "Read", …) and the rest, with the verb's icon.
 pub fn tool_parts(summary: &str) -> (&'static str, &str, &str) {
-    const KINDS: [(&str, &str); 13] = [
+    const KINDS: [(&str, &str); 14] = [
         ("Searched the web:", icons::GLOBE_SIMPLE),
         ("Agent:", icons::ROBOT),
         ("Ran", icons::TERMINAL_WINDOW),
@@ -1168,6 +1216,7 @@ pub fn tool_parts(summary: &str) -> (&'static str, &str, &str) {
         ("Skill", icons::LIST_CHECKS),
         ("TodoWrite", icons::LIST_CHECKS),
         ("ToolSearch", icons::MAGNIFYING_GLASS),
+        ("Sent", icons::IMAGES),
     ];
     for (verb, icon) in KINDS {
         if let Some(rest) = summary.strip_prefix(verb)

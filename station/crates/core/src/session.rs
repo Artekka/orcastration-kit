@@ -137,6 +137,9 @@ pub enum ItemKind {
     AssistantText {
         message_id: Option<String>,
         text: String,
+        /// Picture files the reply names by full path (see [`text_image_paths`]).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<ImageRef>,
     },
     Thinking {
         message_id: Option<String>,
@@ -173,6 +176,20 @@ pub struct ToolCall {
     /// the agent saw), else the image files its input names. One thumbnail per image.
     #[serde(default)]
     pub images: Vec<ImageRef>,
+    /// What a `SendUserFile` call sent the human (its pictures are in `images`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Boxed: a `ToolCall` is inline in large enums (`ThreadEntry`), and most calls have none.
+    pub sent: Option<Box<SentFiles>>,
+}
+
+/// A `SendUserFile` call's caption and the files in it that are not pictures, shown in the chat
+/// without unfolding the call.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SentFiles {
+    pub caption: Option<String>,
+    /// Non-image files, absolute, in the order sent.
+    #[serde(default)]
+    pub others: Vec<String>,
 }
 
 /// Where an image can be read from. Only the reference travels; the app reads the bytes itself.
@@ -631,6 +648,7 @@ impl Session {
                 Block::Text(text) => self.push(
                     ItemKind::AssistantText {
                         message_id: mid.clone(),
+                        images: text_image_paths(&text, self.home.as_deref()),
                         text,
                     },
                     uuid.clone(),
@@ -657,6 +675,12 @@ impl Session {
                         self.meta.cwd.as_deref(),
                         self.home.as_deref(),
                     );
+                    let sent = sent_files(
+                        &name,
+                        raw_input,
+                        self.meta.cwd.as_deref(),
+                        self.home.as_deref(),
+                    );
                     let artifact = ArtifactCall::from_tool(&name, raw_input);
                     let orphan = self.orphan_results.remove(&id);
                     self.tool_index.insert(id.clone(), self.items.len());
@@ -669,6 +693,7 @@ impl Session {
                         input_truncated,
                         result: None,
                         images: named,
+                        sent,
                     };
                     if let Some((res, shown)) = orphan {
                         call.result = Some(res);
@@ -1386,8 +1411,145 @@ fn scan_paths(
     }
 }
 
-/// Image files a tool call names: `file_path` of Read / Write / Edit, image paths in a Bash
-/// `command`. Absolute, de-duplicated, in order.
+/// Picture files a reply names by full path: absolute `/…`, `~/…` (under `home`), or
+/// `\\wsl.localhost\<distro>\…` / `\\wsl$\<distro>\…` (any distro: the Linux path it names, so
+/// every spelling of one file is one picture). Bare names and relative paths do not count (the
+/// reply's folder is a guess). Skipped: lines inside fenced code blocks, and tokens with glob or
+/// variable characters (`*?[]{}$`, checked before anything is trimmed but markdown emphasis that
+/// wraps the whole token). Inline code, list items and prose count. De-duplicated, in order.
+pub fn text_image_paths(text: &str, home: Option<&str>) -> Vec<ImageRef> {
+    let mut out: Vec<ImageRef> = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+    for line in text.lines() {
+        match fence {
+            Some(open) => {
+                if closes_fence(line, open) {
+                    fence = None;
+                }
+                continue;
+            }
+            None => {
+                if let Some(open) = opens_fence(line) {
+                    fence = Some(open);
+                    continue;
+                }
+            }
+        }
+        for tok in line.split(|c: char| {
+            c.is_whitespace() || matches!(c, '`' | '"' | '\'' | '(' | ')' | '<' | '>' | '|')
+        }) {
+            let tok = unwrap_emphasis(tok.trim_end_matches(['.', ',', ';', ':', '!', '?']));
+            // A UNC path is checked after its `\\wsl$\<distro>` prefix (that `$` is no variable).
+            let unc = wsl_unc_parts(tok).map(|(_, linux)| linux);
+            let body = unc.as_deref().unwrap_or(tok);
+            if body.contains(['*', '?', '[', ']', '{', '}', '$']) || !is_image_path(body) {
+                continue;
+            }
+            let named =
+                body.starts_with("~/") || (body.starts_with('/') && !body.starts_with("//"));
+            if let Some(path) = named.then(|| resolve_path(body, None, home)).flatten() {
+                let r = ImageRef::File { path };
+                if !out.contains(&r) {
+                    out.push(r);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `**x**`, `__x__`, `*x*`, `_x_` → `x`, repeatedly; anything else as it is (so a leading glob
+/// `*` stays and the token is skipped).
+fn unwrap_emphasis(mut tok: &str) -> &str {
+    'again: loop {
+        for m in ["**", "__", "*", "_"] {
+            if tok.len() > 2 * m.len() && tok.starts_with(m) && tok.ends_with(m) {
+                tok = &tok[m.len()..tok.len() - m.len()];
+                continue 'again;
+            }
+        }
+        return tok;
+    }
+}
+
+/// A fence opener (CommonMark): up to 3 spaces, then 3+ backticks or tildes; a backtick fence's
+/// info string has no backtick (```` ```/x.png``` ```` on one line is inline code). Its char and length.
+fn opens_fence(line: &str) -> Option<(char, usize)> {
+    let t = line
+        .strip_prefix("   ")
+        .or_else(|| line.strip_prefix("  "))
+        .or_else(|| line.strip_prefix(' '))
+        .unwrap_or(line);
+    let c = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let n = t.chars().take_while(|&x| x == c).count();
+    (n >= 3 && !(c == '`' && t[n..].contains('`'))).then_some((c, n))
+}
+
+/// A fence closer for `open`: the same char, at least as many, nothing else but spaces.
+fn closes_fence(line: &str, (c, n): (char, usize)) -> bool {
+    let t = line.trim_start();
+    let run = t.chars().take_while(|&x| x == c).count();
+    line.len() - t.len() <= 3 && run >= n && t[run..].trim().is_empty()
+}
+
+/// A WSL UNC path's distro and the Linux path it names (`/` + the rest, `\` → `/`).
+pub fn wsl_unc_parts(p: &str) -> Option<(&str, String)> {
+    // ASCII lower-casing keeps byte offsets, so `low`'s prefix lengths index `p`.
+    let low = p.to_ascii_lowercase();
+    let rest = if low.starts_with(r"\\wsl.localhost\") {
+        &p[16..]
+    } else if low.starts_with(r"\\wsl$\") {
+        &p[7..]
+    } else {
+        return None;
+    };
+    let (distro, path) = rest.split_once('\\')?;
+    if distro.is_empty() || path.is_empty() {
+        return None;
+    }
+    Some((distro, format!("/{}", path.replace('\\', "/"))))
+}
+
+/// The files a `SendUserFile` call names (`input.files`), each made absolute; unresolvable ones
+/// are dropped.
+fn send_user_files(input: &Value, cwd: Option<&str>, home: Option<&str>) -> Vec<String> {
+    input
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|p| resolve_path(p, cwd, home))
+        .collect()
+}
+
+/// A `SendUserFile` call's caption and non-image files; `None` for any other tool.
+fn sent_files(
+    name: &str,
+    input: &Value,
+    cwd: Option<&str>,
+    home: Option<&str>,
+) -> Option<Box<SentFiles>> {
+    if name != "SendUserFile" {
+        return None;
+    }
+    let caption = input
+        .get("caption")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(|c| cut(c, MAX_TOOL_TEXT).0);
+    let mut others: Vec<String> = Vec::new();
+    for p in send_user_files(input, cwd, home) {
+        if !is_image_path(&p) && !others.contains(&p) {
+            others.push(p);
+        }
+    }
+    Some(Box::new(SentFiles { caption, others }))
+}
+
+/// Image files a tool call names: `file_path` of Read / Write / Edit, the pictures a
+/// `SendUserFile` call sent, image paths in a Bash `command`. Absolute, de-duplicated, in order.
 fn image_files(name: &str, input: &Value, cwd: Option<&str>, home: Option<&str>) -> Vec<ImageRef> {
     let field = |k: &str| input.get(k).and_then(Value::as_str);
     let raw: Vec<&str> = match name {
@@ -1395,6 +1557,16 @@ fn image_files(name: &str, input: &Value, cwd: Option<&str>, home: Option<&str>)
             .filter(|p| is_image_path(p))
             .into_iter()
             .collect(),
+        "SendUserFile" => {
+            let mut out: Vec<ImageRef> = Vec::new();
+            for path in send_user_files(input, cwd, home) {
+                let r = ImageRef::File { path };
+                if is_image_path(r.path().unwrap_or("")) && !out.contains(&r) {
+                    out.push(r);
+                }
+            }
+            return out;
+        }
         "Bash" => {
             return field("command")
                 .map(|c| bash_image_paths(c, cwd, home))
@@ -1447,6 +1619,13 @@ pub fn tool_summary(name: &str, input: &Value, cwd: Option<&str>) -> String {
         "WebSearch" => one("Searched the web:", field("query")),
         "Agent" | "Task" => one("Agent:", field("description")),
         "Skill" => one("Skill", field("skill")),
+        "SendUserFile" => input.get("files").and_then(Value::as_array).map(|f| {
+            format!(
+                "Sent {} file{}",
+                f.len(),
+                if f.len() == 1 { "" } else { "s" }
+            )
+        }),
         _ => None,
     };
     out.unwrap_or_else(|| name.to_owned())
