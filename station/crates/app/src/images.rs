@@ -322,6 +322,33 @@ pub enum Slot {
     Pending,
     Ready(egui::TextureHandle),
     Failed(String),
+    /// A 3D model file that exists (`.glb`): its size in bytes. It is never decoded here;
+    /// the model viewer reads it ([`crate::model3d`]).
+    Model(u64),
+}
+
+/// What a load produced: a picture, or a model file's size.
+pub enum Loaded {
+    Image(egui::ColorImage),
+    Model(u64),
+}
+
+/// The path of a 3D model file (`.glb`), when `src` is one.
+pub fn model_path(src: &ImageSrc) -> Option<&str> {
+    match src {
+        ImageSrc::File(p) if observatory_core::session::is_model_path(p) => Some(p),
+        _ => None,
+    }
+}
+
+/// A model file is checked, not decoded: it exists (with its size), or "file not found".
+fn load_job(src: &ImageSrc, max: Option<(u32, u32)>) -> Result<Loaded, String> {
+    if let Some(p) = model_path(src) {
+        return std::fs::metadata(p)
+            .map(|m| Loaded::Model(m.len()))
+            .map_err(|_| "file not found".to_owned());
+    }
+    load_within(src, max).map(Loaded::Image)
 }
 
 /// Which slot a load is for.
@@ -346,7 +373,7 @@ struct Done {
     src: ImageSrc,
     kind: Kind,
     /// `None`: a recheck found the file unchanged.
-    loaded: Option<(Result<egui::ColorImage, String>, Option<Stamp>)>,
+    loaded: Option<(Result<Loaded, String>, Option<Stamp>)>,
 }
 
 /// Stamp first, then read: a write that lands in between changes the stamp, so the next
@@ -355,7 +382,7 @@ fn run(job: Job) -> Done {
     let stamp = file_stamp(&job.src);
     let loaded = match job.recheck {
         Some(prev) if prev == stamp => None,
-        _ => Some((load_within(&job.src, job.max), stamp)),
+        _ => Some((load_job(&job.src, job.max), stamp)),
     };
     Done {
         src: job.src,
@@ -415,6 +442,14 @@ pub struct ImageCache {
     skew: Duration,
     /// The image shown enlarged, if any.
     pub open: Option<Image>,
+    /// The model viewer of the enlarged view and of the Sent tab's large spot (path, viewer):
+    /// at most one each, dropped when another file takes the spot or the view closes.
+    pub open_model: Option<(String, crate::model3d::view::ModelView)>,
+    large_model: Option<(String, crate::model3d::view::ModelView)>,
+    /// The frame the Sent tab last drew `large_model` in.
+    large_model_drawn: u64,
+    /// Model viewers made for the Sent tab's large spot (tests check it is not rebuilt per frame).
+    large_model_loads: u64,
     /// Thumbnails loaded for the first time (rechecks not counted); tests check a grid settles.
     loads: u64,
     /// Full-size and large loads started; tests check the viewer and the panel do not evict
@@ -439,6 +474,10 @@ impl ImageCache {
             worker: None,
             skew: Duration::ZERO,
             open: None,
+            open_model: None,
+            large_model: None,
+            large_model_drawn: 0,
+            large_model_loads: 0,
             loads: 0,
             big_loads: 0,
         }
@@ -498,6 +537,10 @@ impl ImageCache {
         }
         for d in done {
             self.apply(ctx, d);
+        }
+        // The large model viewer follows the same rule.
+        if self.large_model.is_some() && self.large_model_drawn + 1 < self.frame {
+            self.large_model = None;
         }
         // The large picture lives while the Sent tab draws it (this frame or the last).
         if let Some((_, _, drawn)) = &self.large
@@ -712,9 +755,25 @@ impl ImageCache {
             .map_or(Slot::Pending, |(_, s, _)| s.clone())
     }
 
+    /// The Sent tab's large model viewer for `path` (made on first use); it is dropped when the
+    /// tab has not drawn it this frame or the last, as the large picture is.
+    pub fn large_model(&mut self, path: &str) -> &mut crate::model3d::view::ModelView {
+        self.large_model_drawn = self.frame;
+        if self.large_model.as_ref().is_none_or(|(p, _)| p != path) {
+            self.large_model_loads += 1;
+        }
+        crate::model3d::view::spot(&mut self.large_model, path)
+    }
+
+    /// Whether the Sent tab's large model viewer is held, and how many were made.
+    pub fn large_model_held(&self) -> (bool, u64) {
+        (self.large_model.is_some(), self.large_model_loads)
+    }
+
     /// Close the enlarged view and free its pixels.
     pub fn close(&mut self) {
         self.open = None;
+        self.open_model = None;
         self.full = None;
     }
 }
@@ -735,14 +794,10 @@ fn schedule_recheck(ctx: &egui::Context, src: &ImageSrc, t: &Thumb, now: Instant
     }
 }
 
-fn to_slot(
-    ctx: &egui::Context,
-    src: &ImageSrc,
-    kind: Kind,
-    r: Result<egui::ColorImage, String>,
-) -> Slot {
+fn to_slot(ctx: &egui::Context, src: &ImageSrc, kind: Kind, r: Result<Loaded, String>) -> Slot {
     match r {
-        Ok(img) => {
+        Ok(Loaded::Model(bytes)) => Slot::Model(bytes),
+        Ok(Loaded::Image(img)) => {
             let name = format!("{kind:?}:{src:?}");
             Slot::Ready(ctx.load_texture(name, img, egui::TextureOptions::LINEAR))
         }

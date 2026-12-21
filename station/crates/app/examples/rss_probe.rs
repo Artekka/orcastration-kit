@@ -67,7 +67,7 @@ fn main() {
                         }
                     }
                     Slot::Failed(_) => failed += 1,
-                    Slot::Pending => {}
+                    Slot::Pending | Slot::Model(_) => {}
                 }
             }
         });

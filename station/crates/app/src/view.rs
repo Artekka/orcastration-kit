@@ -9,7 +9,7 @@ use egui::{
     vec2,
 };
 
-use crate::images::{ImageCache, Slot, THUMB_MAX_H, file_name};
+use crate::images::{ImageCache, Slot, THUMB_MAX_H, file_name, model_path};
 use crate::markdown;
 use crate::model::{
     Agent, AgentRef, ChatItem, Gallery, GalleryImage, Image, Project, Role, Sent, Status,
@@ -904,7 +904,7 @@ pub(crate) fn thumb(ui: &mut Ui, img: &Image, imgs: &mut ImageCache, pal: Palett
         None => Some(THUMB_PLACEHOLDER),
     };
     let Some(hold) = hold else {
-        return found_late(ui, img, imgs, &label, remember);
+        return found_late(ui, img, imgs, &label, remember, pal);
     };
     let mut clicked = false;
     // Allocate first, then ask whether that spot is on screen: in a wrapping row the image may land
@@ -927,9 +927,18 @@ pub(crate) fn thumb(ui: &mut Ui, img: &Image, imgs: &mut ImageCache, pal: Palett
             resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
             clicked = resp.clicked();
         }
+        Some(Slot::Model(bytes)) => {
+            remember(ui, MODEL_TILE);
+            clicked = model_tile(ui, rect, resp, img, Some(bytes), pal);
+        }
         // Gone since it was drawn: hidden from the next frame on (see `thumb_row`).
         Some(Slot::Failed(_)) if img.hide_if_missing => {
             remember(ui, egui::Vec2::ZERO);
+        }
+        // A sent model that is missing: its tile says so, and a click opens the viewer's card.
+        Some(Slot::Failed(_)) if model_path(&img.src).is_some() => {
+            remember(ui, MODEL_TILE);
+            clicked = model_tile(ui, rect, resp, img, None, pal);
         }
         Some(Slot::Failed(why)) => {
             let shown = img.path.as_deref().unwrap_or(&img.name);
@@ -978,6 +987,7 @@ fn found_late(
     imgs: &mut ImageCache,
     label: &str,
     remember: impl Fn(&Ui, egui::Vec2),
+    pal: Palette,
 ) -> bool {
     let row = ui.max_rect();
     let probe = egui::Rect::from_min_size(
@@ -998,12 +1008,82 @@ fn found_late(
             remember(ui, resp.rect.size());
             resp.clicked()
         }
+        Some(Slot::Model(bytes)) => {
+            let (rect, resp) = ui.allocate_exact_size(MODEL_TILE, Sense::click());
+            remember(ui, MODEL_TILE);
+            model_tile(ui, rect, resp, img, Some(bytes), pal)
+        }
         Some(Slot::Failed(_)) => {
             remember(ui, egui::Vec2::ZERO);
             false
         }
         Some(Slot::Pending) | None => false,
     }
+}
+
+/// A 3D model's tile in a row of thumbnails: "3D model", the name and the size, never a
+/// picture. A click opens the model viewer in the enlarged view.
+pub const MODEL_TILE: egui::Vec2 = vec2(200.0, 58.0);
+
+/// The accessible name of a model tile: "3D model <name>, <size>" (or ", file not found").
+pub fn model_tile_label(img: &Image, bytes: Option<u64>) -> String {
+    format!("3D model {}, {}", img.name, model_size_text(bytes))
+}
+
+fn model_size_text(bytes: Option<u64>) -> String {
+    bytes.map_or_else(
+        || "file not found".to_owned(),
+        crate::model3d::load::human_size,
+    )
+}
+
+fn model_tile(
+    ui: &mut Ui,
+    rect: egui::Rect,
+    resp: egui::Response,
+    img: &Image,
+    bytes: Option<u64>,
+    pal: Palette,
+) -> bool {
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 6.0, pal.code_bg);
+    let stroke = if resp.hovered() {
+        pal.link
+    } else {
+        pal.card_stroke
+    };
+    painter.rect_stroke(
+        rect,
+        6.0,
+        Stroke::new(1.0, stroke),
+        egui::StrokeKind::Inside,
+    );
+    let left = rect.left() + 10.0;
+    painter.text(
+        pos2(left, rect.top() + 8.0),
+        Align2::LEFT_TOP,
+        "3D model",
+        FontId::proportional(11.5),
+        pal.weak,
+    );
+    let name = ui.painter().layout(
+        img.name.clone(),
+        FontId::proportional(13.0),
+        pal.text,
+        rect.width() - 20.0,
+    );
+    painter.galley(pos2(left, rect.top() + 22.0), name, pal.text);
+    painter.text(
+        pos2(rect.right() - 10.0, rect.top() + 8.0),
+        Align2::RIGHT_TOP,
+        model_size_text(bytes),
+        FontId::proportional(11.5),
+        pal.weak,
+    );
+    let label = model_tile_label(img, bytes);
+    let resp = resp.on_hover_text(img.path.as_deref().unwrap_or(&img.name));
+    resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    resp.clicked()
 }
 
 pub(crate) fn unavailable_box(ui: &mut Ui, shown: &str, pal: Palette) -> egui::Response {
@@ -1049,6 +1129,12 @@ pub fn image_viewer(ctx: &egui::Context, imgs: &mut ImageCache, pal: Palette) {
         ui.add_space(6.0);
         let max =
             vec2(screen.width() * 0.9 - 32.0, screen.height() * 0.9 - 80.0).max(vec2(32.0, 32.0));
+        // A 3D model: the model viewer (its card when the file can't be drawn), whatever the slot.
+        if let Some(path) = model_path(&img.src) {
+            ui.set_width(max.x.min(960.0));
+            crate::model3d::view::spot(&mut imgs.open_model, path).ui(ui);
+            return;
+        }
         match slot {
             Slot::Ready(tex) => {
                 let s = tex.size_vec2();
@@ -1061,6 +1147,7 @@ pub fn image_viewer(ctx: &egui::Context, imgs: &mut ImageCache, pal: Palette) {
             Slot::Failed(why) => {
                 ui.label(RichText::new(format!("image unavailable: {why}")).color(pal.weak));
             }
+            Slot::Model(_) => {}
         }
     });
     if resp.should_close() {
@@ -1486,7 +1573,7 @@ fn tile(ui: &mut Ui, g: &GalleryImage, now: i64, imgs: &mut ImageCache, pal: Pal
     let label = match &slot {
         Slot::Ready(_) => tile_label(g),
         Slot::Pending => format!("{} loading", tile_label(g)),
-        Slot::Failed(_) => format!("{} unavailable", tile_label(g)),
+        Slot::Failed(_) | Slot::Model(_) => format!("{} unavailable", tile_label(g)),
     };
     resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     let painter = ui.painter_at(rect);
@@ -1505,7 +1592,7 @@ fn tile(ui: &mut Ui, g: &GalleryImage, now: i64, imgs: &mut ImageCache, pal: Pal
             );
         }
         Slot::Pending => {}
-        Slot::Failed(_) => {
+        Slot::Failed(_) | Slot::Model(_) => {
             painter.text(
                 image_rect.center(),
                 Align2::CENTER_CENTER,

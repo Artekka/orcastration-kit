@@ -58,7 +58,8 @@ use crate::session::{ChatItem, LineStats, Session, SessionMeta, Status};
 /// 12: answering a permission prompt (a separate change; app and bridge compare the number by equality).
 /// 13: files an agent sent the human: `ToolCall.sent` (caption, non-image files).
 /// 14: picture files a reply names: `AssistantText.images`.
-pub const PROTOCOL: u32 = 14;
+/// 15: `.glb` 3D models ride in the same image lists (sent files, reply-text paths).
+pub const PROTOCOL: u32 = 15;
 
 /// Longest text one [`Request::Send`] may carry, in bytes.
 pub const SEND_MAX_BYTES: usize = 32 * 1024;

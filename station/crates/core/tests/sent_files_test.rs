@@ -112,3 +112,52 @@ fn sent_files_cross_the_wire_and_older_frames_still_parse() {
     let back: ToolCall = serde_json::from_str(&line).unwrap();
     assert_eq!(back.sent, None);
 }
+
+/// A `.glb` an agent sends, or names by full path in a reply, rides in the same image
+/// lists as pictures (the app shows it as a 3D model tile); it is not a "file name" line, and a
+/// `.glb` in a tool call's own fields (a Read) is not collected.
+#[test]
+fn sent_and_named_models_ride_in_the_image_lists() {
+    let lines = [
+        r#"{"type": "assistant", "uuid": "g-01", "timestamp": "2030-01-01T11:00:01.000Z", "cwd": "/home/user/proj", "sessionId": "sent-1", "message": {"id": "m-g-01", "role": "assistant", "content": [{"type": "tool_use", "id": "sg1", "name": "SendUserFile", "input": {"files": ["out/ship.glb", "/home/user/proj/out/ship.png", "/home/user/proj/notes.md"], "caption": "The ship, baked.", "status": "normal", "display": "render"}}]}}"#,
+        r#"{"type": "assistant", "uuid": "g-02", "timestamp": "2030-01-01T11:00:02.000Z", "cwd": "/home/user/proj", "sessionId": "sent-1", "message": {"id": "m-g-02", "role": "assistant", "content": [{"type": "text", "text": "The model is at ~/models/Ship.GLB and a draft at drafts/x.glb."}]}}"#,
+        r#"{"type": "assistant", "uuid": "g-03", "timestamp": "2030-01-01T11:00:03.000Z", "cwd": "/home/user/proj", "sessionId": "sent-1", "message": {"id": "m-g-03", "role": "assistant", "content": [{"type": "tool_use", "id": "rd1", "name": "Read", "input": {"file_path": "/home/user/proj/out/ship.glb"}}]}}"#,
+    ];
+    let mut s = Session::new("-home-user-proj", "sent-1");
+    s.home = Some("/home/user".into());
+    for l in lines {
+        s.push_line(l);
+    }
+    let c = call(&s, "sg1");
+    assert_eq!(
+        files(c),
+        [
+            "/home/user/proj/out/ship.glb",
+            "/home/user/proj/out/ship.png"
+        ]
+    );
+    assert_eq!(
+        c.sent.as_ref().map(|x| x.others.clone()),
+        Some(vec!["/home/user/proj/notes.md".to_owned()])
+    );
+    let reply: Vec<&ImageRef> = s
+        .items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            ItemKind::AssistantText { images, .. } => Some(images.iter()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    // Only the full path counts (the reply-path rules); the relative draft does not.
+    assert_eq!(
+        reply,
+        [&ImageRef::File {
+            path: "/home/user/models/Ship.GLB".into()
+        }]
+    );
+    assert!(
+        files(call(&s, "rd1")).is_empty(),
+        "a Read's .glb is no picture"
+    );
+}

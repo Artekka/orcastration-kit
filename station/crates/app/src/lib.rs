@@ -8,6 +8,7 @@ pub mod images;
 pub mod live;
 pub mod markdown;
 pub mod model;
+pub mod model3d;
 pub mod pages;
 pub mod prompt;
 pub mod question_card;

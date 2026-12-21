@@ -280,6 +280,14 @@ fn large_view(ui: &mut Ui, p: &SentPicture, imgs: &mut ImageCache, pal: Palette)
     let label = large_label(img);
     let width = ui.available_width().max(32.0);
     let max_h = ui.ctx().content_rect().height() * LARGE_MAX_H;
+    // A 3D model is shown large as the model viewer itself (drag, wheel, reset); a sent
+    // one that is missing shows the viewer's card.
+    if let Some(path) = crate::images::model_path(&img.src) {
+        if !(img.hide_if_missing && matches!(imgs.large(ui.ctx(), &img.src), Slot::Failed(_))) {
+            imgs.large_model(path).ui(ui);
+        }
+        return false;
+    }
     match imgs.large(ui.ctx(), &img.src) {
         Slot::Ready(tex) => {
             let s = tex.size_vec2();
@@ -298,6 +306,7 @@ fn large_view(ui: &mut Ui, p: &SentPicture, imgs: &mut ImageCache, pal: Palette)
             });
             false
         }
+        Slot::Model(_) => false,
         // A reply's picture found missing here first: nothing (it drops out next frame).
         Slot::Failed(_) if img.hide_if_missing => false,
         Slot::Failed(why) => {

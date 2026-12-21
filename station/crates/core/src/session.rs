@@ -752,6 +752,18 @@ fn use_shown_images(c: &mut ToolCall, shown: Vec<ImageRef>) {
         .collect();
 }
 
+/// A 3D model file the app can show (`.glb`).
+pub fn is_model_path(p: &str) -> bool {
+    let l = p.to_ascii_lowercase();
+    l.len() > 4 && l.ends_with(".glb")
+}
+
+/// A file the human can look at: a picture ([`is_image_path`]) or a 3D model
+/// ([`is_model_path`]). Sent files and reply-text paths use this; tool-call files stay pictures.
+pub fn is_viewable_path(p: &str) -> bool {
+    is_image_path(p) || is_model_path(p)
+}
+
 /// True for a name ending in `.png`, `.jpg`, `.jpeg` or `.webp` (any case).
 pub fn is_image_path(p: &str) -> bool {
     let l = p.to_ascii_lowercase();
@@ -1442,7 +1454,7 @@ pub fn text_image_paths(text: &str, home: Option<&str>) -> Vec<ImageRef> {
             // A UNC path is checked after its `\\wsl$\<distro>` prefix (that `$` is no variable).
             let unc = wsl_unc_parts(tok).map(|(_, linux)| linux);
             let body = unc.as_deref().unwrap_or(tok);
-            if body.contains(['*', '?', '[', ']', '{', '}', '$']) || !is_image_path(body) {
+            if body.contains(['*', '?', '[', ']', '{', '}', '$']) || !is_viewable_path(body) {
                 continue;
             }
             let named =
@@ -1541,7 +1553,7 @@ fn sent_files(
         .map(|c| cut(c, MAX_TOOL_TEXT).0);
     let mut others: Vec<String> = Vec::new();
     for p in send_user_files(input, cwd, home) {
-        if !is_image_path(&p) && !others.contains(&p) {
+        if !is_viewable_path(&p) && !others.contains(&p) {
             others.push(p);
         }
     }
@@ -1561,7 +1573,7 @@ fn image_files(name: &str, input: &Value, cwd: Option<&str>, home: Option<&str>)
             let mut out: Vec<ImageRef> = Vec::new();
             for path in send_user_files(input, cwd, home) {
                 let r = ImageRef::File { path };
-                if is_image_path(r.path().unwrap_or("")) && !out.contains(&r) {
+                if is_viewable_path(r.path().unwrap_or("")) && !out.contains(&r) {
                     out.push(r);
                 }
             }
