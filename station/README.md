@@ -40,8 +40,10 @@ What you get:
   was busy, which Claude Code logs differently), the agent's replies as Markdown, each tool
   call folded into one line you can expand, and thinking hidden behind a toggle. When an agent restarts
   under the same name, its new session continues the same thread after a divider.
-- Images the agents save or open appear as thumbnails in the chat. Each project can also have a
-  **Visuals** view: a live gallery of image folders you list in the config.
+- Images the agents save or open appear as thumbnails in the chat, and so do the files an agent sends
+  you (with its caption) and the pictures a reply names by full path. A **Sent** tab in the side panel
+  lists every picture an agent gave you, newest first and the newest large; a click opens it full size.
+  Each project can also have a **Visuals** view: a live gallery of image folders you list in the config.
 - A list of the claude.ai pages the agents published. A click opens each one in your normal browser.
 - Typing to an agent that runs in tmux, with images pasted into the message box (see below).
 - Answering an agent's question (Claude Code's question picker, also a set of several questions)
