@@ -1,8 +1,9 @@
 //! The side panel's Sent tab: the pictures an agent gave the human — sent with
-//! `SendUserFile`, or named by full path in a reply — newest first, one per file. The newest (or
-//! the one the human picked) is shown large at the panel's width with its caption and time; the
-//! older ones are listed under it, and a click on one makes it the large one. A click on the large
-//! picture, or "View full size", opens the same enlarged view as the chat. Read-only.
+//! `SendUserFile`, or named by full path in a reply — newest first, one per file. The newest is
+//! shown large at the panel's width with its caption and time; the older ones are listed under it.
+//! The order never changes on a click: a click on any picture (the large one, "View full size",
+//! or an older one) opens the same enlarged view as the chat, and the list stays where it was.
+//! Read-only.
 //!
 //! Missing files follow the chat: a sent picture shows "image unavailable"; a picture a reply only
 //! named drops out once the loader finds it missing. The large picture has its own cache slot
@@ -101,15 +102,6 @@ fn merge(o: &mut SentPicture, p: SentPicture) -> bool {
     true
 }
 
-/// The panel's pick, kept while the agent and scope stay the same.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SentState {
-    /// The file the human picked to see large; `None`: the newest.
-    pub picked: Option<String>,
-    /// The project, agent and whole-project flag the pick belongs to.
-    scope: Option<(String, String, bool)>,
-}
-
 /// The pictures the tab lists: the agent's, or (whole project) every agent's with its name,
 /// newest first, one per file. Across agents the same file merges as within one (see
 /// [`newest_first`]): the newest mention's time, and a `SendUserFile` mention's caption, rule
@@ -182,56 +174,29 @@ pub fn large_label(image: &Image) -> String {
 pub const FULL_SIZE_LABEL: &str = "View full size";
 
 /// The Sent tab's body.
-#[allow(clippy::too_many_arguments)]
 pub fn tab(
     ui: &mut Ui,
     project: &Project,
     agent: &Agent,
     whole: &mut bool,
-    state: &mut SentState,
     now: i64,
     imgs: &mut ImageCache,
     pal: Palette,
 ) {
     ui.checkbox(whole, "Whole project");
     ui.add_space(6.0);
-    let scope = (project.name.clone(), agent.name.clone(), *whole);
-    if state.scope.as_ref() != Some(&scope) {
-        state.picked = None;
-        state.scope = Some(scope);
-    }
     let all = scope_list(project, agent, *whole);
-    if state
-        .picked
-        .as_deref()
-        .is_some_and(|k| !all.iter().any(|(_, p)| key(&p.image) == k))
-    {
-        state.picked = None;
-    }
-    // The large one: the pick, else the newest. A reply's picture is looked up first (its
-    // thumbnail, cached and rechecked like the chat's), so a missing one is passed over.
+    // The large one: the newest. A reply's picture is looked up first (its thumbnail, cached and
+    // rechecked like the chat's), so a missing one is passed over.
     let ctx = ui.ctx().clone();
-    let mut large: Option<usize> = None;
-    let order = state
-        .picked
-        .as_deref()
-        .and_then(|k| all.iter().position(|(_, p)| key(&p.image) == k))
-        .into_iter()
-        .chain(0..all.len());
-    for i in order {
-        let p = &all[i].1;
-        if p.image.hide_if_missing && matches!(imgs.thumb(&ctx, &p.image.src), Slot::Failed(_)) {
-            continue;
-        }
-        large = Some(i);
-        break;
-    }
+    let large = all.iter().position(|(_, p)| {
+        !(p.image.hide_if_missing && matches!(imgs.thumb(&ctx, &p.image.src), Slot::Failed(_)))
+    });
     let Some(large) = large else {
         ui.label(RichText::new(empty_text(&agent.name, *whole)).color(pal.weak));
         return;
     };
     let mut open: Option<Image> = None;
-    let mut pick: Option<String> = None;
     ScrollArea::vertical()
         .id_salt("sent-tab")
         .auto_shrink(false)
@@ -273,8 +238,9 @@ pub fn tab(
             for (who, p) in older {
                 ui.add_space(6.0);
                 ui.horizontal_top(|ui| {
+                    // As in the chat: a click opens the enlarged view (a model: the model viewer).
                     if crate::view::thumb(ui, &p.image, imgs, pal) {
-                        pick = Some(key(&p.image).to_owned());
+                        open = Some(p.image.clone());
                     }
                     ui.vertical(|ui| {
                         ui.label(
@@ -289,9 +255,6 @@ pub fn tab(
                 });
             }
         });
-    if let Some(k) = pick {
-        state.picked = Some(k);
-    }
     if open.is_some() {
         imgs.open = open;
     }

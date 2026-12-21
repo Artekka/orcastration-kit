@@ -1,12 +1,13 @@
-//! The side panel's Sent tab: the pictures an agent gave the human, newest first, the
-//! newest large. Image files are generated into cargo's target tmp dir; the paths SHOWN are fixed
-//! strings. Fixtures are invented (no log values).
+//! The side panel's Sent tab: the pictures an agent gave the human, newest first, the newest
+//! large; a click on any picture opens it and nothing moves. Image files are generated into
+//! cargo's target tmp dir; the paths SHOWN are fixed strings.
+//! Fixtures are invented (no log values).
 
 use std::path::PathBuf;
 
 use egui::{Theme, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use observatory_app::images::ImageCache;
 use observatory_app::model::{
     Agent, ChatItem, Image, ImageSrc, Project, Role, Sent, SentPicture, Status, ViewModel,
@@ -183,38 +184,158 @@ fn the_tab_counts_the_pictures_and_shows_the_newest_large_then_the_older_ones() 
     assert!(!has(&h, "image c.png"), "the large one is not listed again");
 }
 
-#[test]
-fn a_click_on_an_older_picture_makes_it_the_large_one() {
-    let mut h = harness_for(model());
-    h.get_by_label("image a.png").click();
-    h.run();
-    assert!(has(&h, "large a.png"));
-    assert!(!has(&h, "large c.png"));
-    assert!(has(&h, "image c.png"), "the newest moves into the list");
-    assert!(h.state().images.open.is_none(), "a pick is not the viewer");
+fn open_name(h: &Harness<'_, ObservatoryApp>) -> Option<String> {
+    h.state().images.open.as_ref().map(|i| i.name.clone())
 }
 
+/// The listed pictures' accessible names, top to bottom (large first).
+fn order(h: &Harness<'_, ObservatoryApp>) -> Vec<String> {
+    let mut v: Vec<(f32, String)> = h
+        .query_all_by_label_contains(".png")
+        .filter_map(|n| {
+            let l = n.accesskit_node().label()?;
+            (l.starts_with("large ") || l.starts_with("image ")).then(|| (n.rect().top(), l))
+        })
+        .collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    v.into_iter().map(|(_, l)| l).collect()
+}
+
+// A click opens the picture, and the list does not change.
 #[test]
-fn a_new_picture_takes_over_unless_the_human_picked_one() {
+fn a_click_on_an_older_picture_opens_it_and_nothing_moves() {
+    let mut h = harness_for(model());
+    let before = order(&h);
+    assert_eq!(
+        before,
+        ["large c.png", "image b.png", "image a.png"],
+        "non-vacuity: newest first, the newest large"
+    );
+    h.get_by_label("image a.png").click();
+    h.run();
+    assert_eq!(
+        open_name(&h).as_deref(),
+        Some("a.png"),
+        "the clicked one, in one click"
+    );
+    assert_eq!(
+        order(&h),
+        before,
+        "the order and the large one are unchanged"
+    );
+    h.state_mut().images.close();
+    h.run();
+    assert_eq!(order(&h), before, "and after the view is closed");
+}
+
+// There is no pick, so the newest is always the large one, also after a click.
+#[test]
+fn a_new_picture_takes_over_the_large_spot_even_after_a_click() {
     let d = picture("d.png", 300, 300, [10, 10, 200]);
     let e = picture("e.png", 320, 180, [200, 10, 10]);
     let mut h = harness_for(model());
     arrive(&mut h, sent(on_disk(&d, "d.png"), 5, Some("Just now.")));
-    assert!(
-        has(&h, "large d.png"),
-        "nothing picked: the newest is large"
-    );
+    assert!(has(&h, "large d.png"), "the newest is large");
     h.get_by_label(&tab_label(4));
     h.get_by_label("image b.png").click();
     h.run();
-    assert!(has(&h, "large b.png"));
-    arrive(&mut h, named(on_disk(&e, "e.png"), 1, "And e.png."));
+    assert_eq!(open_name(&h).as_deref(), Some("b.png"));
     assert!(
-        has(&h, "large b.png"),
-        "the pick is kept when a new picture arrives"
+        has(&h, "large d.png"),
+        "a click does not change the large one"
     );
-    assert!(has(&h, "image e.png"), "the new one is listed");
+    h.state_mut().images.close();
+    arrive(&mut h, named(on_disk(&e, "e.png"), 1, "And e.png."));
+    assert!(has(&h, "large e.png"), "the new one is the large one");
+    assert!(has(&h, "image d.png"), "the old newest moves into the list");
     h.get_by_label(&tab_label(5));
+}
+
+/// Lead with `n` pictures, p0 the oldest: a list longer than the panel. Each is the thumbnail
+/// stand-in's size (120×90), so a picture that loads while scrolling does not grow and move the
+/// ones under it (that growth on first load is not what these tests are about).
+fn many(n: usize) -> ViewModel {
+    let mut vm = model();
+    vm.projects[0].agents[0].sent = (0..n)
+        .rev()
+        .map(|i| {
+            let f = picture(&format!("p{i}.png"), 120, 90, [20 * i as u8, 90, 200]);
+            sent(on_disk(&f, &format!("p{i}.png")), 60 * (i as i64 + 1), None)
+        })
+        .collect();
+    vm
+}
+
+#[test]
+fn a_click_on_the_nth_picture_opens_the_nth_and_the_scroll_stays() {
+    let n = 12;
+    let mut h = harness_for(many(n));
+    h.get_by_label(&tab_label(n));
+    // The oldest is far below the panel's bottom: scroll it into view.
+    let start = top(&h, "image p0.png loading");
+    for _ in 0..10 {
+        if has(&h, "image p0.png") {
+            break;
+        }
+        h.query_all_by_label_contains("image p0.png")
+            .next()
+            .expect("listed")
+            .scroll_to_me();
+        h.run();
+    }
+    // Until the scroll animation has settled: two frames in a row with the same position.
+    let mut last = f32::NAN;
+    for _ in 0..30 {
+        h.run();
+        let t = top(&h, "image p0.png");
+        if t == last {
+            break;
+        }
+        last = t;
+    }
+    let scrolled = top(&h, "image p0.png");
+    assert!(
+        scrolled < start - 200.0,
+        "non-vacuity: the list scrolled ({start} -> {scrolled})"
+    );
+    let large = top(&h, "large p11.png");
+    // What is on screen, top to bottom (pictures far off screen are not in the tree).
+    let before = order(&h);
+    assert!(
+        before.len() >= 3 && before.last().map(String::as_str) == Some("image p0.png"),
+        "non-vacuity: several listed, the clicked one last: {before:?}"
+    );
+    h.get_by_label("image p0.png").click();
+    h.run();
+    assert_eq!(
+        open_name(&h).as_deref(),
+        Some("p0.png"),
+        "the Nth (not the newest) opens"
+    );
+    assert_eq!(
+        top(&h, "image p0.png"),
+        scrolled,
+        "the scroll does not jump on a click"
+    );
+    assert_eq!(
+        top(&h, "large p11.png"),
+        large,
+        "nor does the large one move"
+    );
+    h.state_mut().images.close();
+    for _ in 0..3 {
+        h.run();
+    }
+    assert_eq!(
+        top(&h, "image p0.png"),
+        scrolled,
+        "the list is where it was when the view is closed"
+    );
+    assert!(
+        has(&h, "large p11.png"),
+        "the newest is still the large one"
+    );
+    assert_eq!(order(&h), before, "the order is unchanged");
 }
 
 #[test]
@@ -428,31 +549,38 @@ fn shared_a() -> ViewModel {
     vm
 }
 
+// There is no pick: a click on a file Ada's list also holds still leaves Ada's newest large.
 #[test]
-fn the_pick_resets_on_another_agent() {
+fn another_agent_shows_its_own_newest_after_a_click() {
     let mut h = harness_for(shared_a());
     h.get_by_label("image a.png").click();
     h.run();
-    assert!(has(&h, "large a.png"), "picked on Lead");
+    assert_eq!(open_name(&h).as_deref(), Some("a.png"));
+    assert!(has(&h, "large c.png"), "Lead's newest stays large");
+    h.state_mut().images.close();
+    h.run();
     let ada = h.state().vm.projects[0].agents[1].clone();
     h.get_by_label(&row_label(&ada, NOW)).click();
     h.run();
     assert!(
         has(&h, "large ada.png"),
-        "Ada's newest, though Ada's list also holds the picked file"
+        "Ada's newest, though Ada's list also holds the clicked file"
     );
 }
 
+// Likewise when Whole project is toggled after a click.
 #[test]
-fn the_pick_resets_when_whole_project_is_toggled() {
+fn whole_project_shows_the_project_newest_after_a_click() {
     let mut h = harness_for(shared_a());
     h.get_by_label("image a.png").click();
     h.run();
-    assert!(has(&h, "large a.png"));
+    assert!(has(&h, "large c.png"));
+    h.state_mut().images.close();
+    h.run();
     h.get_by_label("Whole project").click();
     h.run();
     assert!(
         has(&h, "large ada.png"),
-        "the project's newest, not the old pick"
+        "the project's newest, not the clicked one"
     );
 }

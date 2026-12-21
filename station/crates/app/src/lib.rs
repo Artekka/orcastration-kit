@@ -55,8 +55,6 @@ pub struct ObservatoryApp {
     pub images: images::ImageCache,
     /// The pages panel: open or closed, selected agent or whole project.
     pub pages: pages::PanelState,
-    /// The panel's Sent tab: which picture the human picked.
-    pub sent: sent::SentState,
     /// The prompt box under the chat: drafts and the send in flight.
     pub prompt: prompt::PromptState,
     /// Last frame's width the top bar needed to show its buttons' labels; read by the tests.
@@ -85,7 +83,6 @@ impl ObservatoryApp {
             chat_viewport: None,
             images: images::ImageCache::default(),
             pages: pages::PanelState::default(),
-            sent: sent::SentState::default(),
             prompt: prompt::PromptState::default(),
             header_full_width: 0.0,
             questions: question_card::QuestionState::default(),
@@ -272,7 +269,6 @@ impl ObservatoryApp {
             project,
             agent,
             &mut self.pages,
-            &mut self.sent,
             now,
             &mut self.images,
             pal,

@@ -184,7 +184,6 @@ pub fn panel(
     project: &Project,
     agent: &Agent,
     state: &mut PanelState,
-    sent: &mut crate::sent::SentState,
     now: i64,
     imgs: &mut ImageCache,
     pal: Palette,
@@ -292,16 +291,9 @@ pub fn panel(
             ui.add_space(4.0);
             match state.tab {
                 Tab::Pages => pages_tab(ui, project, agent, state, now, pal),
-                Tab::Sent => crate::sent::tab(
-                    ui,
-                    project,
-                    agent,
-                    &mut state.whole_project,
-                    sent,
-                    now,
-                    imgs,
-                    pal,
-                ),
+                Tab::Sent => {
+                    crate::sent::tab(ui, project, agent, &mut state.whole_project, now, imgs, pal)
+                }
                 Tab::Visuals => {
                     if let Some(g) = &project.gallery {
                         ui.label(
