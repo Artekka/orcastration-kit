@@ -2,6 +2,16 @@
 
 Newest first.
 
+## 0.24.0 - 2026-12-22
+
+**Context marks per project** (one new key; no key = no change)
+- **Added: `context_marks: <report>/<handover>` in the team block** (for example `500k/600k`). It moves the 1M marks of that project: the context guard's report and hand-over lines and `scripts/ctx-fill.py` (its marks, verdicts and `--line` output) both read it, and the guard's warn mark sits 50K below the report mark. Digits with an optional `k` (`500k`, `500K`, `500000`) and a trailing comment are accepted. The 200K marks and the 60% / 75% scale of a window under 1M never move. No key keeps 350K / 400K for every project.
+- **A malformed key never crashes a hook.** A value that is not two numbers, a report mark of 50K or less, a report mark at or above the handover mark, or a handover mark past the 1M window is ignored with ONE warning line (stderr, and appended to the guard's line when it speaks); the default marks stand.
+- **New: `scripts/ctx_marks.py`**, the one reader of the key, loaded by both `hooks/ctx-guard.py` and `scripts/ctx-fill.py` so they cannot read it two ways. `bootstrap.sh` and `kit-init` install it with `ctx-fill.py`.
+- **Changed: `ctx-fill.py --host <target>`** now changes into the project folder on the remote side first, so the remote run finds the project's team block. `--check` accepts a line carrying today's marks or the marks of the project it runs in (run it from that project's checkout).
+- Template: `templates/ORCHESTRATION.md` documents the key and carries it commented in the team block.
+- Tests: `tests/ctx-marks.test.sh` (the parser), plus cases in `ctx-guard`, `ctx-fill`, `ctx-fill-line` and `bootstrap`; each file has a mutant that goes red.
+
 ## 0.23.0 - 2026-12-18
 
 Ported from the project the kit grew in (its changes since 0.22.0), made project-neutral, each behavior change test-first.
