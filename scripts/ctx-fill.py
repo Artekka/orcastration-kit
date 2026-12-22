@@ -29,7 +29,9 @@ Usage:
     ... --window 1m|200k|<tokens>                  # state the window (from YOUR env block)
 
 Marks: self-report at the PROMPT mark, hand the terminal over by the HANDOVER mark.
-    1M window (>= 500K)       -> 350,000 / 400,000 (absolute)
+    1M window (>= 500K)       -> 350,000 / 400,000 (absolute); a project moves them with `context_marks: 500k/600k` in its
+                                 docs/orchestration/ORCHESTRATION.md team block (read from the main checkout of the project
+                                 holding the current directory; the 200K and in-between marks never move)
     200K window (every Haiku) -> 120,000 / 150,000 (60% / 75% of the window)
     anything in between       -> 60% / 75% of the window, capped at the 1M marks
 Why the small window is not 70% / 80%: a seat on a ~200K window died at 175,725 tokens with no
@@ -55,12 +57,14 @@ import time
 sys.dont_write_bytecode = True   # a __pycache__ next to the scripts would litter checkouts
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import launched_window   # the window this session was launched with (its claude --model argv)
+import ctx_marks         # the ONE reader of the team block's `context_marks: <report>/<handover>` key (also loaded by hooks/ctx-guard.py)
 
 CLAUDE_HOME = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
 PROJECTS = os.path.join(CLAUDE_HOME, "projects")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
-ABS_PROMPT, ABS_HANDOVER = 350_000, 400_000
+ABS_PROMPT, ABS_HANDOVER = ctx_marks.DEFAULT_LARGE
+LARGE_MARKS = (ABS_PROMPT, ABS_HANDOVER)   # the 1M marks in force: today's, or the project's `context_marks` (use_project_marks)
 SMALL_WINDOW = 200_000
 LARGE_WINDOW = 1_000_000
 LARGE_FROM = 500_000   # a window at or above this uses the absolute marks
@@ -78,9 +82,14 @@ def project_dir():
     return os.path.join(PROJECTS, slug(os.getcwd()))
 
 
-def marks(window):
-    """(prompt, handover) for a window in tokens. Unknown is handled by the caller (both sets)."""
-    if window is None or window >= LARGE_FROM:
+def marks(window, large=None):
+    """(prompt, handover) for a window in tokens. Unknown is handled by the caller (both sets).
+
+    `large` = the 1M marks to use (default: LARGE_MARKS, the project's key or today's). Only a window of 1M or more reads them:
+    a window between 500K and 1M keeps today's absolute marks, and a smaller one keeps its 60% / 75% scale."""
+    if window is None or window >= LARGE_WINDOW:
+        return large or LARGE_MARKS
+    if window >= LARGE_FROM:
         return ABS_PROMPT, ABS_HANDOVER
     return min(ABS_PROMPT, int(window * PROMPT_PCT)), min(ABS_HANDOVER, int(window * HANDOVER_PCT))
 
@@ -193,7 +202,7 @@ def report(path, stated):
         prompt_mark = handover_mark = None
         window_note = (f"UNKNOWN -- not knowable from a transcript: {model} comes in both sizes. Read your OWN env "
                        f"block and re-run with --window 1m or --window 200k.")
-        marks_lines = [f"marks     IF 1M:   prompt {ABS_PROMPT:,} | handover {ABS_HANDOVER:,}",
+        marks_lines = [f"marks     IF 1M:   prompt {LARGE_MARKS[0]:,} | handover {LARGE_MARKS[1]:,}",
                        f"marks     IF 200K: prompt {small_prompt:,} | handover {small_handover:,}"]
 
     _code, verdict = verdict_of(window, peak, final, too_long, recovered, wall_at)
@@ -356,7 +365,9 @@ def check_line(text):
         return 2
     fill, window, pm, hm = (int(m.group(i).replace(",", "")) for i in (1, 2, 3, 4))
     code, stamp, tz, prefix = m.group(5), m.group(6), m.group(7), m.group(8)
-    if marks(window) != (pm, hm) or code not in STATUS_CODES:
+    # The marks must be today's or this project's: a line written under another project's key still reads as a line when
+    # the checker runs in that project's checkout (the seat's normal place).
+    if (pm, hm) not in (marks(window), marks(window, ctx_marks.DEFAULT_LARGE)) or code not in STATUS_CODES:
         print(not_a_line, file=sys.stderr)
         return 2
     claimed_at = claim_epoch(stamp, tz)
@@ -411,7 +422,8 @@ def run_on_host(host, rest):
 
     The session uuid you pass must belong to a session running there, so the transcript is read where it lives.
     """
-    cmd = 'python3 "' + remote_repo() + '/scripts/ctx-fill.py" ' + " ".join(shlex.quote(a) for a in rest)
+    # cd into the project first: ctx-fill reads the project's `context_marks` from the checkout it runs in
+    cmd = 'cd "' + remote_repo() + '" && python3 "' + remote_repo() + '/scripts/ctx-fill.py" ' + " ".join(shlex.quote(a) for a in rest)
     r = subprocess.run(["ssh", "-n", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=5",
                         "-o", "ServerAliveCountMax=3", host, cmd])  # keepalive: a dropped link ends in ~15 s, not never
     return r.returncode
@@ -461,6 +473,16 @@ def detect():
     sys.exit("REFUSING TO GUESS: no authoritative session id (never the newest transcript).\n" + no_source_hint())
 
 
+def use_project_marks(cwd=None):
+    """Move the 1M marks to the project's `context_marks` key (if it has a valid one); a malformed key prints ONE warning line."""
+    global LARGE_MARKS
+    found, warning = ctx_marks.project(cwd or os.getcwd())
+    if warning:
+        print("ctx-fill: " + warning, file=sys.stderr)
+    if found:
+        LARGE_MARKS = found
+
+
 def main():
     argv = sys.argv[1:]
     if "--host" in argv:
@@ -480,6 +502,7 @@ def main():
     if window is None and os.environ.get("CTX_WINDOW"):
         window = parse_window(os.environ["CTX_WINDOW"])
 
+    use_project_marks()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # the paste line carries U+00B7 separators
     if "--check" in argv:

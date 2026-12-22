@@ -66,7 +66,7 @@ grep -q 'sibling-shell.sh' "$ROOT/scripts/tmux-session.sh" && ok || bad "tmux-se
 grep -q 'sibling-shell.sh' "$ROOT/scripts/recycle-sibling.sh" && ok || bad "recycle-sibling.sh no longer uses sibling-shell.sh (update this pin)"
 [ -x "$P/scripts/sibling-shell.sh" ] && ok || bad "sibling-shell.sh not executable"
 bash "$BS" "$TMP/dry3" --dry-run 2>&1 | grep -q '^\[bootstrap\] CREATE scripts/sibling-shell.sh' && ok || bad "dry-run did not list sibling-shell.sh"
-grep -q 'pending-work.sh tmux-session.sh tmux/agents.tmux.conf sibling-shell.sh retro-worktrees.sh docker-cache-cap.sh gate-disk-guard.sh bottleneck-watch.sh lib-prompt-dialog.sh main-checkout-sync.sh sync-main-checkout.sh launched_window.py lib-model-tag.sh lib-git-retry.sh lib-conflict-markers.sh lib-mono-clock.sh lib-disk-sweep-launch.sh disk-sweep.sh disk-sweep-cron.sh fast-path.sh lib-fast-path.sh nightly-main.sh nightly-schedule.sh release-check.sh gate-priority.sh worktree-discard.sh lib-worktree-save.sh branch-ledger.sh branch_ledger.py mem-logger.sh live_session_cwds.py; do SRC' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not install sibling-shell.sh"
+grep -q 'pending-work.sh tmux-session.sh tmux/agents.tmux.conf sibling-shell.sh retro-worktrees.sh docker-cache-cap.sh gate-disk-guard.sh bottleneck-watch.sh lib-prompt-dialog.sh main-checkout-sync.sh sync-main-checkout.sh launched_window.py ctx_marks.py lib-model-tag.sh lib-git-retry.sh lib-conflict-markers.sh lib-mono-clock.sh lib-disk-sweep-launch.sh disk-sweep.sh disk-sweep-cron.sh fast-path.sh lib-fast-path.sh nightly-main.sh nightly-schedule.sh release-check.sh gate-priority.sh worktree-discard.sh lib-worktree-save.sh branch-ledger.sh branch_ledger.py mem-logger.sh live_session_cwds.py; do SRC' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not install sibling-shell.sh"
 grep -q 'chmod +x .*scripts/sibling-shell.sh' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not chmod sibling-shell.sh"
 # where-to-run.sh and its worker (v0.21.0): copied by both installers, the front made executable
 [ -x "$P/scripts/where-to-run.sh" ] && ok || bad "where-to-run.sh not copied or not executable"
@@ -77,11 +77,16 @@ grep -q 'chmod +x .*scripts/where-to-run.sh' "$ROOT/skills/kit-init/SKILL.md" &&
 [ -f "$P/scripts/lib-model-tag.sh" ] && ok || bad "lib-model-tag.sh was not installed"
 bash "$BS" "$TMP/dry3" --dry-run 2>&1 | grep -q '^\[bootstrap\] CREATE scripts/lib-model-tag.sh' && ok || bad "dry-run did not list lib-model-tag.sh"
 # bottleneck-watch.sh sources lib-prompt-dialog.sh from its own directory; sync-main-checkout.sh runs main-checkout-sync.sh from its;
-# ctx-fill.py imports launched_window.py from its: each group travels together and the scripts are executable
+# ctx-fill.py imports launched_window.py and ctx_marks.py from its: each group travels together and the scripts are executable
 for f in bottleneck-watch.sh main-checkout-sync.sh sync-main-checkout.sh launched_window.py; do
   [ -x "$P/scripts/$f" ] && ok || bad "$f not executable"
   bash "$BS" "$TMP/dry3" --dry-run 2>&1 | grep -q "^\[bootstrap\] CREATE scripts/$f" && ok || bad "dry-run did not list $f"
 done
+# ctx_marks.py (ORCA340-2398) is the shared reader of the team block's context_marks key: ctx-fill.py imports it and hooks/ctx-guard.py
+# loads it from the plugin's scripts/, so a project copy of ctx-fill.py without it would not start. Installed by both paths.
+[ -f "$P/scripts/ctx_marks.py" ] && ok || bad "ctx_marks.py was not installed"
+bash "$BS" "$TMP/dry3" --dry-run 2>&1 | grep -q '^\[bootstrap\] CREATE scripts/ctx_marks.py' && ok || bad "dry-run did not list ctx_marks.py"
+grep -q 'launched_window.py ctx_marks.py' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not install ctx_marks.py"
 # pending-work.sh is one file (its python is inline), installed and made executable by both paths
 [ -x "$P/scripts/pending-work.sh" ] && ok || bad "pending-work.sh not executable"
 bash "$BS" "$TMP/dry3" --dry-run 2>&1 | grep -q '^\[bootstrap\] CREATE scripts/pending-work.sh' && ok || bad "dry-run did not list pending-work.sh"

@@ -95,7 +95,7 @@ Each piece has the same three parts.
 
 **Why it exists:** A session that runs into its window wall degrades silently: it re-reads files, loses SHAs and fences, and nobody notices until the damage is merged.
 
-**The knob:** `ctx_guard` (`off` | `on`) and `context_window` (`1m` | `200k`) in the team block; `hooks/ctx-guard.py`, `scripts/recycle-sibling.sh`, `scripts/sibling-shell.sh`, `skills/retro/SKILL.md`. Marks: 350K report / 400K hand over on a 1M window; 120K / 150K on 200K.
+**The knob:** `ctx_guard` (`off` | `on`) and `context_window` (`1m` | `200k`) in the team block; `hooks/ctx-guard.py`, `scripts/recycle-sibling.sh`, `scripts/sibling-shell.sh`, `skills/retro/SKILL.md`. Marks: 350K report / 400K hand over on a 1M window; 120K / 150K on 200K. A project that wants builders to report later sets `context_marks: 500k/600k` in its team block (report / handover, 1M window only; no key keeps 350K / 400K).
 
 **If a recycle is refused:** `scripts/recycle-sibling.sh` exits 3 when the old session still has a live background shell (a gate run, a loop). It looks twice, `LAUNCH_LIVE_RECHECK` seconds apart (default 1.5), and counts a shell only if the same process (same id and start time) is there both times, so the short-lived shell Claude Code runs for its status line does not block an idle session. Set `LAUNCH_LIVE_RECHECK=3` in front of the command only if an idle session is refused over a shell that is gone a moment later; otherwise leave it alone, because real work lives far longer than the gap. `--force` recycles anyway.
 

@@ -75,6 +75,43 @@ has "rate: the prompt event is echoed" '"hookEventName": "UserPromptSubmit"' "$(
 tx "$T" 50000; empty "clear: 50K silent" "$(run "$T" r1)"
 tx "$T" 305000; has "clear: the next climb past warn speaks" "approaching" "$(run "$T" r1)"
 
+# --- per-project marks (ORCA340-2398): `context_marks: <report>/<handover>` in the team block moves the 1M marks (warn = report - 50K)
+conf "  ctx_guard: on
+  context_marks: 500k/600k"
+tx "$T" 380000; empty "context_marks 500k/600k: 380K is below the warn mark (450K), so the 350K default no longer speaks" "$(run "$T" p1)"
+tx "$T" 449000; empty "context_marks: 449K is below the warn mark" "$(run "$T" p2)"
+tx "$T" 455000; has "context_marks: 455K warns, naming the 500K report mark" "approaching the 500K self-report mark" "$(run "$T" p3)"
+tx "$T" 505000; has "context_marks: 505K crossed the 500K report mark" "crossed the 500K self-report mark" "$(run "$T" p4)"
+has "context_marks: the report line names the 600K handover" "hand over before 600K" "$(run "$T" p4 UserPromptSubmit)"
+tx "$T" 605000; has "context_marks: 605K is past the 600K handover mark" "PAST the 600K handover mark" "$(run "$T" p5)"
+conf "  ctx_guard: on
+  context_marks: 500K/600K   # report / handover"
+tx "$T" 505000; has "context_marks: upper-case K and a trailing comment parse" "crossed the 500K self-report mark" "$(run "$T" p6)"
+conf "  ctx_guard: on
+  context_marks: 500000/600000"
+tx "$T" 505000; has "context_marks: plain token counts parse" "crossed the 500K self-report mark" "$(run "$T" p7)"
+# the 200K window is untouched by the key
+conf "  ctx_guard: on
+  context_window: 200k
+  context_marks: 500k/600k"
+tx "$T" 125000; has "context_marks does not touch a 200K window" "crossed the 120K self-report mark" "$(run "$T" p8)"
+conf "  ctx_guard: on
+  context_marks: 500k/600k"
+tx "$T" 125000 claude-haiku-x
+has "context_marks does not touch a Haiku session (200K marks)" "crossed the 120K self-report mark" "$(run "$T" p9)"
+# a bad key = today's marks, one warning line, no crash (a hook crash blocks the session)
+for bad_val in "banana" "600k/500k" "500k/500k" "500k/1100k" "500k" "20k/600k" "500/600" "-5k/600k"; do
+  conf "  ctx_guard: on
+  context_marks: $bad_val"
+  tx "$T" 380000; out="$(run "$T" "b-$bad_val" 2>&1)"
+  has "context_marks '$bad_val': falls back to the 350K default" "crossed the 350K self-report mark" "$out"
+  has "context_marks '$bad_val': names the ignored key" "context_marks" "$out"
+done
+conf "  ctx_guard: on
+  context_marks: banana"
+tx "$T" 380000; run "$T" bx >/dev/null 2>&1; [ $? -eq 0 ] && ok || bad "a malformed context_marks must not make the hook exit non-zero"
+conf "  ctx_guard: on"
+
 # --- robustness: never an error, never output
 empty "garbage stdin: silent" "$(echo 'not json' | python3 "$G" 2>&1)"
 empty "missing transcript: silent" "$(run "$TMP/nope.jsonl" x1 2>&1)"

@@ -199,5 +199,25 @@ out="$(cf --host; echo "rc=$?")"
 has "--host without a target is a usage error" "usage" "$out"
 hasnt "no project name is hard-coded" "einherj""ar" "$(cat "$CF")"
 
+# ── a project's `context_marks` key (ORCA340-2398): the line carries the project's 1M marks, and --check reads them from the same place ──
+PJ="$TMP/pj"; git init -q -b main "$PJ"; mkdir -p "$PJ/docs/orchestration"
+printf 'team:\n  seat: Orca\n  context_marks: 500k/600k\n' > "$PJ/docs/orchestration/ORCHESTRATION.md"
+inpj() { ( cd "$PJ" && CTX_FILL_NOW="$(epoch "$1")" python3 "$CF" "${@:2}" 2>&1 ); }
+PF="$TMP/c0000003-0000-4000-8000-000000000009.jsonl"; transcript "$PF" "2026-10-30T22:00:00.000Z:505000"
+out="$(inpj 22:01:00 "$PF" --window 1m --line)"
+eq "key: --line carries the project's marks and status" "fill 505,000 / 1,000,000 · marks 500,000/600,000 · AT-PROMPT-MARK · measured 2026-10-30 22:01:00 UTC · session c0000003" "$out"
+has "key: a 200K window line keeps 120K/150K" "marks 120,000/150,000" "$(inpj 22:01:00 "$PF" --window 200k --line)"
+transcript "$PF" "2026-10-30T22:00:00.000Z:450000"
+out="$(inpj 22:01:00 "$PF" --window 1m --line)"
+has "key: 450K is OK against 500K" "fill 450,000 / 1,000,000 · marks 500,000/600,000 · OK · " "$out"
+claim="$(printf '%s' "$out" | sed -n 's/.*\(fill .*\)/\1/p')"
+cp "$PF" "$ACCT1/c0000003-0000-4000-8000-000000000009.jsonl"
+out="$(inpj 22:02:00 --check "$claim")"
+starts "key: --check run in the project accepts the line" "MATCH" "$out"
+out="$(inpj 22:02:00 --check "$(line 450,000 22:00:30 1,000,000 350,000/400,000 OK c0000003)")"
+starts "key: --check still accepts a line with today's marks" "MATCH" "$out"
+out="$(check "$claim" 22:02:00)"
+has "a line with a project's marks is not a line to a checker outside that project" "rc=2" "$out"
+
 echo "ctx-fill-line: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -16,6 +16,9 @@ docs/orchestration/ORCHESTRATION.md says `ctx_guard: on`. Window: `context_windo
 (when that line is absent: the window this session was launched with, read from its own `claude --model` argument by
 scripts/launched_window.py, only when this hook's claude ancestor IS this session; else 1m). A transcript naming a Haiku
 model is always 200K, and a fill above 200K is never judged on the 200K marks (a /model switch is not in argv).
+`context_marks: <report>/<handover>` there (for example `500k/600k`) moves the 1M marks of that project (warn = report - 50K);
+no key, or a malformed one (one warning line, today's marks), changes nothing; the 200K marks never move. The key is read by
+scripts/ctx_marks.py, the same file scripts/ctx-fill.py loads.
 Never fails: any error = no output, exit 0.
 """
 import json
@@ -103,6 +106,27 @@ ON = re.compile(r"^[ \t]*ctx_guard:[ \t]*(on|true|yes|enforced)([ \t#]|$)", re.M
 WINDOW = re.compile(r"^[ \t]*context_window:[ \t]*(\S+)", re.M)
 
 
+def _ctx_marks():
+    """scripts/ctx_marks.py (the one parser of the context_marks key), or None when it cannot be loaded: the defaults then stand."""
+    try:
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "ctx_marks.py")
+        spec = importlib.util.spec_from_file_location("ctx_marks", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
+
+
+def large_marks(override):
+    """MARKS["large"], moved to (report, handover) when the project set a valid context_marks key."""
+    if not override:
+        return MARKS["large"]
+    report, handover = override
+    return dict(MARKS["large"], warn=report - 50_000, report=report, handover=handover)
+
+
 def main_checkout(cwd):
     """The main worktree of the repo holding cwd (the marker and overlay live there), or None."""
     try:
@@ -115,16 +139,20 @@ def main_checkout(cwd):
 
 
 def config(cwd):
-    """(enabled, small_window, declared) for the repo holding cwd; declared = the team block names a context_window."""
+    """(enabled, small_window, declared, large_override, warning) for the repo holding cwd; declared = the team block names a
+    context_window; large_override = the valid (report, handover) of its context_marks key, else None; warning = one line
+    about a malformed key (the defaults then stand)."""
     top = main_checkout(cwd)
     if not top or not os.path.isfile(os.path.join(top, "docs/orchestration/.kit-hooks")):
-        return False, False, False
+        return False, False, False, None, None
     try:
         text = open(os.path.join(top, "docs/orchestration/ORCHESTRATION.md"), encoding="utf8").read()
     except OSError:
-        return False, False, False
+        return False, False, False, None, None
     w = WINDOW.search(text)
-    return bool(ON.search(text)), bool(w and w.group(1).lower() in ("200k", "200000")), bool(w)
+    mod = _ctx_marks()
+    override, warning = mod.read_key(text) if mod else (None, None)
+    return bool(ON.search(text)), bool(w and w.group(1).lower() in ("200k", "200000")), bool(w), override, warning
 
 
 def launched_small(session_id):
@@ -191,14 +219,16 @@ def main():
         sid = re.sub(r"[^A-Za-z0-9_-]", "_", hook.get("session_id") or os.path.basename(path)[:-6])
         if not path or not os.path.exists(path):
             return
-        enabled, small_window, declared = config(hook.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+        enabled, small_window, declared, override, warning = config(hook.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
         if not enabled:
             return
+        if warning:
+            sys.stderr.write("orcastration-kit ctx-guard: " + warning + "\n")   # one line; the guard keeps running on the default marks
         fill, model = last_usage(path)
         fits = fill <= MARKS["small"]["wall"]
         launched = None if declared else launched_small(hook.get("session_id") or os.path.basename(path)[:-6])
         small = small_window or (launched is True and fits) or ("haiku" in model.lower() and fits)
-        m = MARKS["small" if small else "large"]
+        m = MARKS["small"] if small else large_marks(override)
         if fill < m["warn"]:
             return
         # Rate limit: speak again only after STEP more tokens, when a mark is newly crossed, or on a prompt.
@@ -215,7 +245,8 @@ def main():
             return
         with open(state_file, "w") as fh:
             fh.write(str(fill))
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": message(fill, m)}}))
+        text = message(fill, m) + ((" (" + warning + ")") if warning and not small else "")
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}))
     except Exception:
         return  # a guard must never break the session it guards
 

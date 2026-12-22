@@ -133,6 +133,9 @@ from the warn mark up, injects one line: approaching (300K), report now (350K), 
 every prompt, so nobody has to remember to measure. Same default as `git_guard`: kit-init sets
 `on` for a team. `context_window` (`1m` or `200k`, default `1m`) picks the marks for
 the guard; a session whose transcript names a Haiku model always gets the 200K marks.
+`context_marks` (optional, `<report>/<handover>`, for example `500k/600k`) moves the 1M marks for this project: the guard's report and
+hand-over lines and `scripts/ctx-fill.py` both read it (the warn mark sits 50K below the report mark). Use it when sessions in this
+project stay reliable past 350K; no key, or a malformed one (one warning line), keeps 350K / 400K. The 200K marks never move.
 `safety_guards` is `off` or `on` (default `off`). With `on` (and the `.kit-hooks` marker) more hooks
 refuse the accidents that shared checkouts keep producing, each with ONE stderr line naming the safe form: `discard-guard`
 (`git checkout -- <path>`, `git restore`, `git reset --hard` over uncommitted edits, or any raw restore inside an untracked script
@@ -175,6 +178,7 @@ team:
   ctx_guard:        off
   safety_guards:    off
   context_window:   1m
+  # context_marks:   500k/600k    # optional: report / handover on a 1M window (default 350k/400k)
   gate_slots:       2
   second_host:      <ssh-target>
   terminal:         auto

@@ -80,5 +80,42 @@ has "bad --window rc != 0" "rc=1" "$out"
 out="$(cf "$T" --window 200k)"
 has "wall hit" "WALL ALREADY HIT" "$out"
 
+# 9. A project's `context_marks: <report>/<handover>` moves the 1M marks only (ORCA340-2398); no key = today's marks.
+PROJ="$TMP/proj"; git init -q -b main "$PROJ"; mkdir -p "$PROJ/docs/orchestration"
+pcf() { ( cd "$PROJ" && python3 "$CF" "$@" 2>&1 ); }
+conf() { printf 'team:\n  seat: Orca\n%s\n' "$1" > "$PROJ/docs/orchestration/ORCHESTRATION.md"; }
+transcript "$T" claude-opus-5 505000
+conf "  ctx_guard: on"
+has "no key: 1M marks stay 350K/400K" "marks     prompt 350,000 | handover 400,000  (1,000,000 window)" "$(pcf "$T" --window 1m)"
+conf "  context_marks: 500k/600k"
+out="$(pcf "$T" --window 1m)"
+has "key: 1M marks are 500K/600K" "marks     prompt 500,000 | handover 600,000  (1,000,000 window)" "$out"
+has "key: 505K is at the prompt mark" "AT PROMPT MARK" "$out"
+transcript "$T" claude-opus-5 605000
+has "key: 605K is past the handover" "PAST HANDOVER" "$(pcf "$T" --window 1m)"
+transcript "$T" claude-opus-5 450000
+has "key: 450K is OK on a 1M window" "OK -- 50,000 to the prompt mark" "$(pcf "$T" --window 1m)"
+has "key: the 200K window keeps 120K/150K" "marks     prompt 120,000 | handover 150,000  (200,000 window)" "$(pcf "$T" --window 200k)"
+has "key: a 300K window keeps its 60%/75% scale" "prompt 180,000 | handover 225,000  (300,000 window)" "$(pcf "$T" --window 300000)"
+transcript "$T" claude-opus-5 140000
+out="$(pcf "$T")"
+has "key, unknown window: the IF 1M line carries the project marks" "marks     IF 1M:   prompt 500,000 | handover 600,000" "$out"
+has "key, unknown window: the IF 200K line is unchanged" "marks     IF 200K: prompt 120,000 | handover 150,000" "$out"
+# the key is read from the main checkout when the cwd is a worktree
+git -C "$PROJ" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init; git -C "$PROJ" worktree add -q "$TMP/projwt" -b wt
+transcript "$T" claude-opus-5 505000
+has "key: a worktree cwd reads the main checkout's team block" "prompt 500,000 | handover 600,000" "$( ( cd "$TMP/projwt" && python3 "$CF" "$T" --window 1m 2>&1 ) )"
+# a bad key = today's marks and one warning line
+for bad_val in "banana" "600k/500k" "500k/1100k" "500k"; do
+  conf "  context_marks: $bad_val"
+  out="$(pcf "$T" --window 1m)"
+  has "bad key '$bad_val': default 350K/400K marks" "marks     prompt 350,000 | handover 400,000  (1,000,000 window)" "$out"
+  has "bad key '$bad_val': a warning line names context_marks" "context_marks" "$out"
+done
+# outside any repo: no key, no warning, today's marks
+out="$(cd "$TMP" && python3 "$CF" "$T" --window 1m 2>&1)"
+has "no repo: default marks" "marks     prompt 350,000 | handover 400,000" "$out"
+hasnt "no repo: no warning" "context_marks" "$out"
+
 echo "ctx-fill: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
