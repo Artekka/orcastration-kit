@@ -97,6 +97,8 @@ transcript "$T" claude-opus-5 450000
 has "key: 450K is OK on a 1M window" "OK -- 50,000 to the prompt mark" "$(pcf "$T" --window 1m)"
 has "key: the 200K window keeps 120K/150K" "marks     prompt 120,000 | handover 150,000  (200,000 window)" "$(pcf "$T" --window 200k)"
 has "key: a 300K window keeps its 60%/75% scale" "prompt 180,000 | handover 225,000  (300,000 window)" "$(pcf "$T" --window 300000)"
+has "key: a 700K window (between 500K and 1M) keeps today's absolute marks" "prompt 350,000 | handover 400,000  (700,000 window)" "$(pcf "$T" --window 700000)"
+has "key: a 2M window reads the project marks like 1M" "prompt 500,000 | handover 600,000  (2,000,000 window)" "$(pcf "$T" --window 2000000)"
 transcript "$T" claude-opus-5 140000
 out="$(pcf "$T")"
 has "key, unknown window: the IF 1M line carries the project marks" "marks     IF 1M:   prompt 500,000 | handover 600,000" "$out"
