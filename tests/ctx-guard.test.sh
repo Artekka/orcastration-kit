@@ -75,7 +75,7 @@ has "rate: the prompt event is echoed" '"hookEventName": "UserPromptSubmit"' "$(
 tx "$T" 50000; empty "clear: 50K silent" "$(run "$T" r1)"
 tx "$T" 305000; has "clear: the next climb past warn speaks" "approaching" "$(run "$T" r1)"
 
-# --- per-project marks (ORCA340-2398): `context_marks: <report>/<handover>` in the team block moves the 1M marks (warn = report - 50K)
+# --- per-project marks: `context_marks: <report>/<handover>` in the team block moves the 1M marks (warn = report - 50K)
 conf "  ctx_guard: on
   context_marks: 500k/600k"
 tx "$T" 380000; empty "context_marks 500k/600k: 380K is below the warn mark (450K), so the 350K default no longer speaks" "$(run "$T" p1)"

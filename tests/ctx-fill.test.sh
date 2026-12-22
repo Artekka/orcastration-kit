@@ -80,7 +80,7 @@ has "bad --window rc != 0" "rc=1" "$out"
 out="$(cf "$T" --window 200k)"
 has "wall hit" "WALL ALREADY HIT" "$out"
 
-# 9. A project's `context_marks: <report>/<handover>` moves the 1M marks only (ORCA340-2398); no key = today's marks.
+# 9. A project's `context_marks: <report>/<handover>` moves the 1M marks only; no key = today's marks.
 PROJ="$TMP/proj"; git init -q -b main "$PROJ"; mkdir -p "$PROJ/docs/orchestration"
 pcf() { ( cd "$PROJ" && python3 "$CF" "$@" 2>&1 ); }
 conf() { printf 'team:\n  seat: Orca\n%s\n' "$1" > "$PROJ/docs/orchestration/ORCHESTRATION.md"; }

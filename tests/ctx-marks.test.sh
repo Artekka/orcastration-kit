@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/ctx_marks.py: the ONE parser of the team block's `context_marks: <report>/<handover>` key, shared by
-# hooks/ctx-guard.py and scripts/ctx-fill.py (ORCA340-2398). Run: bash tests/ctx-marks.test.sh   (needs bash, python3)
+# hooks/ctx-guard.py and scripts/ctx-fill.py. Run: bash tests/ctx-marks.test.sh   (needs bash, python3)
 set -u
 unset TMUX TMUX_PANE
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; M="$ROOT/scripts/ctx_marks.py"

@@ -199,7 +199,7 @@ out="$(cf --host; echo "rc=$?")"
 has "--host without a target is a usage error" "usage" "$out"
 hasnt "no project name is hard-coded" "einherj""ar" "$(cat "$CF")"
 
-# ── a project's `context_marks` key (ORCA340-2398): the line carries the project's 1M marks, and --check reads them from the same place ──
+# ── a project's `context_marks` key: the line carries the project's 1M marks, and --check reads them from the same place ──
 PJ="$TMP/pj"; git init -q -b main "$PJ"; mkdir -p "$PJ/docs/orchestration"
 printf 'team:\n  seat: Orca\n  context_marks: 500k/600k\n' > "$PJ/docs/orchestration/ORCHESTRATION.md"
 inpj() { ( cd "$PJ" && CTX_FILL_NOW="$(epoch "$1")" python3 "$CF" "${@:2}" 2>&1 ); }

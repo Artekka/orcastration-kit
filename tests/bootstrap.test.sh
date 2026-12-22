@@ -82,7 +82,7 @@ for f in bottleneck-watch.sh main-checkout-sync.sh sync-main-checkout.sh launche
   [ -x "$P/scripts/$f" ] && ok || bad "$f not executable"
   bash "$BS" "$TMP/dry3" --dry-run 2>&1 | grep -q "^\[bootstrap\] CREATE scripts/$f" && ok || bad "dry-run did not list $f"
 done
-# ctx_marks.py (ORCA340-2398) is the shared reader of the team block's context_marks key: ctx-fill.py imports it and hooks/ctx-guard.py
+# ctx_marks.py is the shared reader of the team block's context_marks key: ctx-fill.py imports it and hooks/ctx-guard.py
 # loads it from the plugin's scripts/, so a project copy of ctx-fill.py without it would not start. Installed by both paths.
 [ -f "$P/scripts/ctx_marks.py" ] && ok || bad "ctx_marks.py was not installed"
 bash "$BS" "$TMP/dry3" --dry-run 2>&1 | grep -q '^\[bootstrap\] CREATE scripts/ctx_marks.py' && ok || bad "dry-run did not list ctx_marks.py"
