@@ -38,7 +38,7 @@ use base64::Engine as _;
 
 use observatory_core::question::AnswerResult;
 use observatory_core::wire::{self, Frame, PROTOCOL, Request, SendResult};
-use observatory_core::{Liveness, ProjectSpec};
+use observatory_core::{ImageRef, Liveness, ProjectSpec};
 
 use crate::config::Config;
 use crate::discover::{self, Found};
@@ -49,6 +49,18 @@ use crate::realpath::Resolver;
 use crate::screen;
 use crate::tail::{Changes, Tail};
 use crate::tmux::{self, Terminal, Tmux};
+
+/// Most opened folders whose listing the bridge keeps (the oldest cached goes first).
+pub const FOLDER_CACHE_MAX: usize = 64;
+
+/// One cached folder listing.
+struct FolderEntry {
+    stamp: Option<SystemTime>,
+    /// Each picture with its modified time when listed.
+    pictures: Vec<(String, Option<SystemTime>)>,
+    /// When it was cached (for eviction).
+    tick: u64,
+}
 
 /// The refusal when the agent's idle input box is not on its screen.
 const NO_INPUT_BOX: &str = "This agent's input box isn't on its screen (a question or a dialog \
@@ -108,6 +120,13 @@ pub struct Bridge<W: Write> {
     paste_dir: Option<paste_store::PasteDir>,
     /// Picture paths behind symlinks → their real paths (see [`crate::realpath`]).
     real: Resolver,
+    /// Folders agents opened: dir → (its modified time, its pictures with theirs, when
+    /// it was cached). Listed again when the folder or one of its pictures changed (a picture
+    /// rewritten in place changes no folder time). At most [`FOLDER_CACHE_MAX`] folders.
+    folders: HashMap<String, FolderEntry>,
+    folder_tick: u64,
+    /// How many times a folder was actually listed (tests: the cache works).
+    folder_reads: u64,
     /// What each agent costs, sampled only while the app asks.
     pub perf: PerfWatch,
 }
@@ -127,6 +146,9 @@ impl<W: Write> Bridge<W> {
             parent: Box::new(liveness::parent_of),
             paste_dir: None,
             real: Resolver::new(),
+            folders: HashMap::new(),
+            folder_tick: 0,
+            folder_reads: 0,
             perf: PerfWatch::default(),
         }
     }
@@ -413,6 +435,11 @@ impl<W: Write> Bridge<W> {
         &self.cfg.projects
     }
 
+    /// How many times an opened folder was listed (not answered from the cache).
+    pub fn folder_reads(&self) -> u64 {
+        self.folder_reads
+    }
+
     pub fn session_count(&self) -> usize {
         self.tails.len()
     }
@@ -429,6 +456,55 @@ impl<W: Write> Bridge<W> {
 
     /// Every frame goes out here: each picture path it names gets its `real` path first.
     fn emit(&mut self, mut f: Frame) -> io::Result<()> {
+        // A folder opened for the human is listed as its call goes out, then its
+        // pictures get their `real` paths like every other.
+        let (cache, reads, tick) = (
+            &mut self.folders,
+            &mut self.folder_reads,
+            &mut self.folder_tick,
+        );
+        f.for_each_opened_mut(&mut |dir, slot| {
+            let stamp = crate::fsro::modified(Path::new(dir));
+            let fresh = cache.get(dir).is_some_and(|e| {
+                stamp.is_some()
+                    && e.stamp == stamp
+                    && e.pictures
+                        .iter()
+                        .all(|(p, at)| crate::fsro::modified(Path::new(p)) == *at)
+            });
+            if !fresh {
+                *reads += 1;
+                *tick += 1;
+                let pictures = crate::gallery::folder_pictures(dir)
+                    .into_iter()
+                    .map(|p| {
+                        let at = crate::fsro::modified(Path::new(&p));
+                        (p, at)
+                    })
+                    .collect();
+                cache.insert(
+                    dir.to_owned(),
+                    FolderEntry {
+                        stamp,
+                        pictures,
+                        tick: *tick,
+                    },
+                );
+                if cache.len() > FOLDER_CACHE_MAX
+                    && let Some(old) = cache
+                        .iter()
+                        .min_by_key(|(_, e)| e.tick)
+                        .map(|(k, _)| k.clone())
+                {
+                    cache.remove(&old);
+                }
+            }
+            *slot = cache[dir]
+                .pictures
+                .iter()
+                .map(|(p, _)| ImageRef::file(p.clone()))
+                .collect();
+        });
         let real = &mut self.real;
         f.for_each_file_mut(&mut |path, slot| *slot = real.real(path));
         let line = f.to_line();

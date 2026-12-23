@@ -64,7 +64,10 @@ use crate::session::{ChatItem, ImageRef, ItemKind, LineStats, Session, SessionMe
 /// 15: `.glb` 3D models ride in the same image lists (sent files, reply-text paths).
 /// 16: `ImageRef::File.real` and `GalleryItem.real`: the path with symlinks resolved.
 /// 17: what each agent costs: [`Request::Perf`] and `Frame::Perf` ([`crate::perf`]).
-pub const PROTOCOL: u32 = 17;
+/// 18: the pictures behind a question: `ToolCall` fields `output_images` (paths a
+/// command printed), `opened` (a folder opened for the human) and `folder_images` (its
+/// pictures, listed by the bridge).
+pub const PROTOCOL: u32 = 18;
 
 /// Longest text one [`Request::Send`] may carry, in bytes.
 pub const SEND_MAX_BYTES: usize = 32 * 1024;
@@ -331,6 +334,23 @@ impl Frame {
         serde_json::from_str(line)
     }
 
+    /// Every tool call in this frame that opened something for the human
+    /// ([`crate::session::MorePictures::opened`]), with its folder's picture list to fill.
+    pub fn for_each_opened_mut(&mut self, f: &mut dyn FnMut(&str, &mut Vec<ImageRef>)) {
+        fn item(it: &mut ChatItem, f: &mut dyn FnMut(&str, &mut Vec<ImageRef>)) {
+            if let ItemKind::ToolCall(c) = &mut it.kind
+                && let Some(dir) = &c.more.opened
+            {
+                f(dir, &mut c.more.folder_images);
+            }
+        }
+        match self {
+            Frame::Session { session, .. } => session.items.iter_mut().for_each(|it| item(it, f)),
+            Frame::Patch { items, .. } => items.iter_mut().for_each(|it| item(&mut it.item, f)),
+            _ => {}
+        }
+    }
+
     /// Every picture file this frame names (`ImageRef::File` in its items, gallery items), as
     /// written, with its `real` slot, in item order. Core never fills the slot itself.
     pub fn for_each_file_mut(&mut self, f: &mut dyn FnMut(&str, &mut Option<String>)) {
@@ -346,7 +366,11 @@ impl Frame {
                 ItemKind::UserText { images, .. } | ItemKind::AssistantText { images, .. } => {
                     refs(images, f)
                 }
-                ItemKind::ToolCall(c) => refs(&mut c.images, f),
+                ItemKind::ToolCall(c) => {
+                    refs(&mut c.images, f);
+                    refs(&mut c.more.output_images, f);
+                    refs(&mut c.more.folder_images, f);
+                }
                 _ => {}
             }
         }

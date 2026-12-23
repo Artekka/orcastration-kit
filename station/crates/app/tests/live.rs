@@ -154,6 +154,7 @@ fn scenario() -> (Vec<Session>, Vec<String>) {
                     is_error: true,
                 }),
                 images: vec![],
+                more: Box::default(),
                 sent: None,
             }),
         ),
@@ -1162,6 +1163,7 @@ fn bash_file_refs_are_hidden_when_missing_read_refs_are_not() {
             input_truncated: false,
             result: None,
             images: vec![ImageRef::file("/x/a.png")],
+            more: Box::default(),
             sent: None,
         })
     };
@@ -1186,6 +1188,7 @@ fn send_user_file_maps_caption_and_names_and_never_hides_a_missing_picture() {
         input_truncated: false,
         result: None,
         images: vec![ImageRef::file("/x/gone.png")],
+        more: Box::default(),
         sent: Some(Box::new(observatory_core::SentFiles {
             caption: Some("a caption".into()),
             others: vec!["/x/notes.md".into()],
@@ -1261,6 +1264,7 @@ fn a_thread_maps_to_sent_pictures_newest_first_one_per_file() {
             caption: Some("first send".into()),
             others: vec![],
         })),
+        more: Default::default(),
     });
     let reply = |text: &str, path: &str| ItemKind::AssistantText {
         message_id: None,
@@ -1488,6 +1492,7 @@ fn a_linked_picture_reads_the_real_path_and_shows_the_written_one() {
         input_truncated: false,
         result: None,
         images: vec![linked],
+        more: Box::default(),
         sent: Some(Box::default()),
     });
     let ChatItem::ToolCall { images, .. } = map_item(sent, &PathCtx::default()) else {

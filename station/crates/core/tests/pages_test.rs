@@ -121,8 +121,8 @@ fn pages_travel_in_frames_line_by_line() {
     }
     assert_eq!(app.unwrap().pages, expected());
     assert_eq!(
-        PROTOCOL, 17,
-        "the frame shape changed (3: pages, 4: gallery, 5: typing, 6: hello seats/note, 7: send images, 8: relaunch, 9: background, 10: answer questions, 11: question sets, 12: permission prompts, 13: sent files, 14: reply picture paths, 15: 3D models in the image lists, 16: real paths behind symlinks, 17: perf request and frame): protocol bumped"
+        PROTOCOL, 18,
+        "the frame shape changed (3: pages, 4: gallery, 5: typing, 6: hello seats/note, 7: send images, 8: relaunch, 9: background, 10: answer questions, 11: question sets, 12: permission prompts, 13: sent files, 14: reply picture paths, 15: 3D models in the image lists, 16: real paths behind symlinks, 17: perf request and frame, 18: a question's pictures): protocol bumped"
     );
 }
 

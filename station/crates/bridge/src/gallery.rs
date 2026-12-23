@@ -17,7 +17,7 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, UNIX_EPOCH};
 
 use observatory_core::ProjectSpec;
-use observatory_core::session::is_image_path;
+use observatory_core::session::{PICTURES_MAX, is_image_path, is_viewable_path};
 use observatory_core::wire::{Frame, GALLERY_MAX, GalleryItem};
 
 use crate::fsro;
@@ -125,6 +125,41 @@ pub fn scan(patterns: &[String], missing: &mut Vec<String>) -> (u32, Vec<Gallery
     let total = items.len().min(u32::MAX as usize) as u32;
     items.truncate(GALLERY_MAX);
     (total, items)
+}
+
+/// The pictures (and `.glb` models) directly in a folder an agent opened for the human,
+/// newest first (ties by path), at most [`PICTURES_MAX`]. Not recursive, hidden files
+/// skipped. A link to a picture counts (its target's time; the app reads the target via
+/// `real`). Empty when `dir` is not a folder or is gone. Only listing and stat.
+pub fn folder_pictures(dir: &str) -> Vec<String> {
+    let dir = Path::new(dir);
+    let Ok(entries) = fsro::entries(dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(i64, String)> = Vec::new();
+    for e in entries {
+        let name = e.path.file_name().unwrap_or_default().to_string_lossy();
+        if e.is_dir || name.starts_with('.') || !is_viewable_path(&name) {
+            continue;
+        }
+        let modified = if e.is_file {
+            fsro::file_stamp(&e.path).map(|(m, _)| m)
+        } else {
+            // A symlink: followed for its type and time only.
+            fsro::metadata(&e.path)
+                .filter(|m| m.is_file())
+                .and_then(|m| m.modified().ok())
+        };
+        let Some(m) = modified else { continue };
+        let ms = match m.duration_since(UNIX_EPOCH) {
+            Ok(d) => d.as_millis() as i64,
+            Err(e) => -(e.duration().as_millis() as i64),
+        };
+        found.push((ms, e.path.to_string_lossy().into_owned()));
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    found.truncate(PICTURES_MAX);
+    found.into_iter().map(|(_, p)| p).collect()
 }
 
 /// Scans every project that has a gallery and reports the ones whose list changed.

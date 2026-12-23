@@ -12,6 +12,7 @@ pub mod pages;
 pub mod perf;
 pub mod project;
 pub mod question;
+pub mod question_pictures;
 pub mod record;
 pub mod session;
 pub mod thread;

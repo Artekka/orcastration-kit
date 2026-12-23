@@ -23,9 +23,13 @@ use observatory_core::question::{
     Answer, AnswerResult, PREVIEW_LAYOUT_NOTE, Question, answer_problem,
 };
 
+use std::hash::{Hash, Hasher};
+
 use crate::bridge::{Conn, LiveSource, Reply, Sent};
-use crate::model::{Agent, Project, Target};
+use crate::images::{Image, ImageCache, THUMB_MAX_H};
+use crate::model::{Agent, Project, QuestionPicture, Target};
 use crate::style::Palette;
+use crate::view::{THUMBS_SHOWN, thumb_row};
 
 /// Shown while an answer waits for the bridge.
 pub const ANSWERING_NOTE: &str = "Answering in the agent's terminal…";
@@ -221,13 +225,26 @@ pub fn submit_state(
     Ok(session_id.clone())
 }
 
+/// Tallest the card's picture row grows when expanded ("+N more"): it scrolls past this. About
+/// one and a half rows of thumbnails. Less when the footer has less room (see [`card`]).
+pub const PICTURES_MAX_H: f32 = (THUMB_MAX_H as f32 + 8.0) * 1.5;
+/// Less room than this: the row is not drawn at all (a sliver of thumbnails helps nobody).
+const PICTURES_MIN_ROOM: f32 = 24.0;
+/// Room the footer keeps free besides the card when the picture row is sized.
+const PICTURES_SLACK: f32 = 8.0;
+
 /// The card in the chat's footer. True when it took the footer (the prompt box is not shown).
+/// `footer_max`: the most height the footer may take (the picture row gets what the rest of the
+/// card leaves of it).
+#[allow(clippy::too_many_arguments)]
 pub fn card(
     ui: &mut Ui,
     project: &Project,
     agent: &Agent,
     st: &mut QuestionState,
     live: Option<&LiveSource>,
+    footer_max: f32,
+    imgs: &mut ImageCache,
     pal: Palette,
 ) -> bool {
     st.poll(live);
@@ -247,6 +264,24 @@ pub fn card(
         };
     }
     let pending_here = st.pending.as_ref().is_some_and(|(k, _)| *k == key);
+    // The picture row gets the height the footer has left once the rest of the card (and its
+    // note) is drawn, measured on the previous frame; so choices and Submit stay on screen.
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&key, &q.fingerprint).hash(&mut h);
+    // One "+N more" state per agent and question: a new question starts collapsed.
+    let salt = (usize::MAX, h.finish() as usize, 0);
+    let rest_id = ui.scope_id().with(("question-card-rest", salt));
+    let footer_top = ui.cursor().top();
+    // The footer's own height follows its content; the room is what the window gives it.
+    let avail = footer_max;
+    let rest = ui.data(|d| d.get_temp::<f32>(rest_id));
+    if rest.is_none() && !agent.question_pictures.is_empty() {
+        ui.ctx().request_repaint(); // measured on this frame, used from the next
+    }
+    let room = rest
+        .map_or(0.0, |r| (avail - r - PICTURES_SLACK).max(0.0))
+        .min(PICTURES_MAX_H);
+    let mut row_h = 0.0;
     let mut clicked = false;
     ui.add_space(6.0);
     Frame::new()
@@ -269,9 +304,11 @@ pub fn card(
                 );
             }
             if let Some(entries) = &q.review {
+                row_h = pictures(ui, &agent.question_pictures, salt, room, imgs, pal);
                 review_view(ui, entries, pal);
             } else {
                 ui.label(RichText::new(&q.text).strong());
+                row_h = pictures(ui, &agent.question_pictures, salt, room, imgs, pal);
                 ui.add_space(4.0);
                 ui.add_enabled_ui(!pending_here, |ui| options(ui, q, &mut draft, pal));
             }
@@ -334,8 +371,47 @@ pub fn card(
     if let Some(n) = st.notes.get(&key) {
         note_view(ui, n, pal);
     }
+    let used = ui.cursor().top() - footer_top;
+    ui.data_mut(|d| d.insert_temp(rest_id, used - row_h));
     true
 }
+
+/// The pictures the question is about, above the choices: the collapsed row of
+/// [`observatory_core::question_pictures::visible`], "+N more" for the rest; a click opens the
+/// viewer. Nothing at all (not even space) when there are none. The row scrolls within `room`
+/// (the height the card has left for it). Returns the height it took.
+fn pictures(
+    ui: &mut Ui,
+    pics: &[QuestionPicture],
+    salt: (usize, usize, usize),
+    room: f32,
+    imgs: &mut ImageCache,
+    pal: Palette,
+) -> f32 {
+    if pics.is_empty() {
+        return 0.0;
+    }
+    let top = ui.cursor().top();
+    let images: Vec<Image> = pics.iter().map(|p| p.image.clone()).collect();
+    let folder: Vec<Option<usize>> = pics.iter().map(|p| p.folder).collect();
+    if room < PICTURES_MIN_ROOM {
+        return 0.0; // no room this frame: the choices and Submit come first
+    }
+    ui.add_space(4.0);
+    egui::ScrollArea::vertical()
+        .id_salt(("question-pictures", salt))
+        .max_height(room)
+        // Never taller than the room (its own minimum is 64 px).
+        .min_scrolled_height(room)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            thumb_row(ui, &images, false, salt, Some(&folder), imgs, pal)
+        });
+    ui.cursor().top() - top
+}
+
+// The card keeps the same number of pictures as the rule says it shows.
+const _: () = assert!(THUMBS_SHOWN == observatory_core::question_pictures::SHOWN);
 
 /// The set's tabs, answered ones ticked (`✓ Pet · Snacks · Time`).
 fn tab_list(q: &Question) -> String {

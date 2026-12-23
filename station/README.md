@@ -54,7 +54,7 @@ What you get:
   processes included, grouped by project. Numbers are sampled only while the view is open.
 - Typing to an agent that runs in tmux, with images pasted into the message box (see below).
 - Answering an agent's question (Claude Code's question picker, also a set of several questions)
-  from a card in the chat (see below).
+  from a card in the chat (see below). The pictures the question is about show on the card.
 
 Out of scope on purpose: approve/deny buttons, reviewing diffs, editing code, and starting or stopping
 sessions. The kit's own scripts keep doing that.

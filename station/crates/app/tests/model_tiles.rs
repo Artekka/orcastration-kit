@@ -91,6 +91,7 @@ fn vm(items: Vec<ChatItem>, sent: Vec<SentPicture>) -> ViewModel {
                 sent,
                 target: Default::default(),
                 question: None,
+                question_pictures: Vec::new(),
             }],
             gallery: None,
         }],

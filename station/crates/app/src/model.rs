@@ -125,6 +125,18 @@ pub struct Agent {
     /// The question its terminal shows, from the session the prompt box targets. A
     /// hint: the bridge re-checks the screen at Submit and before every key.
     pub question: Option<observatory_core::question::Question>,
+    /// The pictures that question is about (see
+    /// [`observatory_core::question_pictures`]), in the order the agent showed them. Empty
+    /// without a question.
+    pub question_pictures: Vec<QuestionPicture>,
+}
+
+/// One picture of an open question.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QuestionPicture {
+    pub image: Image,
+    /// The folder call it came from (`None`: shown explicitly): decides the collapsed row.
+    pub folder: Option<usize>,
 }
 
 /// Whether the human can type to an agent from here.
@@ -300,6 +312,7 @@ mod tests {
             sent: vec![],
             target: Target::default(),
             question: None,
+            question_pictures: Vec::new(),
         }
     }
 

@@ -337,10 +337,21 @@ impl ObservatoryApp {
         CentralPanel::default()
             .frame(Frame::central_panel(ui.style()).inner_margin(Margin::symmetric(18, 0)))
             .show(ui, |ui| {
+                // The most the footer may take: the question card sizes its picture row by it.
+                let footer_max = ui.available_height();
                 Panel::bottom("footer").frame(Frame::NONE).show(ui, |ui| {
                     let live = self.live.as_ref().map(|l| &l.source);
                     // A question in the agent's terminal takes the prompt box's place.
-                    if !question_card::card(ui, project, agent, &mut self.questions, live, pal) {
+                    if !question_card::card(
+                        ui,
+                        project,
+                        agent,
+                        &mut self.questions,
+                        live,
+                        footer_max,
+                        &mut self.images,
+                        pal,
+                    ) {
                         prompt::prompt_box(ui, project, agent, &mut self.prompt, live, pal);
                     }
                 });

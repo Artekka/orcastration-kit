@@ -45,6 +45,7 @@ fn agent(name: &str, role: Role, pages: Vec<Page>) -> Agent {
         sent: vec![],
         target: Default::default(),
         question: None,
+        question_pictures: Vec::new(),
     }
 }
 

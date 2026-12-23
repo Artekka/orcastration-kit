@@ -740,7 +740,7 @@ fn chat_item(
     match item {
         ChatItem::User { text, images } => {
             if text.trim().is_empty() {
-                thumb_row(ui, images, true, salt, imgs, pal);
+                thumb_row(ui, images, true, salt, None, imgs, pal);
                 return;
             }
             ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
@@ -757,7 +757,7 @@ fn chat_item(
                         ui.add(Label::new(galley));
                     });
             });
-            thumb_row(ui, images, true, salt, imgs, pal);
+            thumb_row(ui, images, true, salt, None, imgs, pal);
         }
         ChatItem::AgentMessage { from, body } => {
             agent_message(ui, from, body, salt, col, pal);
@@ -767,7 +767,7 @@ fn chat_item(
             images,
         } => {
             markdown::render(ui, md, ("md", salt), pal, col);
-            thumb_row(ui, images, false, salt, imgs, pal);
+            thumb_row(ui, images, false, salt, None, imgs, pal);
         }
         ChatItem::Thinking { text } => {
             if opts.show_thinking {
@@ -803,7 +803,7 @@ fn chat_item(
             {
                 sent_caption(ui, c, col, pal);
             }
-            thumb_row(ui, images, false, salt, imgs, pal);
+            thumb_row(ui, images, false, salt, None, imgs, pal);
             if let Some(s) = sent {
                 sent_others(ui, &s.others, pal);
             }
@@ -854,11 +854,15 @@ pub fn thumb_label(img: &Image) -> String {
 
 /// The images under a chat item: a wrapping row of thumbnails, the first [`THUMBS_SHOWN`] and a
 /// "+N more" button that shows the rest. `right`: aligned under a right-hand bubble.
-fn thumb_row(
+/// `from_folder` (the question card): per image, whether it came from a folder the agent
+/// opened; the collapsed row is then [`observatory_core::question_pictures::visible`]
+/// with "+N more" before it. Expanded, all of them, in order.
+pub(crate) fn thumb_row(
     ui: &mut Ui,
     images: &[Image],
     right: bool,
     salt: (usize, usize, usize),
+    from_folder: Option<&[Option<usize>]>,
     imgs: &mut ImageCache,
     pal: Palette,
 ) {
@@ -877,19 +881,32 @@ fn thumb_row(
             imgs.thumb(ui.ctx(), &img.src);
         }
     }
-    let images: Vec<&Image> = images
-        .iter()
-        .filter(|i| !(i.hide_if_missing && matches!(imgs.peek(&i.src), Some(Slot::Failed(_)))))
+    let present: Vec<usize> = (0..images.len())
+        .filter(|&k| {
+            let i = &images[k];
+            !(i.hide_if_missing && matches!(imgs.peek(&i.src), Some(Slot::Failed(_))))
+        })
         .collect();
+    let keep_last = from_folder.is_some();
+    // The collapsed question row: which of the present images, counted after the missing
+    // ones dropped out.
+    let picked: Option<Vec<usize>> = from_folder.map(|f| {
+        let flags: Vec<Option<usize>> = present
+            .iter()
+            .map(|&k| f.get(k).copied().flatten())
+            .collect();
+        observatory_core::question_pictures::visible(&flags)
+    });
+    let images: Vec<&Image> = present.iter().map(|&k| &images[k]).collect();
     if images.is_empty() {
         return;
     }
     let id = ui.scope_id().with(("thumbs-more", salt));
     let expanded = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-    let shown = if expanded {
-        images.len()
-    } else {
-        images.len().min(THUMBS_SHOWN)
+    let shown = match (&picked, expanded) {
+        (_, true) => images.len(),
+        (Some(p), false) => p.len(),
+        (None, false) => images.len().min(THUMBS_SHOWN),
     };
     let layout = if right {
         Layout::right_to_left(Align::TOP)
@@ -904,22 +921,36 @@ fn thumb_row(
                 ui.data_mut(|d| d.insert_temp(id, true));
             }
         };
+        let row: Vec<&Image> = match (&picked, expanded) {
+            (Some(p), false) => p.iter().map(|&k| images[k]).collect(),
+            _ => images[..shown].to_vec(),
+        };
         // A right-to-left row places its first widget rightmost: add them in reverse so the
-        // images still read left to right, with "+N more" last.
+        // images still read left to right, with "+N more" last (first when `keep_last`).
         if right {
-            more(ui);
-            for img in images[..shown].iter().rev() {
+            if !keep_last {
+                more(ui);
+            }
+            for img in row.iter().rev() {
                 if thumb(ui, img, imgs, pal) {
                     imgs.open = Some((*img).clone());
                 }
+            }
+            if keep_last {
+                more(ui);
             }
         } else {
-            for img in &images[..shown] {
+            if keep_last {
+                more(ui);
+            }
+            for img in &row {
                 if thumb(ui, img, imgs, pal) {
                     imgs.open = Some((*img).clone());
                 }
             }
-            more(ui);
+            if !keep_last {
+                more(ui);
+            }
         }
     });
 }

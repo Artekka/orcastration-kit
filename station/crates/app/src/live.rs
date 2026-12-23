@@ -482,6 +482,7 @@ fn map_thread(
     Agent {
         role: seats.role(&name, &[]),
         question: question_of(t),
+        question_pictures: question_pictures_of(t, distro),
         name,
         status,
         last_activity: t.last_activity_ms().map(|ms| ms.div_euclid(1000)),
@@ -500,13 +501,47 @@ fn map_thread(
 
 /// The question the prompt box's target session shows, if any.
 pub fn question_of(t: &Thread) -> Option<observatory_core::question::Question> {
+    asking(t).and_then(|s| s.status.question.as_deref().cloned())
+}
+
+/// The session whose question the card shows: the prompt box's target, waiting on the human.
+fn asking(t: &Thread) -> Option<&Session> {
     let Target::Tmux { session_id } = target_of(t) else {
         return None;
     };
     t.sessions
         .iter()
         .find(|s| s.meta.session_id == session_id && s.status.liveness == Liveness::NeedsYou)
-        .and_then(|s| s.status.question.as_deref().cloned())
+        .filter(|s| s.status.question.is_some())
+}
+
+/// The pictures the open question is about, from its own session's items. A file
+/// that is missing renders nothing (an embedded image read back from the log stays visible).
+pub fn question_pictures_of(
+    t: &Thread,
+    distro: Option<&str>,
+) -> Vec<crate::model::QuestionPicture> {
+    let Some(s) = asking(t) else {
+        return Vec::new();
+    };
+    let ctx = PathCtx {
+        log_path: s.meta.log_path.as_deref(),
+        distro,
+        windows: cfg!(windows),
+    };
+    observatory_core::question_pictures::question_pictures(&s.items)
+        .into_iter()
+        .map(|p| {
+            let im = Image::from_ref(&p.image, ctx.log_path, ctx.distro, ctx.windows);
+            crate::model::QuestionPicture {
+                image: Image {
+                    hide_if_missing: matches!(p.image, session::ImageRef::File { .. }),
+                    ..im
+                },
+                folder: p.folder,
+            }
+        })
+        .collect()
 }
 
 /// Where a thread's prompt box sends: its most recently active live session that runs in tmux.

@@ -102,6 +102,7 @@ fn agent(name: &str, role: Role, sent: Vec<SentPicture>) -> Agent {
         sent,
         target: Default::default(),
         question: None,
+        question_pictures: Vec::new(),
     }
 }
 

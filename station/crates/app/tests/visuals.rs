@@ -73,6 +73,7 @@ fn agent(name: &str) -> Agent {
         sent: vec![],
         target: Default::default(),
         question: None,
+        question_pictures: Vec::new(),
     }
 }
 
