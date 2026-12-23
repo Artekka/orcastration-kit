@@ -35,3 +35,15 @@ answered by a note only (`→ (notes only)`).
 `bar-review-blank` and `bar-tab2-blank` (a second throwaway of our own on 2.1.337, same recipe,
 invented values): a question with a blank line between two paragraphs. The blank line is a bare bar,
 ` │` in the review and `│` in the picker. The review's last answer is typed text that itself holds `│`.
+
+`ask-*` (2026-12-21, Claude Code 2.1.354, three throwaway haiku sessions of our own on a private
+`tmux -L` server at 160, 70 and 46 columns, killed after; every question and answer invented for them)
+are `capture-pane -e` captures of the new "Ask" shape. `ask-single-*` and `ask-multi-*`: one question
+(`ask-multi-review-empty` is what Submit with nothing chosen shows). `ask-set-*`: a set of three, tab by tab
+to its review. `ask-same-*`: two tabs with the same header and options; `-review-partial` has two tabs
+unanswered. `ask-bar-*`: the `│` gutter (`ask-bar-review-lines`: a two-line typed answer, a header with a
+colon). `ask-narrow-*` / `ask-tiny-*`: the tab bar (and the footer) wrapped. `ask-long-header*`: a header the
+tab bar cuts. `ask-after-answer`: the chat after a set was submitted. The tool refuses previews on this
+version, so there is no preview capture. `ask-mid-*` (50 to 60 columns): the footer starts with
+`←/→ to switch` or `← to go back`. `ask-short-*` (12 rows): rows are hidden (`+3 more options`).
+`ask-more-label` (18 rows, nothing hidden): an option whose own label reads `+2 more options`.

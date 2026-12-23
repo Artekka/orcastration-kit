@@ -1,0 +1,14 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mAsk [7m Pet [0m  Snacks   Time slot   Submit
+
+  Which pet?
+  [38;5;153m❯ [38;5;248m1. [38;5;153mCat
+[39m       [38;5;248mquiet
+  ↓ 2. [39mDog
+       [38;5;248mloud
+  +1 more option
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+[38;5;244m─────────────────────────────────────────────────────────────────────────────── demo-picker-sample ─

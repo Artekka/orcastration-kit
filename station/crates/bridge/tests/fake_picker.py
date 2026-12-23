@@ -4,7 +4,9 @@
 # statusUpdatedAt) and, once answered, the AskUserQuestion tool_use + tool_result in its log.
 # Every byte it receives is appended to the record file. A question with "bar": true is drawn as
 # Claude Code 2.1.337 draws a long or multi-line one: a dim `│` gutter beside its lines, in the
-# picker and in the review (fixtures/question/bar-*.txt).
+# picker and in the review (fixtures/question/bar-*.txt). With "ask": true in the config it draws and
+# behaves as Claude Code 2.1.354 (fixtures/question/ask-*.txt): the `Ask` header, reverse video on the
+# open tab, no chat row, and a lone multi-select question that submits with no review.
 # Usage: python3 fake_picker.py <config.json>
 import json, os, sys, termios, tty, time, select
 
@@ -15,6 +17,7 @@ os.write(1, b"\x1b[?2004h")  # bracketed paste on, as Claude Code does
 SEP = "─" * 90
 HL, OFF = "\x1b[38;5;16m\x1b[48;5;153m", "\x1b[39m\x1b[49m"
 BAR = "\x1b[2m│\x1b[0m"
+ASK = cfg.get("ask", False)
 stamp = 1000
 
 
@@ -82,11 +85,12 @@ def done(i):
 
 
 def rows():
-    # Options, then Other, then (multi) Next/Submit, then Chat.
+    # Options, then Other, then (multi) Next/Submit, then Chat (not in the Ask shape).
     r = [("choice", i) for i in range(len(labels()))] + [("other", None)]
     if is_multi():
         r.append(("advance", None))
-    r.append(("chat", None))
+    if not ASK:
+        r.append(("chat", None))
     return r
 
 
@@ -134,12 +138,61 @@ def link(text, st):
     return f"\x1b]8;;file:///tmp/{text}{st}{text}\x1b]8;;{st}"
 
 
+def ask_header():
+    if not is_set():
+        return "  \x1b[1mAsk \x1b[0m\x1b[38;5;248m· \x1b[39m" + questions[0]["header"]
+    cells = [x["header"] + (" ✔" if done(i) else "") for i, x in enumerate(questions)] + ["Submit"]
+    lit = len(questions) if screen_mode == "review" else t
+    if cfg.get("no_highlight"):
+        lit = None
+    return "  \x1b[1mAsk\x1b[0m " + " ".join(
+        f"\x1b[1;7m {c} \x1b[0m" if i == lit else f" {c} " for i, c in enumerate(cells))
+
+
+def draw_ask():
+    out = [ask_header(), ""]
+    if screen_mode == "review":
+        w = max(len(x["header"]) for x in questions) + 3
+        for i, x in enumerate(questions):
+            first, *more = (answer_text(i) or "Not answered").split("\n")
+            out += ["  \x1b[1m" + (x["header"] + ":").ljust(w) + "\x1b[0m" + first]
+            out += [" " * (w + 2) + m for m in more]
+        out += [""]
+        out += [("  ❯ " if review_cursor == 0 else "    ") + "1. Submit answers"]
+        out += [("  ❯ " if review_cursor == 1 else "    ") + "2. Cancel"]
+    else:
+        s, multi, ls = cur(), is_multi(), labels()
+        lines = qn()["question"].split("\n")
+        out += ["  " + ((BAR + " " + l) if qn().get("bar") else l) for l in lines] + [""]
+        for i, (kind, idx) in enumerate(rows()):
+            mark = "  ❯ " if i == s["cursor"] else "    "
+            box = ""
+            if multi and kind != "advance":
+                box = "[✔] " if s["checked"][idx if kind == "choice" else -1] else "[ ] "
+            if kind == "choice":
+                tick = " ✔" if not multi and s["chosen"] == idx else ""
+                out.append(f"{mark}{i + 1}. {box}{ls[idx]}{tick}")
+                d = qn()["options"][idx].get("description")
+                if d:
+                    out.append(("           " if multi else "       ") + d)
+            elif kind == "other":
+                first, *rest = (s["other"] or "Type something else").split("\n")
+                tick = " ✔" if not multi and s["chosen"] == "other" else ""
+                out.append(f"{mark}{i + 1}. {box}{first}{tick}")
+                out += ["       " + l for l in rest]
+            else:
+                out.append(f"{mark}   " + ("Next" if is_set() else "Submit"))
+    return out + ["", "  ↑/↓ to navigate · enter to select · esc to cancel", SEP + " Fake ─"]
+
+
 def draw():
     out = ["fake agent (not Claude Code)", "❯ an earlier prompt", "", SEP, tab_row(), ""]
     if screen_mode == "answered":
         out = ["fake agent", "● Answered Claude's questions:", "  ⎿  · done", ""]
     elif screen_mode == "declined":
         out = ["fake agent", "● Declined to answer Claude's questions:", ""]
+    elif ASK:
+        out = out[:4] + draw_ask()
     elif screen_mode == "review":
         out += ["Review your answers", ""]
         if not all(done(i) for i in range(len(questions))):
@@ -270,7 +323,8 @@ def key(k):
     r = rows()
     kind, idx = r[s["cursor"]]
     if k == "up":
-        s["cursor"] = s["cursor"] - 1 if s["cursor"] > 0 else len(r) - 2  # wraps above Chat
+        # Wraps above Chat; in the Ask shape onto the own-text row.
+        s["cursor"] = s["cursor"] - 1 if s["cursor"] > 0 else (len(labels()) if ASK else len(r) - 2)
     elif k == "down":
         s["cursor"] = min(s["cursor"] + 1, len(r) - 1)  # stops on Chat
     elif k == "right" and is_set():
@@ -287,6 +341,8 @@ def key(k):
         elif multi and kind == "advance":
             if is_set():
                 advance()
+            elif ASK and done(0):
+                answered()
             else:
                 screen_mode = "review"
         elif not multi and (kind == "choice" or s["other"]) and cfg.get("stall_enters", 0) > 0:

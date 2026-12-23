@@ -394,6 +394,21 @@ fn a_set_is_answered_one_tab_per_next_click_then_one_submit_answers() {
 }
 
 #[test]
+fn a_review_with_equal_headers_shows_every_answer_in_order() {
+    // Claude Code 2.1.354's review names each question by its tab header; two can be equal.
+    let mut q = set_review(false);
+    q.tabs = vec!["Same".into(), "Same".into()];
+    q.review = Some(vec![
+        ("Same".into(), "Red".into()),
+        ("Same".into(), "Blue".into()),
+    ]);
+    let (h, _sink) = harness_with(Some(q));
+    assert_eq!(h.query_all_by_label("Same").count(), 2);
+    let (red, blue) = (h.get_by_label("→ Red"), h.get_by_label("→ Blue"));
+    assert!(red.rect().bottom() <= blue.rect().top());
+}
+
+#[test]
 fn a_review_with_an_unanswered_question_cannot_be_submitted() {
     let (mut h, sink) = harness_with(Some(set_review(true)));
     assert!(shows(&h, REVIEW_HEADING));

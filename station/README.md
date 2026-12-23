@@ -278,8 +278,8 @@ Each check skips when its input is missing. Create `~/.config/observatory/strict
   menu and the permission dialog use shapes derived from Claude Code's code, not captured from a
   live dialog.
 - **The question card depends on how Claude Code draws its picker.** The tests use screens captured
-  from Claude Code 2.1.334 and 2.1.337. A picker drawn differently is not read: no card appears and
-  nothing is pressed.
+  from Claude Code 2.1.334, 2.1.337 and 2.1.354. A picker drawn differently is not read: no card
+  appears and nothing is pressed.
 - **What `shell` means is inferred, not documented.** Claude Code's registry reports `shell` for some
   live sessions. On one machine with ten live sessions (each registry file checked against its
   process's start time in `/proc`), every `shell` entry had a running shell child process and no idle

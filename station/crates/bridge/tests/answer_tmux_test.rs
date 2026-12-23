@@ -841,3 +841,103 @@ fn a_set_with_a_long_question_reaches_its_review_card_and_submits() {
     assert_eq!(rig.received(), b"\x1b[B\r\r\r", "every byte, in order");
     assert_eq!(rig.registry_status(), "busy");
 }
+
+/// Claude Code 2.1.354's picker (the "Ask" shape), end to end.
+fn ask() -> serde_json::Value {
+    serde_json::json!({"ask": true})
+}
+
+#[test]
+fn ask_shape_lone_questions_answered_end_to_end() {
+    if skip() {
+        return;
+    }
+    let mut rig = Rig::start("ask-single", pick_one(), ask());
+    assert_eq!(rig.question().options.len(), 2);
+    assert_eq!(rig.answer(&["Beta"], None), AnswerResult::Answered);
+    assert_eq!(rig.received(), b"\x1b[B\r");
+    assert!(rig.log().contains("answered: Beta"), "{}", rig.log());
+
+    let mut rig = Rig::start("ask-other", pick_one(), ask());
+    assert_eq!(
+        rig.answer(&[], Some("mine: $HOME\nline two")),
+        AnswerResult::Answered
+    );
+    assert_eq!(
+        rig.received(),
+        b"\x1b[B\x1b[B\x1b[200~mine: $HOME\nline two\x1b[201~\r"
+    );
+}
+
+#[test]
+fn ask_shape_lone_multi_select_submits_at_once_and_is_answered() {
+    if skip() {
+        return;
+    }
+    let mut rig = Rig::start("ask-multi", colors(), ask());
+    assert!(rig.question().multi_select);
+    assert_eq!(
+        rig.answer(&["Blue", "Red"], Some("teal")),
+        AnswerResult::Answered
+    );
+    // Enter (Red) ↓ ↓ Enter (Blue) ↓ paste ↓ (Submit) Enter; no second Enter: no review.
+    assert_eq!(
+        rig.received(),
+        b"\r\x1b[B\x1b[B\r\x1b[B\x1b[200~teal\x1b[201~\x1b[B\r"
+    );
+    assert!(
+        rig.log().contains("answered: Red, Blue, teal"),
+        "{}",
+        rig.log()
+    );
+}
+
+#[test]
+fn ask_shape_set_with_equal_headers_answered_end_to_end() {
+    if skip() {
+        return;
+    }
+    // Two identical questions (same header, text and options), then a multi-select tab.
+    let mut qs = same2();
+    qs.as_array_mut()
+        .unwrap()
+        .push(colors().as_array().unwrap()[0].clone());
+    let mut rig = Rig::start("ask-set", qs, ask());
+    let mut seen = 0;
+    let tab1 = rig.question().clone();
+    assert_eq!(tab1.open_tab, Some(0));
+    assert_eq!(rig.answer(&["No"], None), AnswerResult::TabDone);
+    assert_eq!(rig.received_since(&mut seen), b"\x1b[B\r");
+    assert_eq!(rig.reread().unwrap().open_tab, Some(1));
+    // A stale click for tab 1 must not fill its twin.
+    let r = rig.answer_with(&tab1.fingerprint, &["Yes"], None);
+    assert!(matches!(&r, AnswerResult::Refused { .. }), "{r:?}");
+    assert_eq!(rig.received_since(&mut seen), b"");
+    assert_eq!(rig.answer(&["Yes"], None), AnswerResult::TabDone);
+    assert_eq!(rig.received_since(&mut seen), b"\r");
+    assert!(rig.reread().unwrap().multi_select);
+    assert_eq!(rig.answer(&["Green"], None), AnswerResult::TabDone);
+    // ↓ Enter (Green) ↓ ↓ ↓ ("Next", though it is the last tab) Enter → the review.
+    assert_eq!(
+        rig.received_since(&mut seen),
+        b"\x1b[B\r\x1b[B\x1b[B\x1b[B\r"
+    );
+    let q = rig.reread().unwrap();
+    let h = &tab1.tabs[0];
+    assert_eq!(
+        q.review.clone().unwrap(),
+        [
+            (h.clone(), "No".to_owned()),
+            (h.clone(), "Yes".into()),
+            ("Colors".into(), "Green".into())
+        ]
+    );
+    assert_eq!(rig.registry_status(), "waiting");
+    assert_eq!(rig.answer(&[], None), AnswerResult::Answered);
+    assert_eq!(rig.received_since(&mut seen), b"\r");
+    assert!(
+        rig.log().contains("answered: No; Yes; Green"),
+        "{}",
+        rig.log()
+    );
+}

@@ -13,8 +13,8 @@
 //!    key. Any difference: stop, nothing more is sent.
 //! 3. After every key: the next screen must show exactly the predicted change (cursor moved one
 //!    row, mark flipped, typed text shown, review screen) within [`KEY_WAIT_POLLS`] reads.
-//! 4. After the submitting key: the session log must show a new `AskUserQuestion` result
-//!    (`answered`); otherwise `uncertain` with the last screen. Never a retry.
+//! 4. After the submitting key: the session log must show a new `AskUserQuestion` result, no
+//!    error, for this same question ([`question::call_asks`]): `answered`; otherwise `uncertain` with the last screen. Never a retry.
 //!
 //! **Sets**: one request answers ONE tab and ends once the screen moved on to the next
 //! tab or the review (`tab_done`, nothing submitted); the review screen is answered by its own
@@ -30,6 +30,8 @@ use observatory_core::ItemKind;
 use observatory_core::question::{
     self, Answer, AnswerResult, Expect, Question, Screen, Step, parse_screen,
 };
+
+use observatory_core::session::ToolCall;
 
 use super::Bridge;
 use crate::liveness::LiveProc;
@@ -174,7 +176,12 @@ impl<W: Write> Bridge<W> {
             a.picks
                 .sort_by_key(|l| order.iter().position(|o| o == l).unwrap_or(usize::MAX));
         }
-        let before = self.answered_calls(session_id);
+        let before: BTreeSet<String> = self
+            .answered_calls(session_id)
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        let asked = parsed.clone();
         let mut parsed = parsed;
         let mut sent = false;
         let mut pasted = false;
@@ -222,7 +229,7 @@ impl<W: Write> Bridge<W> {
             if expect == Expect::Gone {
                 // 4. The submitting key: the log decides.
                 return self
-                    .await_result(session_id, &before, &target)
+                    .await_result(session_id, &before, &asked, &target)
                     .map(|()| Done::Submitted);
             }
             // 3. The predicted change, or stop.
@@ -317,20 +324,22 @@ impl<W: Write> Bridge<W> {
         Ok(())
     }
 
-    /// After the submitting key: wait for the log to show a new `AskUserQuestion` result.
+    /// After the submitting key: wait for the log to show that `asked` was answered. A declined
+    /// question's result, or that of a call the tool refused, is an error: no answer.
     fn await_result(
         &mut self,
         session_id: &str,
         before: &BTreeSet<String>,
+        asked: &Screen,
         target: &tmux::Target,
     ) -> Result<(), Stopped> {
         for _ in 0..LOG_WAIT_POLLS {
             std::thread::sleep(self.term.settle());
-            if self
-                .answered_calls(session_id)
-                .iter()
-                .any(|c| !before.contains(c))
-            {
+            if self.answered_calls(session_id).iter().any(|c| {
+                !before.contains(&c.id)
+                    && c.result.as_ref().is_some_and(|r| !r.is_error)
+                    && question::call_asks(asked, &c.input, c.input_truncated)
+            }) {
                 return Ok(());
             }
         }
@@ -341,16 +350,16 @@ impl<W: Write> Bridge<W> {
         ))
     }
 
-    /// Ids of `AskUserQuestion` calls with a result in `session_id`'s log, read to its end now
+    /// The `AskUserQuestion` calls with a result in `session_id`'s log, read to its end now
     /// (new lines also go out to the app as usual).
-    fn answered_calls(&mut self, session_id: &str) -> BTreeSet<String> {
+    fn answered_calls(&mut self, session_id: &str) -> Vec<ToolCall> {
         let path: Option<PathBuf> = self
             .tails
             .iter()
             .find(|(_, t)| t.session.meta.session_id == session_id)
             .map(|(p, _)| p.clone());
         let Some(path) = path else {
-            return BTreeSet::new();
+            return Vec::new();
         };
         if let Some(t) = self.tails.get_mut(&path)
             && let Ok(ch) = t.read_new()
@@ -363,7 +372,7 @@ impl<W: Write> Bridge<W> {
             .iter()
             .filter_map(|i| match &i.kind {
                 ItemKind::ToolCall(c) if c.name == ASK_TOOL && c.result.is_some() => {
-                    Some(c.id.clone())
+                    Some(c.clone())
                 }
                 _ => None,
             })

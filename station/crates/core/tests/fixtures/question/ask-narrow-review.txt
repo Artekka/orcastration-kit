@@ -1,0 +1,18 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+[49m──────────────────────────────────────────────────────────────────────
+  [1mAsk [0m Long header1 ✔   Long header2 ✔   Long header3 ✔           
+   Long header4 ✔  [1;7m Submit 
+
+[0m  [1mLong header1:  [0mKeep                                               
+  [1mLong header2:  [0ma rather long typed answer that surely wraps in a
+                 narrow window, with a comma         
+  [1mLong header3:  [0mSun
+  [1mLong header4:  [0mEast
+
+  [38;5;153m❯ [38;5;248m1. [38;5;153mSubmit answers
+    [38;5;248m2. [39mCancel                                                      
+
+  [38;5;248m↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+[38;5;244m───────────────────────────────────────────────────── demo-picker-w3 ─

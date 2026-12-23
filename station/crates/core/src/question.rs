@@ -48,22 +48,52 @@
 //! answers ONE tab ([`Expect::Advanced`]: the plan ends when the screen moved on); the review
 //! screen is its own card ([`question_of_review`]) and only its "Submit answers" click sends the
 //! set. "Cancel" there declines every question: it is never pressed.
+//!
+//! **The "Ask" shape** (seen on Claude Code 2.1.354; fixtures `ask-*`). Both shapes are read, so
+//! agents on older versions keep working. Everything sits two columns further right:
+//! ```text
+//!   Ask · Fruit                               ← one question (single- or multi-select)
+//!   Ask  Pet ✔   Snacks   Submit              ← a set: `✔` = answered, open tab in REVERSE video
+//!
+//!   Which pet?                                ← same `│` gutter when long or multi-line
+//!
+//!   ❯ 1. Cat
+//!        quiet
+//!     2. Type something else                  ← always the last numbered row; no chat row
+//!
+//!   ↑/↓ to navigate · enter to select · esc to cancel
+//! ```
+//! The tab bar and the footer wrap in a narrow terminal, and the footer's wording follows the
+//! focused row. There are no previews (the tool refuses them). Every tab's multi-select row is
+//! "Next", the last one included. A lone multi-select question's "Submit" submits at once
+//! ([`Picker::submits_directly`]): no review follows. A set's review has the Submit tab lit and one
+//! `Header:  answer` line per tab (the headers, not the question texts), `Not answered` for a
+//! tab without `✔`. The same screen follows a lone multi-select question submitted with nothing
+//! chosen (never by the bridge); it is no card.
+//!
+//! **Answered** means the log shows it: a new result that is no error, for this same question
+//! ([`call_asks`]). A screen without a picker is never proof.
 
 use serde::{Deserialize, Serialize};
 
 /// The row that leaves the picker for a chat; never selected.
 pub const CHAT_ROW: &str = "Chat about this";
-/// The empty "Type something" row (single-select ends with a period).
-const OTHER_EMPTY: [&str; 2] = ["Type something.", "Type something"];
+/// The empty "Type something" row (single-select ends with a period; "else" in the Ask shape).
+const OTHER_EMPTY: [&str; 3] = ["Type something.", "Type something", "Type something else"];
 /// The review screen's title and its warning.
 const REVIEW_TITLE: &str = "Review your answers";
 const REVIEW_UNANSWERED: &str = "⚠";
+/// The Ask shape's review line of a question without an answer.
+const ASK_UNANSWERED: &str = "Not answered";
 /// Why a review with the warning is never submitted.
 pub const UNANSWERED_REASON: &str =
     "The agent's screen says a question is still unanswered; it isn't submitted from here.";
 /// Why a set's tab is not answered when the screen doesn't show which tab is open.
 pub const OPEN_TAB_UNKNOWN: &str =
     "Can't tell which of the questions is open on the agent's screen; answer in its terminal.";
+/// Why an option isn't picked when another one reads the same.
+pub const SAME_LABEL: &str =
+    "Two options read the same on the agent's screen; answer in its terminal.";
 /// Shown on the card in the preview layout.
 pub const PREVIEW_LAYOUT_NOTE: &str = "Other options' details aren't shown in this layout.";
 /// The preview box's text when the focused option has none.
@@ -102,7 +132,8 @@ pub struct Question {
     /// A set's open tab (the highlighted header); `None` when the screen doesn't show it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_tab: Option<usize>,
-    /// A set's review screen: (question, answer) as the screen lists them. `text` and `options`
+    /// A set's review screen: (question, answer) as the screen lists them (the Ask shape lists
+    /// the tab header instead of the question). `text` and `options`
     /// are then empty; its answer is the bare "Submit answers" click.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Vec<(String, String)>>,
@@ -185,6 +216,10 @@ pub fn answer_problem(q: &Question, a: &Answer) -> Option<String> {
         if seen.contains(&p) {
             return Some(format!("\"{p}\" is chosen twice."));
         }
+        // A narrow terminal wraps long labels: two can read the same up to the wrap.
+        if q.options.iter().filter(|o| &o.label == p).count() > 1 {
+            return Some(SAME_LABEL.into());
+        }
         seen.push(p);
     }
     let n = a.picks.len() + usize::from(a.other.is_some());
@@ -250,6 +285,9 @@ pub struct Picker {
     pub multi_select: bool,
     pub preview_layout: bool,
     pub preview: Option<String>,
+    /// A lone multi-select question's "Submit" submits at once, with no review after it (the
+    /// Ask shape).
+    pub submits_directly: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -279,17 +317,28 @@ impl Screen {
     }
 }
 
-/// A line of `capture-pane -e` text without its color codes, and per char of that text whether
-/// it had a background color. Plain text passes through unchanged (no background anywhere).
-fn unstyle(l: &str) -> (String, Vec<bool>) {
+/// A line of `capture-pane -e` text without its color codes.
+struct Line {
+    text: String,
+    /// Per char: it had a background color.
+    bg: Vec<bool>,
+    /// Per char: it was in reverse video.
+    rev: Vec<bool>,
+}
+
+/// Read one line. `reverse`: reverse video at the line's start, left as it is at its end
+/// (tmux carries a style over a line break). Plain text passes through unchanged, unmarked.
+fn unstyle(l: &str, reverse: &mut bool) -> Line {
     let mut text = String::with_capacity(l.len());
     let mut bg = Vec::new();
+    let mut rev = Vec::new();
     let mut on = false;
     let mut chars = l.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '\u{1b}' {
             text.push(c);
             bg.push(on);
+            rev.push(*reverse);
             continue;
         }
         match chars.next() {
@@ -329,6 +378,11 @@ fn unstyle(l: &str) -> (String, Vec<bool>) {
         let mut i = 0;
         while i < ps.len() {
             match ps[i] {
+                0 | 27 => *reverse = false,
+                7 => *reverse = true,
+                _ => {}
+            }
+            match ps[i] {
                 0 | 49 => on = false,
                 40..=47 | 100..=107 => on = true,
                 48 => on = true,
@@ -345,7 +399,7 @@ fn unstyle(l: &str) -> (String, Vec<bool>) {
             i += 1;
         }
     }
-    (text, bg)
+    Line { text, bg, rev }
 }
 
 /// Which segment of a tab row (its `☐`/`☒` tabs, then `✔ Submit`) has a background: its index
@@ -393,6 +447,218 @@ fn tab_row(l: &str) -> Option<Vec<(String, bool)>> {
     (!tabs.is_empty()).then_some(tabs)
 }
 
+/// The Ask shape's header.
+struct AskHeader {
+    /// (header, `✔`) per question.
+    tabs: Vec<(String, bool)>,
+    /// A set's lit cell (`tabs.len()` = "Submit"); `None` when not exactly one is lit.
+    lit: Option<usize>,
+    /// It is a set's tab bar, not one question's `Ask · Header`.
+    bar: bool,
+    /// The first line after it.
+    end: usize,
+}
+
+/// The Ask shape's header at line `i`, or `None` when it isn't one. A set's tab bar runs to the
+/// next blank line: ` Header ` or ` Header ✔ ` cells, one space between them, the last "Submit".
+fn ask_header(lines: &[Line], i: usize) -> Option<AskHeader> {
+    let first = lines[i].text.trim_end();
+    if let Some(h) = first.strip_prefix("  Ask · ") {
+        let h = h.trim();
+        return (!h.is_empty()).then(|| AskHeader {
+            tabs: vec![(h.to_owned(), false)],
+            lit: None,
+            bar: false,
+            end: i + 1,
+        });
+    }
+    if !first.starts_with("  Ask  ") {
+        return None;
+    }
+    let mut cells: Vec<(String, bool)> = Vec::new(); // text, lit
+    let mut end = i;
+    while let Some(l) = lines.get(end).filter(|l| !l.text.trim().is_empty()) {
+        // After "  Ask " (or a wrapped line's indent) every cell starts with its own space.
+        let skip = if end == i { 6 } else { 2 };
+        let chars: Vec<char> = l.text.chars().collect();
+        if chars.iter().take(2).any(|c| *c != ' ') {
+            return None;
+        }
+        let mut at = skip;
+        while at < chars.len() {
+            if chars[at] == ' ' {
+                at += 1;
+                continue;
+            }
+            // A cell's text ends where two spaces follow (its own and the gap).
+            let mut to = at;
+            while to < chars.len()
+                && !(chars[to] == ' ' && chars.get(to + 1).is_none_or(|c| *c == ' '))
+            {
+                to += 1;
+            }
+            let lit = (at..to).any(|k| l.rev[k]);
+            cells.push((chars[at..to].iter().collect(), lit));
+            at = to;
+        }
+        end += 1;
+    }
+    let (last, _) = cells.last()?;
+    // One question never has a tab bar here: with one, what its Submit does would be a guess.
+    if last != "Submit" || cells.len() < 3 {
+        return None;
+    }
+    let mut lit = (0..cells.len()).filter(|&k| cells[k].1);
+    let lit = lit.next().filter(|_| lit.next().is_none());
+    cells.pop();
+    let tabs = cells
+        .into_iter()
+        .map(|(t, _)| match t.strip_suffix(" ✔") {
+            Some(h) => (h.trim().to_owned(), true),
+            None => (t, false),
+        })
+        .collect();
+    Some(AskHeader {
+        tabs,
+        lit,
+        bar: true,
+        end,
+    })
+}
+
+/// Where the Ask shape's footer starts in `lines`: after a blank line, at the picker's indent,
+/// key hints ending in "esc to cancel" (wrapped when narrow). The narrower the terminal, the more
+/// hints are dropped from the front, so any of them can come first (seen at 36 to 110 columns).
+fn ask_footer(lines: &[&str]) -> Option<usize> {
+    const HINTS: [&str; 5] = [
+        "  ↑/↓ to ",
+        "  ←/→ to ",
+        "  ← to ",
+        "  enter to ",
+        "  space to ",
+    ];
+    (1..lines.len()).find(|&i| {
+        lines[i - 1].trim().is_empty()
+            && HINTS.iter().any(|h| lines[i].starts_with(h))
+            && lines[i..]
+                .iter()
+                .take_while(|l| !l.trim().is_empty() && !l.starts_with('─'))
+                .flat_map(|l| l.split_whitespace())
+                .collect::<Vec<_>>()
+                .join(" ")
+                .ends_with("esc to cancel")
+    })
+}
+
+/// A terminal too short for every row says so under the rows: `  +2 more options`, `  +1 more option`.
+/// At the picker's indent: an option's own label has its number before it, a description or a
+/// wrapped label is further right.
+fn rows_hidden(l: &str) -> bool {
+    l.strip_prefix("  +")
+        .and_then(|r| {
+            r.strip_suffix(" more options")
+                .or_else(|| r.strip_suffix(" more option"))
+        })
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The Ask shape's picker or review below its header `h`.
+fn parse_ask(h: AskHeader, lines: &[&str]) -> Option<Screen> {
+    let rest = &lines[h.end..];
+    // A picker (and a review) must end at its footer.
+    let body = &rest[..ask_footer(rest)?];
+    // Hidden rows could hold marks, or be what an arrow lands on: never answered from here.
+    if body.iter().any(|l| rows_hidden(l)) {
+        return None;
+    }
+    // Two columns further right than the older shape, which the row readers know.
+    let body: Vec<&str> = body
+        .iter()
+        .map(|l| match l.strip_prefix("  ") {
+            Some(l) => Some(l),
+            None => l.is_empty().then_some(*l),
+        })
+        .collect::<Option<_>>()?;
+    let first = body.iter().position(|l| !l.is_empty())?;
+    let n = h.tabs.len();
+    let (tabs, answered): (Vec<String>, Vec<bool>) = h.tabs.into_iter().unzip();
+    if let Some(r) = parse_ask_review(&tabs, h.bar.then_some(&answered), &body[first..]) {
+        // A set's review has the Submit tab lit.
+        return (!h.bar || h.lit == Some(n)).then_some(Screen::Review(r));
+    }
+    if h.lit == Some(n) {
+        return None;
+    }
+    parse_picker(tabs, answered, &body[first..], false).map(|mut p| {
+        p.open_tab = h.lit;
+        p.submits_directly = !h.bar;
+        Screen::Picker(p)
+    })
+}
+
+/// The Ask shape's review: one `Header:  answer` line per tab, in tab order (an answer's further
+/// lines are indented under it), then the two rows. Anything else: `None`. `answered`: the tabs'
+/// `✔` marks (a lone question has none: its answer line tells).
+fn parse_ask_review(
+    tabs: &[String],
+    answered: Option<&Vec<bool>>,
+    body: &[&str],
+) -> Option<Review> {
+    let mut entries: Vec<(String, String)> = Vec::new();
+    let mut rows: Vec<(bool, &str)> = Vec::new();
+    for l in body.iter().filter(|l| !l.is_empty()) {
+        if let Some((focused, Some(n), label)) = row_line(l) {
+            if n as usize != rows.len() + 1 {
+                return None;
+            }
+            rows.push((focused, label));
+            continue;
+        }
+        if !rows.is_empty() {
+            return None;
+        }
+        if l.starts_with(' ') {
+            let e = entries.last_mut()?;
+            e.1.push('\n');
+            e.1.push_str(l.trim());
+            continue;
+        }
+        let tab = tabs.get(entries.len())?;
+        // The tab bar cuts a long header (`A rather long…`); this line has it whole.
+        let header = match tab.strip_suffix('…') {
+            Some(cut) if l.starts_with(cut) => &l[..l.find(":  ")?],
+            _ => tab.as_str(),
+        };
+        let a = l.strip_prefix(header)?.strip_prefix(':')?;
+        if !(a.is_empty() || a.starts_with(' ')) {
+            return None;
+        }
+        entries.push((header.to_owned(), a.trim().to_owned()));
+    }
+    let [(submit, "Submit answers"), (cancel, "Cancel")] = rows.as_slice() else {
+        return None;
+    };
+    if entries.len() != tabs.len() {
+        return None;
+    }
+    // A tab's `✔` decides, not the words "Not answered" (they could be typed).
+    let tabs_answered = match answered {
+        Some(marks) => marks.clone(),
+        None => entries.iter().map(|(_, a)| a != ASK_UNANSWERED).collect(),
+    };
+    Some(Review {
+        unanswered: tabs_answered.contains(&false),
+        tabs: tabs.to_vec(),
+        tabs_answered,
+        entries,
+        cursor: match (submit, cancel) {
+            (true, false) => Some(0),
+            (false, true) => Some(1),
+            _ => None,
+        },
+    })
+}
+
 /// `❯ 3. Cherry` / `  2. [ ] Y` / `❯    Submit` / `  Chat about this` → (focused, number, rest).
 fn row_line(l: &str) -> Option<(bool, Option<u32>, &str)> {
     let (focused, rest) = if let Some(r) = l.strip_prefix("❯ ") {
@@ -412,18 +678,31 @@ fn row_line(l: &str) -> Option<(bool, Option<u32>, &str)> {
     (advance || t == CHAT_ROW).then_some((focused, None, t))
 }
 
+fn unstyle_all(screen: &str) -> Vec<Line> {
+    let mut reverse = false;
+    screen.lines().map(|l| unstyle(l, &mut reverse)).collect()
+}
+
+/// The picker's header (either shape): the LAST one right under a separator.
+fn header_line(styled: &[Line], lines: &[&str]) -> Option<usize> {
+    (1..lines.len()).rev().find(|&i| {
+        is_separator(lines[i - 1])
+            && (tab_row(lines[i]).is_some() || ask_header(styled, i).is_some())
+    })
+}
+
 /// Read the picker or review screen from a pane's text (`capture-pane -p -J`), or `None` when
 /// no question picker is on screen.
 pub fn parse_screen(screen: &str) -> Option<Screen> {
     // Color codes (`capture-pane -e`) only say which tab is open; the rest reads the text.
-    let styled: Vec<(String, Vec<bool>)> = screen.lines().map(unstyle).collect();
-    let lines: Vec<&str> = styled.iter().map(|(t, _)| t.trim_end()).collect();
-    // The picker's tab row: the LAST tab row right under a separator.
-    let t = (1..lines.len())
-        .rev()
-        .find(|&i| is_separator(lines[i - 1]) && tab_row(lines[i]).is_some())?;
+    let styled = unstyle_all(screen);
+    let lines: Vec<&str> = styled.iter().map(|l| l.text.trim_end()).collect();
+    let t = header_line(&styled, &lines)?;
+    if let Some(h) = ask_header(&styled, t) {
+        return parse_ask(h, &lines);
+    }
     let (tabs, tabs_answered): (Vec<String>, Vec<bool>) = tab_row(lines[t])?.into_iter().unzip();
-    let open_tab = highlighted(&styled[t].0, &styled[t].1).filter(|&i| i < tabs.len());
+    let open_tab = highlighted(&styled[t].text, &styled[t].bg).filter(|&i| i < tabs.len());
     let body: Vec<&str> = lines[t + 1..]
         .iter()
         .copied()
@@ -437,7 +716,7 @@ pub fn parse_screen(screen: &str) -> Option<Screen> {
     if t + 1 + body.len() >= lines.len() {
         return None;
     }
-    parse_picker(tabs, tabs_answered, &body[first..]).map(|mut p| {
+    parse_picker(tabs, tabs_answered, &body[first..], true).map(|mut p| {
         p.open_tab = open_tab;
         Screen::Picker(p)
     })
@@ -511,9 +790,15 @@ fn parse_review(tabs: Vec<String>, tabs_answered: Vec<bool>, body: &[&str]) -> O
     submit_seen.then_some(r)
 }
 
-fn parse_picker(tabs: Vec<String>, tabs_answered: Vec<bool>, body: &[&str]) -> Option<Picker> {
+/// `previews`: this shape can have the preview layout.
+fn parse_picker(
+    tabs: Vec<String>,
+    tabs_answered: Vec<bool>,
+    body: &[&str],
+    previews: bool,
+) -> Option<Picker> {
     // The preview box column, if any: where `┌` sits on the first row line.
-    let split = body.iter().find_map(|l| {
+    let split = body.iter().filter(|_| previews).find_map(|l| {
         row_line(l)?;
         l.chars().position(|c| c == '┌')
     });
@@ -641,6 +926,7 @@ fn parse_picker(tabs: Vec<String>, tabs_answered: Vec<bool>, body: &[&str]) -> O
         multi_select,
         preview_layout: split.is_some(),
         preview,
+        submits_directly: false,
     })
 }
 
@@ -766,6 +1052,54 @@ pub fn same_question(s: &Screen, fp: &str, status_updated_at: Option<u64>) -> bo
             fp.starts_with(&head) && fp.ends_with(&format!("\nreg:{}", reg_text(status_updated_at)))
         }
     }
+}
+
+/// Did an `AskUserQuestion` call with this `input` (pretty JSON, `truncated` when cut) ask what
+/// `s` shows? The tab headers must be the call's, in order, and the question on screen one of its
+/// questions. Spaces don't count: the terminal wraps, also inside long words. A cut input is
+/// no longer JSON: then the first header and a lone question's text must be in it.
+pub fn call_asks(s: &Screen, input: &str, truncated: bool) -> bool {
+    fn bare(t: &str) -> String {
+        t.split_whitespace().collect()
+    }
+    // The tab bar cuts a long header: `A rather long…`.
+    fn header_is(shown: &str, real: &str) -> bool {
+        let (shown, real) = (bare(shown), bare(real));
+        match shown.strip_suffix('…') {
+            Some(cut) => real.starts_with(cut),
+            None => real == shown,
+        }
+    }
+    let tabs = s.tabs();
+    let text = match s {
+        Screen::Picker(p) => Some(p.text.as_str()),
+        Screen::Review(_) => None,
+    };
+    if truncated {
+        let input = input
+            .replace("\\n", " ")
+            .replace("\\t", " ")
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\");
+        let input = bare(&input);
+        let has = |t: &str| input.contains(bare(t).trim_end_matches('…'));
+        return tabs.first().is_some_and(|h| has(h)) && (tabs.len() > 1 || text.is_none_or(has));
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(input) else {
+        return false;
+    };
+    let asked: Vec<(&str, &str)> = v["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|q| {
+            let get = |k: &str| q[k].as_str().unwrap_or_default();
+            (get("header"), get("question"))
+        })
+        .collect();
+    asked.len() == tabs.len()
+        && asked.iter().zip(tabs).all(|((h, _), t)| header_is(t, h))
+        && text.is_none_or(|t| asked.iter().any(|(_, q)| bare(q) == bare(t)))
 }
 
 /// Whitespace-insensitive text equality (the terminal wraps long typed text).
@@ -968,7 +1302,13 @@ pub fn plan(s: &Screen, a: &Answer, pasted: bool) -> Step {
     if let Some(step) = toward(p, at, adv) {
         return step;
     }
-    Step::Key(Key::Enter, if set { done() } else { Expect::Review })
+    // Every mark and the typed text were just read as wanted from this same screen.
+    let next = if set || p.submits_directly {
+        done()
+    } else {
+        Expect::Review
+    };
+    Step::Key(Key::Enter, next)
 }
 
 /// On the "Type something" row `i`: paste once (it must be empty first), then (single-select)
@@ -1045,12 +1385,9 @@ pub fn review_matches(shown: &str, a: &Answer) -> bool {
 /// The picker part of a screen (from the separator above its tab row), for an uncertain
 /// result; the whole tail when there is no picker.
 pub fn picker_part(screen: &str) -> String {
-    let plain: Vec<String> = screen.lines().map(|l| unstyle(l).0).collect();
-    let lines: Vec<&str> = plain.iter().map(|l| l.trim_end()).collect();
-    let start = (1..lines.len())
-        .rev()
-        .find(|&i| is_separator(lines[i - 1]) && tab_row(lines[i]).is_some())
-        .unwrap_or(lines.len().saturating_sub(12));
+    let styled = unstyle_all(screen);
+    let lines: Vec<&str> = styled.iter().map(|l| l.text.trim_end()).collect();
+    let start = header_line(&styled, &lines).unwrap_or(lines.len().saturating_sub(12));
     lines[start..]
         .iter()
         .filter(|l| !l.is_empty() && !is_separator(l))

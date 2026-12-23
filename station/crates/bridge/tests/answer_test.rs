@@ -4,6 +4,7 @@
 mod common;
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use common::*;
@@ -30,9 +31,11 @@ type Script = Rc<dyn Fn(usize, usize) -> String>;
 #[derive(Clone, Default)]
 struct Fake {
     screen: Rc<RefCell<String>>,
-    typed: Rc<RefCell<Vec<String>>>,
     script: Rc<RefCell<Option<Script>>>,
     reads_since_key: Rc<RefCell<usize>>,
+    /// (log file, line): the agent's side once Enter is pressed.
+    on_enter: Rc<RefCell<Option<(PathBuf, String)>>>,
+    typed: Rc<RefCell<Vec<String>>>,
 }
 
 impl Fake {
@@ -64,6 +67,11 @@ impl Terminal for Fake {
     }
     fn key(&mut self, p: &str, k: Key) -> Result<(), String> {
         self.pressed(format!("key {p} {k:?}"));
+        if k == Key::Enter
+            && let Some((log, line)) = self.on_enter.borrow().as_ref()
+        {
+            append(log, line);
+        }
         Ok(())
     }
     fn screen(&mut self, _p: &str) -> Result<String, String> {
@@ -98,12 +106,19 @@ impl Reg {
 }
 
 fn rig(screen: &str, reg: &Reg) -> (Bridge<Vec<u8>>, Fake, Option<Question>) {
+    let (b, fake, q, _) = rig_log(screen, reg);
+    (b, fake, q)
+}
+
+/// [`rig`], and the agent's log file.
+fn rig_log(screen: &str, reg: &Reg) -> (Bridge<Vec<u8>>, Fake, Option<Question>, PathBuf) {
     let claude = claude_tree("answer-unit");
+    let log = claude
+        .join("projects")
+        .join(OBS_SLUG)
+        .join(format!("{SID}.jsonl"));
     write(
-        &claude
-            .join("projects")
-            .join(OBS_SLUG)
-            .join(format!("{SID}.jsonl")),
+        &log,
         &format!(
             "{{\"type\":\"user\",\"uuid\":\"u0\",\"sessionId\":\"{SID}\",\"message\":{{\"role\":\"user\",\"content\":\"ask me\"}}}}\n"
         ),
@@ -120,7 +135,7 @@ fn rig(screen: &str, reg: &Reg) -> (Bridge<Vec<u8>>, Fake, Option<Question>) {
         .with_scan(move |_| Some(vec![r.0.borrow().clone()]));
     b.startup().unwrap();
     let q = question_in(&b.drain_output());
-    (b, fake, q)
+    (b, fake, q, log)
 }
 
 fn question_in(lines: &[String]) -> Option<Question> {
@@ -302,56 +317,194 @@ fn a_sets_review_screen_is_read_as_its_own_card() {
     assert_eq!(single, None);
 }
 
-/// `list-open` after one Down: the cursor on Beta. Derived from the capture by moving the cursor
-/// mark (no separate capture of this screen).
-fn list_on_beta() -> String {
-    let open = screen_fx("list-open");
-    let moved = open
-        .replace("\u{276f} 1. Alpha", "  1. Alpha")
-        .replace("  2. Beta", "\u{276f} 2. Beta");
-    assert_ne!(moved, open, "non-vacuity: the cursor mark moved");
+/// Both picker shapes: (fixture, first option, second option, question text).
+const SHAPES: [(&str, &str, &str, &str); 2] = [
+    ("list-open", "Alpha", "Beta", "Pick one"),
+    (
+        "ask-single-open",
+        "Apple",
+        "Banana",
+        "Which fruit goes in the picnic basket?",
+    ),
+];
+
+/// `open` with the cursor on its second option, as after one Down (the capture, unstyled, with
+/// the cursor mark moved).
+fn on_second(open: &str, first: &str, second: &str) -> String {
+    let plain = strip_colors(open);
+    let moved = plain
+        .replacen(&format!("❯ 1. {first}"), &format!("  1. {first}"), 1)
+        .replacen(&format!("  2. {second}"), &format!("❯ 2. {second}"), 1);
+    assert_eq!(moved.matches(&format!("❯ 2. {second}")).count(), 1);
+    assert_eq!(moved.matches(&format!("❯ 1. {first}")).count(), 0);
     moved
 }
 
-/// Answers Beta (Down, then Enter). After the Down the screen shows the expected change; on the
-/// read right before the Enter it shows `before_enter` instead. Returns the result and every key.
-fn answer_beta_with_a_change_before_enter(before_enter: String) -> (AnswerResult, Vec<String>) {
+fn strip_colors(s: &str) -> String {
+    let mut out = String::new();
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        if c == '\u{1b}' {
+            it.by_ref().find(char::is_ascii_alphabetic);
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Answers the second option (Down, then Enter). After the Down the screen shows the expected
+/// change; on the read right before the Enter it shows `before_enter` of that screen instead.
+fn change_before_enter(
+    (fx, first, second, _): (&str, &str, &str, &str),
+    before_enter: impl Fn(&str) -> String,
+) -> (AnswerResult, Vec<String>) {
     let reg = Reg::new("waiting", Some("input needed"), 77);
-    let (mut b, fake, q) = rig("list-open", &reg);
+    let (mut b, fake, q) = rig(fx, &reg);
     let fp = q.expect("the question rides in the status").fingerprint;
-    let open = screen_fx("list-open");
-    let on_beta = list_on_beta();
+    let open = screen_fx(fx);
+    let moved = on_second(&open, first, second);
+    let changed = before_enter(&moved);
     *fake.script.borrow_mut() = Some(Rc::new(move |keys, read| match (keys, read) {
         (0, _) => open.clone(),
-        // The after-key check reads first and sees the cursor on Beta ...
-        (1, 1) => on_beta.clone(),
-        // ... then, before the Enter, the screen is no longer what that plan was made from.
-        _ => before_enter.clone(),
+        // The after-key check reads first and sees the predicted change ...
+        (1, 1) => moved.clone(),
+        // ... then, before the Enter, the screen is no longer what the plan was made from.
+        _ => changed.clone(),
     }));
-    let r = answer(&mut b, &fp, &["Beta"]);
+    let r = answer(&mut b, &fp, &[second]);
     let typed = fake.typed.borrow().clone();
     (r, typed)
 }
 
 #[test]
+fn an_unchanged_screen_gets_the_next_key() {
+    // Non-vacuity for the two tests below: with no change the Enter does go in.
+    for shape in SHAPES {
+        let (_, typed) = change_before_enter(shape, str::to_owned);
+        assert_eq!(typed, ["key %1 Down", "key %1 Enter"], "{}", shape.0);
+    }
+}
+
+#[test]
 fn a_cursor_moved_at_the_terminal_between_keys_stops_before_the_next_key() {
     // Someone pressed Up at the terminal: the same question, but its next key would differ.
-    let (r, typed) = answer_beta_with_a_change_before_enter(screen_fx("list-open"));
-    assert_eq!(typed, ["key %1 Down"], "nothing after the first key");
-    assert!(
-        matches!(&r, AnswerResult::Uncertain { reason, .. } if reason.contains("screen changed")),
-        "{r:?}"
-    );
+    for shape in SHAPES {
+        let (r, typed) = change_before_enter(shape, |_| screen_fx(shape.0));
+        assert_eq!(
+            typed,
+            ["key %1 Down"],
+            "{}: nothing after the first key",
+            shape.0
+        );
+        assert!(
+            matches!(&r, AnswerResult::Uncertain { reason, .. } if reason.contains("screen changed")),
+            "{r:?}"
+        );
+    }
 }
 
 #[test]
 fn another_question_between_keys_stops_before_the_next_key() {
-    // A different question whose next key would be the same Enter: only the question check stops it.
-    let other = list_on_beta().replace("Pick one", "Pick two");
-    let (r, typed) = answer_beta_with_a_change_before_enter(other);
-    assert_eq!(typed, ["key %1 Down"], "nothing after the first key");
-    assert!(
-        matches!(&r, AnswerResult::Uncertain { reason, .. } if reason.contains("Another question")),
-        "{r:?}"
-    );
+    // A different question whose next key would be the same Enter: only the question check
+    // stops it.
+    for shape in SHAPES {
+        let (r, typed) = change_before_enter(shape, |s| {
+            let other = s.replacen(shape.3, "Something else entirely?", 1);
+            assert_ne!(other, s);
+            other
+        });
+        assert_eq!(
+            typed,
+            ["key %1 Down"],
+            "{}: nothing after the first key",
+            shape.0
+        );
+        assert!(
+            matches!(&r, AnswerResult::Uncertain { reason, .. } if reason.contains("Another question")),
+            "{r:?}"
+        );
+    }
+}
+
+/// The agent's log once a question closes: the call and its result.
+fn closed(header: &str, question: &str, result: &str, is_error: bool) -> String {
+    let use_ = serde_json::json!({"type": "assistant", "uuid": "a1", "sessionId": SID,
+        "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1",
+            "name": "AskUserQuestion",
+            "input": {"questions": [{"header": header, "question": question, "options": []}]}}]}});
+    let res = serde_json::json!({"type": "user", "uuid": "u1", "sessionId": SID,
+        "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1",
+            "content": result, "is_error": is_error}]}});
+    format!("{use_}\n{res}\n")
+}
+
+/// Submits a lone multi-select question of the Ask shape (its marks already as chosen, the
+/// cursor on Submit): one Enter, after which the picker is gone and `log_line` is in the log.
+fn submit_lone_multi(log_line: &str) -> (AnswerResult, Vec<String>) {
+    submit_lone_multi_after("", log_line)
+}
+
+/// [`submit_lone_multi`] with `earlier` in the log already before the click.
+fn submit_lone_multi_after(earlier: &str, log_line: &str) -> (AnswerResult, Vec<String>) {
+    let reg = Reg::new("waiting", Some("input needed"), 77);
+    let (mut b, fake, q, log) = rig_log("ask-multi-submitrow", &reg);
+    let fp = q.expect("the question rides in the status").fingerprint;
+    // Its own-text box emptied: the choice is just "Red".
+    let open = strip_colors(&screen_fx("ask-multi-submitrow"));
+    let ready = open.replacen("4. [✔] teal", "4. [ ] Type something else", 1);
+    assert_ne!(ready, open);
+    let gone = screen_fx("ask-after-answer");
+    *fake.script.borrow_mut() = Some(Rc::new(move |keys, _| match keys {
+        0 => ready.clone(),
+        _ => gone.clone(),
+    }));
+    append(&log, earlier);
+    *fake.on_enter.borrow_mut() = Some((log, log_line.to_owned()));
+    let r = answer(&mut b, &fp, &["Red"]);
+    let typed = fake.typed.borrow().clone();
+    (r, typed)
+}
+
+#[test]
+fn a_lone_multi_select_is_answered_only_when_the_log_shows_this_question_closed() {
+    const Q: &str = "Which colors should the kite have?";
+    let (r, typed) = submit_lone_multi(&closed("Colors", Q, "answered", false));
+    assert_eq!(typed, ["key %1 Enter"], "one Enter, no review step");
+    assert_eq!(r, AnswerResult::Answered);
+    for (why, log) in [
+        (
+            "the picker is gone, but the log says nothing",
+            String::new(),
+        ),
+        (
+            "declined at the terminal",
+            closed("Colors", Q, "rejected", true),
+        ),
+        (
+            "another question's result",
+            closed("Colors", "Which kites?", "answered", false),
+        ),
+    ] {
+        let (r, typed) = submit_lone_multi(&log);
+        assert_eq!(typed, ["key %1 Enter"], "{why}");
+        assert!(matches!(&r, AnswerResult::Uncertain { .. }), "{why}: {r:?}");
+    }
+}
+
+#[test]
+fn an_earlier_answer_to_the_identical_question_is_not_this_one() {
+    const Q: &str = "Which colors should the kite have?";
+    let earlier = closed("Colors", Q, "answered", false);
+    let (r, typed) = submit_lone_multi_after(&earlier, "");
+    assert_eq!(typed, ["key %1 Enter"]);
+    assert!(matches!(&r, AnswerResult::Uncertain { .. }), "{r:?}");
+    // Its own answer, logged after the click, does count.
+    let now = earlier
+        .replace("toolu_1", "toolu_2")
+        .replace("\"a1\"", "\"a2\"")
+        .replace("\"u1\"", "\"u2\"");
+    assert_ne!(now, earlier);
+    let (r, _) = submit_lone_multi_after(&earlier, &now);
+    assert_eq!(r, AnswerResult::Answered);
 }

@@ -344,9 +344,10 @@ fn tab_list(q: &Question) -> String {
 /// A set's review screen: each question and the answer the agent's screen shows for it.
 fn review_view(ui: &mut Ui, entries: &[(String, String)], pal: Palette) {
     ui.label(RichText::new(REVIEW_HEADING).strong());
-    for (question, answer) in entries {
+    // Keyed by position: two entries may read the same (the Ask shape shows only tab headers).
+    for (i, (question, answer)) in entries.iter().enumerate() {
         ui.label(RichText::new(question).size(12.0).color(pal.weak));
-        ui.indent(("review", question), |ui| ui.label(format!("→ {answer}")));
+        ui.indent(("review", i), |ui| ui.label(format!("→ {answer}")));
     }
     // A warning on the screen shows as the reason "Submit answers" is off.
 }
