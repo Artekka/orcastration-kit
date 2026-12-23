@@ -28,6 +28,22 @@ grep -q '"allow"\|updatedPermissions\|"ask"' "$H" && bad "N1 the source mentions
 has "N1b one-off sentence" "send the seat the exact command" "$OUT"
 has "N1b one-off sentence: one-off" "one-off" "$OUT"
 
+# N1c. No fixed machine advice in the message: the acct2 folder spelling belongs to a project's no_prompt_note, not to every adopter.
+case "$OUT" in *"claude-acct2"*) bad "N1c the default message names a fixed account folder" ;; *) ok ;; esac
+
+# N7. A question and a plan approval raise a PermissionRequest but are not permissions: no answer, no log line (the seat's
+#     `questions: AskUserQuestion` mode and plan approval need them). Every other tool is still refused.
+: > "$T/log"
+for dlg in AskUserQuestion ExitPlanMode; do
+  run "$(python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PermissionRequest","session_id":"s1","cwd":sys.argv[2],"tool_name":sys.argv[1],"tool_input":{}}))' "$dlg" "$T")"
+  [ "$RC" = 0 ] && [ -z "$OUT" ] && ok || bad "N7 $dlg was answered: rc=$RC out=[$OUT]"
+done
+eq "N7 no log line for either" 0 "$(wc -l < "$T/log" | tr -d ' ')"
+for tl in Bash Edit Write Read WebFetch mcp__x__y; do
+  run "$(python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PermissionRequest","session_id":"s1","cwd":sys.argv[2],"tool_name":sys.argv[1],"tool_input":{"command":"x"}}))' "$tl" "$T")"
+  has "N7 $tl is still refused" '"deny"' "$OUT"
+done
+
 # N2. It fails open: input it cannot read, another event, an unusual shape = no output, exit 0, no log line.
 : > "$T/log"
 for bad_in in '' 'not json' '[]' '"str"' '{}' '{"hook_event_name":"PreToolUse","tool_name":"Bash"}' '{"hook_event_name":42}' '{"tool_name":"Bash"}'; do
@@ -113,9 +129,12 @@ cat > "$T/rep.log" <<'LOG'
 {"t": "2026-12-23 10:05:00", "session": "b", "cwd": "/p", "tool": "Edit", "what": "/etc/foo/bar/baz.txt"}
 not json
 {"t": "2026-12-22 09:00:00", "session": "c", "cwd": "/p", "tool": "Bash", "what": "ls"}
+{"t": "2026-12-23 10:10:00", "session": "d", "cwd": "/p", "tool": "Bash", "what": "ls /x"}
+{"t": "2026-12-23 10:10:01", "session": "d", "cwd": "/p", "tool": "Bash", "what": "ls /x"}
+{"t": "2026-12-23 10:10:06", "session": "d", "cwd": "/p", "tool": "Bash", "what": "ls /x"}
 LOG
 rep="$(bash "$REPORT" --log "$T/rep.log" 2>&1)"
-has "R1 the total counts a doubled line once" "no-prompt refusals: 7" "$rep"
+has "R1 the total counts a doubled line once, and a pair that straddles a second once (10:10:00 and :01), a repeat 6 s later twice" "no-prompt refusals: 9" "$rep"
 has "R1 a heredoc with a redirect" "Bash:cat+heredoc+redirect" "$rep"
 has "R1 an rm with a glob counted twice (two sessions)" "    2  Bash:rm+rm-glob" "$rep"
 has "R1 the sed form" "Bash:sed+sed-N-p" "$rep"
@@ -123,7 +142,7 @@ has "R1 a chain" "Bash:git+chain" "$rep"
 has "R1 a file tool by its first two folders" "Edit:/etc/foo" "$rep"
 has "R1 one example per shape" "e.g. rm -rf /tmp/x*" "$rep"
 since="$(bash "$REPORT" --log "$T/rep.log" --since '2026-12-23 00:00:00' 2>&1)"
-has "R1 --since drops the older line" "no-prompt refusals: 6" "$since"
+has "R1 --since drops the older line" "no-prompt refusals: 8" "$since"
 topn="$(bash "$REPORT" --log "$T/rep.log" --top 1 2>&1 | wc -l | tr -d ' ')"
 eq "R1 --top 1: the total and one shape" 2 "$topn"
 miss="$(bash "$REPORT" --log "$T/none.log" 2>&1)"; mrc=$?

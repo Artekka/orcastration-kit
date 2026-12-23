@@ -12,6 +12,8 @@ What it does:
     scripts/no-prompt-report.sh can count the command shapes that prompt.
   * FAILS OPEN: input that is not a JSON object, another event, a project that switched it off, any error here: no output and exit
     0, so the dialog shows as it would without this hook. A broken hook must never turn into a wrongly refused call.
+  * AskUserQuestion and ExitPlanMode get NO answer (and no log line): the CLI raises a PermissionRequest for them, but they are
+    the session asking or planning with the human, and the seat's `questions: AskUserQuestion` mode needs them.
   * `no_prompt: off` in the team block of the project's docs/orchestration/ORCHESTRATION.md switches it off (default on).
 
 Per project (read from the MAIN checkout of the payload's cwd; nothing is guessed when the file is missing):
@@ -37,12 +39,15 @@ MSG = (
     "(2) change a file with the Edit or Write tool, never with python or sed in a heredoc; "
     "(3) `rm` only with a full literal path, in a call of its own; "
     "(4) read a saved tool result with the Read tool (offset, limit) or `tail -n +N <path>`; never `sed -n 'N,$p'` "
-    "(the `$p` makes the shell form unsure), and spell the folder `~/.claude/projects/`, not `~/.claude-acct2/projects/`; "
+    "(the `$p` makes the shell form unsure); "
     "(5) a path outside the project, your own worktree and `{scratch}` is not for you.{note} "
     "If a permission is absolutely required and no other form works: STOP that step, finish the rest, and send the seat the exact "
     "command and this line; the seat brings it to the human, who may allow it as a one-off."
 )
 KEY_RE = r"^[ \t]+{key}:[ \t]*(.*?)[ \t]*$"
+# CLI 2.1.357 raises a PermissionRequest for these two, but they are not permissions: AskUserQuestion is the seat's question mode
+# (`questions: AskUserQuestion`) and ExitPlanMode is a plan approval. Denying them would break the seat's way to ask the human.
+DIALOG_TOOLS = ("AskUserQuestion", "ExitPlanMode")
 
 
 def main_checkout(cwd):
@@ -114,6 +119,8 @@ def main():
         d = json.load(sys.stdin)
         if not isinstance(d, dict) or d.get("hook_event_name") != "PermissionRequest":
             return
+        if d.get("tool_name") in DIALOG_TOOLS:
+            return  # a question or a plan approval is the session talking to the human, not a permission: no answer, no log
         off, scratch, note = project_conf(d.get("cwd"))
         if off:
             return

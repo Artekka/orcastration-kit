@@ -187,6 +187,13 @@ recycle -- --model haiku "$n" go
 eq "L13d a real run refuses too" 64 "$RC"; eq "L13d no hand-off file written" "" "$(ls -A "$SB/state")"
 cd "$ROOT" || exit 1
 
+# L13e. An exported LAUNCH_FULL_TOOLS never carries over: sourcing lib-launch.sh resets it, so only recycle-sibling.sh's own flag can set it.
+eq "L13e an exported LAUNCH_FULL_TOOLS=1 is reset at source time" 0 "$(LAUNCH_FULL_TOOLS=1 bash -c '. "$1/scripts/lib-launch.sh"; echo "$LAUNCH_FULL_TOOLS"' _ "$ROOT")"
+sandbox; n=$(nameFor L13e); team_repo Seat1 "lean_start: on"
+recycle LAUNCH_FULL_TOOLS=1 -- --dry-run --model haiku "$n" go
+has "L13e an exported LAUNCH_FULL_TOOLS=1 does not make a recycle full" "tools      lean" "$OUT"
+cd "$ROOT" || exit 1
+
 # L14. The reader retro and the docs pins.
 retro="$ROOT/skills/retro/SKILL.md"
 grep -q '^## Reader mode' "$retro" && ok || bad "L14 skills/retro has a Reader mode section"

@@ -5,8 +5,9 @@
 #   scripts/no-prompt-report.sh [--log FILE] [--top N] [--since 'YYYY-MM-DD[ HH:MM:SS]']
 #
 # The log is <kit home>/scratch/hooks/no-prompt.log (KIT_NO_PROMPT_LOG moves it), one JSON line per refusal.
-# ONE refusal is one (session, time, command): when the hook is wired twice (a hand-wired entry beside the plugin's) each refusal
-# logs twice, and it is counted once here.
+# ONE refusal is one (session, tool, command) within 2 seconds of the last one counted: when the hook is wired twice (a hand-wired
+# entry beside the plugin's) each refusal logs twice, a moment apart (possibly across a second boundary), and it is counted once here.
+# Limit: a session that really repeats the same refused command within 2 seconds counts once.
 # A shape is the tool, the command's first word, and the marks that make a shell form prompt: heredoc, chain (`;` `&&` `||`),
 # redirect, pipe, subst ($( or backtick), rm-glob, sed-N-p ('N,$p'), python-inline, cd-first. A file tool's shape is the tool and
 # the first two folders of its path.
@@ -50,7 +51,15 @@ def shape(tool, what):
         first = w; break
     first = first.rsplit("/", 1)[-1]
     return "Bash:" + first + ("+" + "+".join(marks) if marks else "")
-seen = set(); counts = collections.Counter(); example = {}
+import datetime
+def secs(t):
+    try: return datetime.datetime.strptime(t, "%Y-%m-%d %H:%M:%S").timestamp()
+    except Exception: return None
+# Two copies of the hook log the same refusal a moment apart, and the clock has whole seconds: a refusal that straddles a second
+# is logged at 10:00:00 by one copy and 10:00:01 by the other. So the same (session, command) within WINDOW seconds of the last
+# one COUNTED is one refusal. The limit: a session that really repeats the same refused command within WINDOW seconds counts once.
+WINDOW = 2
+last = {}; counts = collections.Counter(); example = {}
 for raw in open(log, encoding="utf-8", errors="replace"):
     raw = raw.strip()
     if not raw: continue
@@ -59,12 +68,14 @@ for raw in open(log, encoding="utf-8", errors="replace"):
     if not isinstance(d, dict): continue
     t = str(d.get("t", "")); what = str(d.get("what", ""))
     if since and t < since: continue
-    key = (d.get("session"), t, what)
-    if key in seen: continue          # the same refusal logged by a second copy of the hook
-    seen.add(key)
+    key = (d.get("session"), d.get("tool"), what); ts = secs(t)
+    prev = last.get(key)
+    if prev is not None and ts is not None and 0 <= ts - prev <= WINDOW: continue   # the second copy's line of the same refusal
+    if prev is not None and ts is None and t == prev: continue
+    last[key] = ts if ts is not None else t
     s = shape(str(d.get("tool", "")), what)
     counts[s] += 1; example.setdefault(s, what.replace("\n", " ")[:100])
-print(f"no-prompt refusals: {sum(counts.values())} (one per session, time and command)")
+print(f"no-prompt refusals: {sum(counts.values())} (the same command in one session within 2 seconds counts once)")
 for s, n in counts.most_common(top):
     print(f"{n:5d}  {s}   e.g. {example[s]}")
 PY
