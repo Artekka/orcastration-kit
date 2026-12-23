@@ -2,6 +2,16 @@
 
 Newest first.
 
+## 0.25.0 - 2026-12-22
+
+**Rebuildable cache folders per project** (one new key; no key = no change)
+- **Added: `rebuildable_dirs: <folder>, <folder>` in the team block** (for example `.godot, .import`). `scripts/retro-worktrees.sh` and `scripts/disk-sweep.sh` count an ignored file under a listed folder as rebuildable output, like `node_modules`. Before, a tree holding any other ignored file was kept for ever, so a Godot project (always a `.godot/` import cache) never had a worktree removed and left dead trees behind.
+- **What still keeps a tree:** tracked changes, untracked files, any OTHER ignored file, a commit `origin/main` lacks, a file changed in the last 30 minutes (the cache folder is not skipped by that check), a live process or session. In `disk-sweep.sh` a dirty tree's save leaves a listed cache folder out, as it does for `node_modules`.
+- **A name is one folder:** letters, digits, `.`, `_`, `-`; no `/`, glob, space or `..`; never `.git`. A bad value (or a trailing or doubled comma) is ignored as a whole with ONE warning line on stderr, so nothing extra is rebuildable and the trees stay. A plain FILE of the listed name and a longer or suffixed name (`.godotx`, `my.godot`) do not match. A quoted path never matches.
+- **Changed: `scripts/lib-builder-worktree.sh`** gains `bw_load_rebuildable_dirs <main checkout>` and `bw_main_tree`; `_bw_rebuildable` consults the loaded list, so `seat-merge.sh` (same blocker) honors the key too. The scripts load it once in their main shell, so a bad key warns once, not per tree.
+- Template: `templates/ORCHESTRATION.md` documents the key and carries it commented in the team block.
+- Tests: `tests/rebuildable-dirs.test.sh` (the reader, retro-worktrees, disk-sweep and the docs pins); a dropped key read and an inverted match each go red.
+
 ## 0.24.0 - 2026-12-22
 
 **Context marks per project** (one new key; no key = no change)

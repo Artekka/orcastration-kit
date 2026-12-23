@@ -4,7 +4,8 @@
 # Usage: scripts/retro-worktrees.sh --prefix <branch-prefix> [--dry-run]     (e.g. --prefix s5e307/)
 # Candidates: worktrees (git worktree list --porcelain) whose branch starts with the prefix. A tree whose tip is not an
 # ancestor of origin/main is kept (its commits are not on main yet). The rest go through worktree_removal_blocker
-# (scripts/lib-builder-worktree.sh, the check seat-merge.sh uses): clean, no non-rebuildable ignored file, no commit beyond
+# (scripts/lib-builder-worktree.sh, the check seat-merge.sh uses): clean, no non-rebuildable ignored file (node_modules, dist and
+# the like, plus every folder the team block's `rebuildable_dirs:` lists, e.g. .godot), no commit beyond
 # origin/main, no file changed in the last 30 min, no process cwd inside. Skipped silently: other prefixes, detached trees.
 # The worktree this runs in is never removed. Never `--force`; branch refs stay, so no commit is lost.
 # A tree whose branch has NO commit of its own (an empty worktree made ahead for the next builder) has a tip that is an ancestor
@@ -33,6 +34,8 @@ done
 case "$prefix" in */) ;; *) echo "retro-worktrees: --prefix must end with / (e.g. s5e307/), or it can match another session's branches" >&2; exit 2 ;; esac
 
 here=$(git rev-parse --show-toplevel) || exit 2
+# The project's rebuildable cache folders (team block `rebuildable_dirs:`), read once here so a bad value warns once, not per tree.
+bw_load_rebuildable_dirs "$(bw_main_tree)"
 # One retry. A stale origin/main only makes fewer trees look merged, which is the safe direction.
 git fetch origin >/dev/null 2>&1 || { sleep 2; git fetch origin >/dev/null 2>&1; } || echo "retro-worktrees: fetch failed; using the local origin/main" >&2
 

@@ -107,6 +107,8 @@ if t=$(git rev-parse --show-toplevel 2>/dev/null) && c=$(git rev-parse --path-fo
   here=$(cd "$t" && pwd -P)
 fi
 cd "$MAIN" || exit 2
+# the project's rebuildable cache folders (team block `rebuildable_dirs:`), read once: the blocker and the save list both use them
+bw_load_rebuildable_dirs "$(bw_main_tree)"
 
 DF="${KIT_SWEEP_DF:-df}"
 DOCKER="${KIT_SWEEP_DOCKER:-docker}"

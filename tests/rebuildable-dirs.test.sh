@@ -78,7 +78,7 @@ for v in ".godot, /abs" "a/b" "../x" ".." "." "*.cache" ".godot,,.import" ".godo
   case "$r" in "|rebuildable_dirs"*) ok ;; *) bad "bad value '$v': want an empty list plus a warning starting 'rebuildable_dirs', got: $r" ;; esac
 done
 # no main checkout file at all: no key, no warning, no crash
-eq "no ORCHESTRATION.md: empty list" "|-" "$( ( . "$LIB"; bw_load_rebuildable_dirs "$TMP/none" 2>&1; printf '%s' "${_BW_RBD-}" | paste -sd, - ) )"
+eq "no ORCHESTRATION.md: empty list, no warning" "" "$( ( . "$LIB"; bw_load_rebuildable_dirs "$TMP/none" 2>&1; printf '%s' "${_BW_RBD-}" | paste -sd, - ) )"
 
 # ── B. scripts/retro-worktrees.sh ───────────────────────────────────────────────────────────────────────────────────────────────
 # without the key a tree that holds only a .godot cache is kept (the behavior every project had before)
@@ -89,7 +89,7 @@ sandbox; exclude '.godot/'; team $'team:\n  rebuildable_dirs: .godot'; tree s2/a
 out="$(rw s2/)"; has "the key: a clean, merged, idle tree with only .godot is removed" "retro-worktrees: removed $a" "$out"; has "the summary" "removed 1, kept 0" "$out"
 gone "the key: the tree folder is gone" "$a"; [ -n "$(git -C "$SB/work" branch --list 's2/a')" ] && ok || bad "the branch ref was deleted (it must stay)"
 # a nested folder of that name
-sandbox; exclude '.godot/'; team $'team:\n  rebuildable_dirs: .godot'; tree s2/a; cache "$TREE/sub" .godot; a="$TREE"
+sandbox; exclude '.godot/'; team $'team:\n  rebuildable_dirs: .godot'; tree s2/a; cache "$TREE/sub" .godot; age "$TREE" 3; a="$TREE"
 out="$(rw s2/)"; has "a nested sub/.godot is rebuildable too" "removed $a" "$out"
 # two folders in the list
 sandbox; exclude $'.godot/\n.import/'; team $'team:\n  rebuildable_dirs: .godot, .import   # Godot'; tree s2/a; cache "$TREE" .godot .import; a="$TREE"
