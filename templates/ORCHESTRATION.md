@@ -132,7 +132,7 @@ from the warn mark up, injects one line: approaching (300K), report now (350K), 
 (400K); on a 200K window 100K/120K/150K. It repeats every ~15K of growth (8K on 200K) and on
 every prompt, so nobody has to remember to measure. Same default as `git_guard`: kit-init sets
 `on` for a team. `context_window` (`1m` or `200k`, default `1m`) picks the marks for
-the guard; a session whose transcript names a Haiku model always gets the 200K marks.
+the guard; a session whose transcript names Haiku 4.5 or older always gets the 200K marks.
 `context_marks` (optional, `<report>/<handover>`, for example `500k/600k`) moves the 1M marks for this project: the guard's report and
 hand-over lines and `scripts/ctx-fill.py` both read it (the warn mark sits 50K below the report mark). Use it when sessions in this
 project stay reliable past 350K; no key, or a malformed one (one warning line), keeps 350K / 400K. The 200K marks never move.

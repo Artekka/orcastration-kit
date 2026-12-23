@@ -53,14 +53,14 @@ Every brief is a hypothesis — a builder correcting it upward is expected, not 
 
 ## 3a · Model per lane
 
-The seat chooses a session's model at launch; a recycled session **never inherits one** (the launch scripts always pass `--model`). Pick by the kind of work. The names are aliases that track the newest model of each tier; `1m` = the 1M-token window, and a 200K-window tier has its own context marks (§10).
+The seat chooses a session's model at launch; a recycled session **never inherits one** (the launch scripts always pass `--model`). Pick by the kind of work. The names are aliases that track the newest model of each tier; `1m` = the 1M-token window, which every current model has with or without the suffix; a 200K window has its own context marks (§10).
 
 | Lane (by work type) | Model |
 |---|---|
 | Heavy reasoning and verification: core logic and math, data migrations, security, money/billing, anything whose bug is silent; **every READ of those**; the seat; the validator | top tier, 1M — `opus[1m]` |
 | Routine work: UI, wire/schema plumbing, ordinary features, test-only fixes | mid tier, 1M — `sonnet[1m]` |
 | Board and log entries, write-ups, anything that states SHAs, counts or verdicts | mid tier, 1M — `sonnet[1m]` (facts need a model that does not fabricate) |
-| Copy changes, mechanical sweeps, searches that only locate code | small tier, 200K window — `haiku` (never writes facts, see below) |
+| Copy changes, mechanical sweeps, searches that only locate code | small tier, 1M — `haiku` (never writes facts, see below) |
 
 - Launch: `bash scripts/recycle-sibling.sh <Name> [prompt] --model <m> [--effort <e>]`; `start-team.sh --model <m>` gives the whole team one model. The default when you pass nothing is the team block's `model:` in `ORCHESTRATION.md`, else `opus[1m]`.
 - **Where a launch goes** (no session cap; load and memory decide): `bash scripts/where-to-run.sh session` names the machine before a launch, and `recycle-sibling.sh` with neither `--host` nor `--here` asks it itself. The memory floor refuses a NEW session (exit 73) and nothing overrides it; a recycle of a running session adds none, so it is never refused or moved. Use the same script with `gate`, `browser` or `suite` before a heavy job.
@@ -161,9 +161,9 @@ Retro-before-clear is a **handshake** (LESSON 24): order → explicit "retro com
 | Window (read your OWN env block) | Self-report | Hand over by |
 |---|---|---|
 | ~1M | ~350K | ~400K |
-| ~200K (every small-tier model) | ~120K (60%) | ~150K (75%) |
+| ~200K (Haiku 4.5 and older, or 1M turned off) | ~120K (60%) | ~150K (75%) |
 
-- Measure: `python3 scripts/ctx-fill.py <uuid> --window <1m|200k>` (window from your env block) — sums input + cache_read + cache_creation off the last assistant turn. **Never `bytes ÷ 4`** (biased high 30–60%, unstably). **Never infer a window from a transcript's model string** — the one safe exception only lowers it: a small-tier (`haiku`) string means 200K, and ctx-fill applies it. (A seat on a ~200K window died at 175,725 tokens with no handover: that is why the small window's marks sit at 120K/150K, not 140K/160K.)
+- Measure: `python3 scripts/ctx-fill.py <uuid> --window <1m|200k>` (window from your env block) — sums input + cache_read + cache_creation off the last assistant turn. **Never `bytes ÷ 4`** (biased high 30–60%, unstably). **Never infer a window from a transcript's model string** — the one safe exception only lowers it: a Haiku 4.5 or older string means 200K, and ctx-fill applies it. (A seat on a ~200K window died at 175,725 tokens with no handover: that is why the small window's marks sit at 120K/150K, not 140K/160K.)
 - At handover: finish only what is already in verify → wait for every subagent and background shell YOU started (their completion notices; the recycle would kill or orphan them, and its live-work check cannot see subagents) → write the **handover block** under the banner (slots, in-flight rows + SHAs, READs owed, human's queue) → run your own `/orcastration-kit:retro` → `bash scripts/recycle-sibling.sh <SeatName> /orcastration-kit:orchestrate --model 'opus[1m]'` (the fresh seat opens first, then this one is SIGTERMed), or tell the human: "seat retro complete — close this terminal and relaunch it with `claude --name Orca --model 'opus[1m]' /orcastration-kit:orchestrate` (a bare `/clear` keeps the OLD model; if you must `/clear`, run `/model opus[1m]` first)".
 - Include your measured fill + model in every handover and every roster report.
 
