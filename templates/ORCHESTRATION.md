@@ -154,6 +154,15 @@ with `recycle-sibling.sh --full-tools`, one launch only, never inherited. `lean_
 caps the skills list in a session's start; every skill stays, with a shorter description. The cut is a per-launch settings file
 outside `.claude/` plus one `--disallowedTools=` word, never an edit of a live settings file. `scripts/lean-check.sh` reads a
 launch's argv (`sibling-shell.sh <Name> --model M --print-argv`) and fails on a name that cuts nothing.
+`no_prompt` (optional, `on` or `off`, default `on`) is the no-prompt hook (`hooks/no-prompt.py`, on the PermissionRequest event). A call that
+would show a permission dialog is DENIED, never granted, with one message that tells the session to do it another way (one plain
+command a call, Edit or Write for files, `rm` with a full literal path alone, `tail -n +N` for a saved result) and, when no form
+works, to stop that step, finish the rest and send the seat the exact command, which the seat brings to the human as a one-off. The
+scratch folder in its rule 5 is the part of the `evidence dir:` line (Docs section) before its first `<` placeholder; `no_prompt_note:
+<one sentence>` adds a rule only this project has. Each refusal writes one line to `~/.orcastration-kit/scratch/hooks/no-prompt.log`;
+`scripts/no-prompt-report.sh` counts them by command shape (one refusal per session, time and command), so the shapes that prompt
+get cured. A hook that cannot read its input answers nothing, so the dialog shows as before. Limit: the human can no longer approve
+a dialog by tap; a step only they may approve reaches them as a `! <command>` they paste.
 `safety_guards` is `off` or `on` (default `off`). With `on` (and the `.kit-hooks` marker) more hooks
 refuse the accidents that shared checkouts keep producing, each with ONE stderr line naming the safe form: `discard-guard`
 (`git checkout -- <path>`, `git restore`, `git reset --hard` over uncommitted edits, or any raw restore inside an untracked script
@@ -201,6 +210,8 @@ team:
   # lean_start:       on        # optional: builders and readers start without the tools they hardly use (default on; off = as before)
   # lean_tools:       ReadNotifications, Workflow, ScheduleWakeup, AskUserQuestion, ReportFindings, mcp__claude-artifacts   # optional: replaces the default list
   # lean_skill_budget: 6000     # optional: characters for the skills list at a start (default 6000)
+  # no_prompt:        on        # optional: a permission dialog is denied, never shown (default on; off = dialogs show)
+  # no_prompt_note:   <one sentence>   # optional: a rule only this project has, added to the refusal message
   gate_slots:       2
   second_host:      <ssh-target>
   terminal:         auto
