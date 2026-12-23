@@ -46,6 +46,13 @@
 # shellcheck source=lib-model-tag.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib-model-tag.sh" || { echo "lib-launch: lib-model-tag.sh is missing beside this file; refusing to launch an unchecked model" >&2; exit 64; }
 
+# The lean start's rules (0.26.0). Missing = no lean start, never a refusal (an older copy of the scripts must still launch).
+# shellcheck source=lib-lean.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-lean.sh" 2>/dev/null || LEAN_LIB_MISSING=1
+# --full-tools: ONE launch starts with every tool and the full skills list. Set (to 1) by recycle-sibling.sh only; reset here at
+# source time, so an exported LAUNCH_FULL_TOOLS can never carry it over to another launch.
+LAUNCH_FULL_TOOLS=0
+
 LAUNCH_NAME_RE='^[A-Za-z0-9_-]+$'
 LAUNCH_PROMPT_RE='^[A-Za-z0-9 /._:,@=+-]*$'
 LAUNCH_EMULATORS="gnome-terminal konsole xfce4-terminal kitty alacritty wezterm foot xterm"
@@ -394,6 +401,7 @@ _launch_core() {  # <name> <prompt> <quote-fn>
     # child: same pgrep pattern, and the next recycle of this session can happen in this very tab.
     local mflag=""
     [ "$LAUNCH_MODE" = normal ] || mflag="--mode $LAUNCH_MODE "
+    [ "$LAUNCH_FULL_TOOLS" != 1 ] || mflag="${mflag}--full-tools "
     printf '%sbash %s %s %s%s%s' "$(_launch_env "$3")" "$("$3" "$(launch_wrapper)")" "$1" "$mflag" "$(launch_model_flags "$3")" "$("$3" "$2")"
     return
   fi
@@ -619,6 +627,7 @@ launch_write_handoff() {  # <name> <prompt> — model/effort/mode/account come f
     printf 'effort=%s\n' "$LAUNCH_EFFORT"
     printf 'mode=%s\n' "$LAUNCH_MODE"
     printf 'account_dir=%s\n' "$LAUNCH_ACCOUNT_DIR"
+    [ "$LAUNCH_FULL_TOOLS" != 1 ] || printf 'full_tools=1\n'   # this one launch only; a hand-off without the line is lean again
     printf 'prompt_b64=%s\n' "$(printf '%s' "$2" | base64 | tr -d '\n')"
   } > "$tmp" || return 1
   mv -f -- "$tmp" "$next"
@@ -776,6 +785,15 @@ launch_manual_cmd() {  # <name> <prompt>
   if [ "$LAUNCH_BACKEND" = gitbash-cmd ]; then _launch_cmd_line "$1" "$2"
   else local b="$LAUNCH_BACKEND"; LAUNCH_BACKEND=manual; launch_cmd "$1" "$2"; LAUNCH_BACKEND="$b"; fi
   LAUNCH_NVM="$save"
+}
+
+# launch_lean_line <name>: the dry run's `tools` line, and the check that refuses a bad lean key BEFORE anything is killed
+# (the wrapper refuses it too, but by then the old session would be gone). 0 + one line; 64 + the reason on stderr.
+launch_lean_line() {  # <name>
+  [ -z "${LEAN_LIB_MISSING:-}" ] || { echo "tools      full (lib-lean.sh is not installed beside this script)"; return 0; }
+  lean_decide "$1" "$LAUNCH_FULL_TOOLS" "$LAUNCH_REPO" || return 64
+  if [ "$LEAN_ACTIVE" = 1 ]; then echo "tools      lean: cuts ${LEAN_LIST}; skills list budget ${LEAN_BUDGET} characters (--full-tools starts one launch without the cut)"
+  else echo "tools      full (${LEAN_WHY})"; fi
 }
 
 launch_describe() {  # <name> <prompt> — print what launch_open would run

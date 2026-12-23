@@ -17,5 +17,15 @@ Capture what would evaporate on `/clear`, AND leave the session committed, logge
 5. **Deploy — banner check FIRST.** If the board carries an `ORCHESTRATOR ACTIVE` banner and you are not the orchestrator: **skip deploying entirely**; hand reconciled-but-undeployed SHAs to the orchestrator (message + board note). Otherwise ensure HEAD is live per ORCHESTRATION.md's deploy vehicle and verify a marker from this session in the live artifact.
 6. **Handshake close.** Final tight summary: memories/skills written, lessons proposed upstream, worktrees removed/kept (Step 4b counts), rows closed/flagged, commits, deploy status, leftover manual actions. If an orchestrator ordered this retro (or you self-reported at the prompt mark), first stop or wait out every background shell and subagent you started (a recycle SIGTERMs your session and kills or orphans them). Then (load the tool if needed: `ToolSearch` with `select:SendMessage`) **SendMessage the seat `retro complete · fill <ctx-fill current> · background: none` — only that reply makes your terminal safe to recycle** (LESSON 24). Something still running = say what and why instead of `none`. The seat then runs `scripts/recycle-sibling.sh <YourName>` (or tells the human to relaunch the terminal with an explicit `--model`); do not start new work after sending it.
 
+## Reader mode
+
+Use it when you are a READER (you started with `/orcastration-kit:orient-read`, or the seat orders "retro, reader mode"). A reader built nothing and holds no rows, so five steps would only re-read a long context for nothing. Do this and no more:
+
+1. **One note.** Walk your session once. A correction, a falsify trick that worked or a root-cause path a future reader would get wrong or slow without it becomes ONE memory note (update an existing note over a new file). Nothing durable = no note; an empty note is valid. Skip steps 2, 3, 4, 5 above: no upstream lesson hunt, no board write-back (your verdict was already sent to the seat), no commit, no deploy.
+2. **No worktree sweep, unless you made a worktree.** You read the diff in a throwaway worktree: if it still exists, remove it (`git worktree remove <dir>`; the Step 4b script needs a prefix a reader has none, so name the path). No worktree made = no sweep, no look.
+3. **Message.** Stop or wait out anything you started (background shells, subagents), then `SendMessage` the seat `retro complete · fill <ctx-fill current> · background: none`, naming the one note (or "no note") and any path you kept and why. Do not start new work after sending it.
+
+Builders and the seat keep the full retro above.
+
 ## When NOT to use
 Mid-task, or right after `/orcastration-kit:orient` — nothing to look back on.

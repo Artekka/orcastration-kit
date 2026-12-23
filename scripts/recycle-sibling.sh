@@ -24,7 +24,7 @@
 #
 # Usage:
 #   scripts/recycle-sibling.sh [--dry-run] [--mode normal|accept-edits|auto] [--account N|DIR]
-#                              [--model M] [--effort E] [--new-tab] [--force|--force-children] [--discard-input]
+#                              [--model M] [--effort E] [--full-tools] [--new-tab] [--force|--force-children] [--discard-input]
 #                              [--terminal BACKEND|auto|list] [--repo DIR] [--host TARGET | --here] [--brief-current]
 #                              <Name> [prompt]
 #     prompt defaults to /orcastration-kit:orient, or /orcastration-kit:orchestrate for the seat.
@@ -35,6 +35,11 @@
 #     the model is not). --model M = opus[1m] | sonnet[1m] | haiku | a full model id; default = the
 #     team block's `model:`, else opus[1m]. --effort low|medium|high|xhigh|max is passed only when
 #     given. Bad values exit 64. The lane -> model table is in skills/orchestrate ("Model per lane").
+#     Lean start (0.26.0): with `lean_start: on` in the team block a fresh builder or reader starts without the tools it hardly
+#     uses (lean_tools:) and with a shorter skills list (lean_skill_budget:); the seat is never cut. --full-tools starts THIS
+#     launch with everything back (a builder that must publish a claude.ai page, or read its "notifications pending" notice):
+#     it goes to this one launch only and is never inherited by the next recycle. --dry-run prints a `tools` line. A bad lean
+#     key exits 64 before anything is touched. See lib-lean.sh.
 #     --new-tab: skip the in-place path and open a new window, as before v0.7.0.
 #     Two machines (v0.21.0): --host TARGET runs this whole recycle ON that ssh target (its own tmux, its
 #     own claude; the project is cloned there, see scripts/where-to-run.sh --check-second). --here keeps
@@ -84,7 +89,7 @@ orig_args=("$@")   # the detached copy of a self-recycle re-runs with exactly th
 
 usage() { sed -n '/^# Usage:/,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
-DRY=0; [ -z "${DRY_RUN:-}" ] || DRY=1; FORCE_NEW_TAB=0; FORCE=0; BRIEF_CURRENT=0; DISCARD_INPUT=0; REPO=""; MODE=""; TERM_OPT=""; ACCOUNT=""; MODEL=""; EFFORT=""; MODEL_SET=0; EFFORT_SET=0; HOST=""; HERE_ONLY=0; args=()
+DRY=0; [ -z "${DRY_RUN:-}" ] || DRY=1; FORCE_NEW_TAB=0; FORCE=0; FULL_TOOLS=0; BRIEF_CURRENT=0; DISCARD_INPUT=0; REPO=""; MODE=""; TERM_OPT=""; ACCOUNT=""; MODEL=""; EFFORT=""; MODEL_SET=0; EFFORT_SET=0; HOST=""; HERE_ONLY=0; args=()
 # A flag whose value is missing is exit 64 like a bad value (`${1:?}` would exit 1).
 need_value() { [ "$1" -ge 2 ] || { echo "$2 needs a value: $3" >&2; exit 64; }; }
 while [ $# -gt 0 ]; do
@@ -95,6 +100,7 @@ while [ $# -gt 0 ]; do
             case "$HOST" in ''|-*|*[!A-Za-z0-9._@:-]*) echo "--host needs a plain ssh target (letters, digits, . _ @ : -), e.g. you@192.168.1.20; got $(printf '%q' "$HOST")" >&2; exit 64 ;; esac ;;
     --here) HERE_ONLY=1 ;;
     --force|--force-children) FORCE=1 ;;
+    --full-tools) FULL_TOOLS=1 ;;
     --brief-current) BRIEF_CURRENT=1 ;;
     --discard-input) DISCARD_INPUT=1 ;;
     --repo) shift; REPO="${1:?--repo needs a directory}" ;;
@@ -126,6 +132,8 @@ launch_check_args "$name" "$prompt"
 launch_set_mode "${MODE:-${TEAM_MODE:-normal}}"
 launch_resolve_model "$MODEL" "$MODEL_SET" "$EFFORT" "$EFFORT_SET"
 launch_init "$REPO" "${TERM_OPT:-${TEAM_TERMINAL:-}}"
+LAUNCH_FULL_TOOLS="$FULL_TOOLS"
+lean_line="$(launch_lean_line "$name")" || exit 64   # a bad lean key: nothing is killed or launched
 
 # ---- Which machine? (v0.21.0) Only a NEW session is placed or refused: a name that runs here is replaced in place.
 WHERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/where-to-run.sh"
@@ -309,6 +317,7 @@ if [ "$DRY" -eq 1 ]; then
   echo "[dry-run] nothing will be launched or killed"
   launch_describe_env
   launch_describe "$name" "$prompt"
+  echo "$lean_line"
   echo "mode: ${mode}"
   echo "detach: ${detach}"
   if [ -n "$live" ]; then

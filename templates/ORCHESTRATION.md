@@ -141,6 +141,19 @@ rebuilds on its own, such as a Godot import cache. `scripts/retro-worktrees.sh` 
 under such a folder as rebuildable output, like `node_modules`, so a merged, clean, idle worktree that holds only that cache is
 removed instead of kept for ever. A name is ONE folder, not a path or a glob (no `/`, no `*`, no `..`); a bad value is ignored with
 one warning line and the trees stay. No key = no change.
+`lean_start` (optional, `on` or `off`, default `off`) is the lean start: a builder or reader launched by the kit starts without
+tools it hardly uses and with a shorter skills list, so its first request is smaller (Bloodlines counted about 24,000 tokens that
+almost no session used). The seat (`seat:`) is never cut; neither is a session with no seat named. `lean_tools` (optional, a comma
+list) REPLACES the kit's default cut list: `ReadNotifications, Workflow, ScheduleWakeup, AskUserQuestion, ReportFindings,
+mcp__claude-artifacts` (the claude.ai page tools, one server entry for all of them). Agent is NOT in the default, because a
+session without it cannot run `verify-feature` (it starts the verifier agent); a project that never starts helper agents may list it.
+A tool name the kit does not know, or one a session needs (SendMessage, ListAgents, Bash, Read, Edit, Write, Grep, Glob, Monitor,
+CronCreate, ToolSearch, Skill), refuses the launch with one line, because claude ignores an unknown name and a typo would cut
+nothing. A cut tool a session needs once (publishing a page, reading its "notifications pending" notice): the seat recycles it
+with `recycle-sibling.sh --full-tools`, one launch only, never inherited. `lean_skill_budget` (optional, characters, default 6000)
+caps the skills list in a session's start; every skill stays, with a shorter description. The cut is a per-launch settings file
+outside `.claude/` plus one `--disallowedTools=` word, never an edit of a live settings file. `scripts/lean-check.sh` reads a
+launch's argv (`sibling-shell.sh <Name> --model M --print-argv`) and fails on a name that cuts nothing.
 `safety_guards` is `off` or `on` (default `off`). With `on` (and the `.kit-hooks` marker) more hooks
 refuse the accidents that shared checkouts keep producing, each with ONE stderr line naming the safe form: `discard-guard`
 (`git checkout -- <path>`, `git restore`, `git reset --hard` over uncommitted edits, or any raw restore inside an untracked script
@@ -185,6 +198,9 @@ team:
   context_window:   1m
   # context_marks:   500k/600k    # optional: report / handover on a 1M window (default 350k/400k)
   # rebuildable_dirs: .godot, .import   # optional: cache folders a worktree may lose (default none)
+  # lean_start:       on        # optional: builders and readers start without the tools they hardly use (default off)
+  # lean_tools:       ReadNotifications, Workflow, ScheduleWakeup, AskUserQuestion, ReportFindings, mcp__claude-artifacts   # optional: replaces the default list
+  # lean_skill_budget: 6000     # optional: characters for the skills list at a start (default 6000)
   gate_slots:       2
   second_host:      <ssh-target>
   terminal:         auto

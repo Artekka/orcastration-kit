@@ -64,7 +64,7 @@ K="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 OLD_PREFIX="/orch""estration-kit:"; OLD_FOLDER=".orch""estration-kit"   # the 0.16 prefix and folder (split: docs-pins sweep)
 RUNNABLE=" start-team.sh recycle-sibling.sh sibling-shell.sh gate-throttle.sh quiet-mode.sh seat-merge.sh "
 # every library the refreshed scripts source; one that is missing is created (lib-kit-home.sh is new in 0.17.0)
-LIBS="lib-kit-home.sh lib-launch.sh lib-model-tag.sh lib-builder-worktree.sh lib-waiting-tickets.sh lib-git-retry.sh lib-conflict-markers.sh lib-mono-clock.sh"
+LIBS="lib-kit-home.sh lib-launch.sh lib-model-tag.sh lib-builder-worktree.sh lib-waiting-tickets.sh lib-git-retry.sh lib-conflict-markers.sh lib-mono-clock.sh lib-lean.sh"
 # scripts/ must be a real folder of THIS project (physical paths): a linked scripts/ would carry every write elsewhere,
 # even into a parent repo that holds the link target.
 root="$(pwd -P)"; sdir="$(cd scripts && pwd -P)"
