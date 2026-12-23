@@ -132,9 +132,11 @@ not json
 {"t": "2026-12-23 10:10:00", "session": "d", "cwd": "/p", "tool": "Bash", "what": "ls /x"}
 {"t": "2026-12-23 10:10:01", "session": "d", "cwd": "/p", "tool": "Bash", "what": "ls /x"}
 {"t": "2026-12-23 10:10:06", "session": "d", "cwd": "/p", "tool": "Bash", "what": "ls /x"}
+{"t": "2026-12-23 10:11:00", "session": "e", "cwd": "/p", "tool": "Bash", "what": "ls /a"}
+{"t": "2026-12-23 10:11:00", "session": "e", "cwd": "/p", "tool": "Bash", "what": "ls /b"}
 LOG
 rep="$(bash "$REPORT" --log "$T/rep.log" 2>&1)"
-has "R1 the total counts a doubled line once, and a pair that straddles a second once (10:10:00 and :01), a repeat 6 s later twice" "no-prompt refusals: 9" "$rep"
+has "R1 the total counts a doubled line once, and a pair that straddles a second once (10:10:00 and :01), a repeat 6 s later twice, and two different commands in one second twice" "no-prompt refusals: 11" "$rep"
 has "R1 a heredoc with a redirect" "Bash:cat+heredoc+redirect" "$rep"
 has "R1 an rm with a glob counted twice (two sessions)" "    2  Bash:rm+rm-glob" "$rep"
 has "R1 the sed form" "Bash:sed+sed-N-p" "$rep"
@@ -142,7 +144,7 @@ has "R1 a chain" "Bash:git+chain" "$rep"
 has "R1 a file tool by its first two folders" "Edit:/etc/foo" "$rep"
 has "R1 one example per shape" "e.g. rm -rf /tmp/x*" "$rep"
 since="$(bash "$REPORT" --log "$T/rep.log" --since '2026-12-23 00:00:00' 2>&1)"
-has "R1 --since drops the older line" "no-prompt refusals: 8" "$since"
+has "R1 --since drops the older line" "no-prompt refusals: 10" "$since"
 topn="$(bash "$REPORT" --log "$T/rep.log" --top 1 2>&1 | wc -l | tr -d ' ')"
 eq "R1 --top 1: the total and one shape" 2 "$topn"
 miss="$(bash "$REPORT" --log "$T/none.log" 2>&1)"; mrc=$?
