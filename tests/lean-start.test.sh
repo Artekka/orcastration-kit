@@ -76,14 +76,16 @@ W "$n" --model haiku go
 has "L5 from a linked worktree the profile still applies" "--disallowedTools=$DEFAULT_CUT|go|" "$(argv_of 1)"
 hasnt "L5 and nothing excludes the worktree's CLAUDE.md" "claudeMdExcludes" "$(cat "$(settings_of 1)")"
 
-# L6. A project with the key off launches as today; so does one that never heard of it. The default is off until the proof (0.26.0).
+# L6. A project with the key off launches as today. A team block with no key is lean (the default is on, proved on a real builder).
 sandbox; n=$(nameFor L6); team_repo Seat1 "lean_start: off"
 W "$n" --model haiku go
 eq "L6 lean_start: off = today's argv" "--name|$n|--model|haiku|go|" "$(argv_of 1)"
 sandbox; n=$(nameFor L6b); team_repo Seat1 "model: haiku"
 W "$n" --model haiku go
-eq "L6b no key = today's argv (default off)" "--name|$n|--model|haiku|go|" "$(argv_of 1)"
-sandbox; n=$(nameFor L6c)   # no git repo at all
+has "L6b no key = lean (the default is on)" "--disallowedTools=$DEFAULT_CUT|go|" "$(argv_of 1)"
+W Seat1 --model haiku go
+eq "L6b and still not the seat" "--name|Seat1|--model|haiku|go|" "$(argv_of 2)"
+sandbox; n=$(nameFor L6c); cd "$SB/repo" || exit 1   # no git repo, no team block at all
 W "$n" --model haiku go
 eq "L6c not a git repo: today's argv" "--name|$n|--model|haiku|go|" "$(argv_of 1)"
 

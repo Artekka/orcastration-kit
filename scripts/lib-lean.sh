@@ -7,7 +7,7 @@
 # per-launch `--settings <file>` (an env key) plus ONE `--disallowedTools=<list>` token on claude's argv.
 #
 # Team block keys (docs/orchestration/ORCHESTRATION.md), all optional:
-#   lean_start:        on | off   (default: LEAN_START_DEFAULT below)
+#   lean_start:        on | off   (default on, LEAN_START_DEFAULT below; `off` keeps a project's start exactly as before)
 #   lean_tools:        a comma list that REPLACES the kit's default list (LEAN_TOOLS_DEFAULT); Agent is NOT in the default,
 #                      because a session without it cannot run verify-feature (it starts the verifier agent)
 #   lean_skill_budget: characters for the skills list in a session's start (default 6000; the CLI's own default is larger)
@@ -16,7 +16,7 @@
 # the prompt as one more tool name. A tool name claude does not know is IGNORED without an error, so a typo cuts nothing and
 # says nothing; lean_validate_list refuses one (and a tool a builder needs to report or to be stopped).
 
-LEAN_START_DEFAULT=off
+LEAN_START_DEFAULT=on
 LEAN_TOOLS_DEFAULT="ReadNotifications,Workflow,ScheduleWakeup,AskUserQuestion,ReportFindings,mcp__claude-artifacts"
 LEAN_BUDGET_DEFAULT=6000
 # Every built-in tool name the kit knows (the CLI's names; an MCP tool is checked by its shape below). A new CLI tool a

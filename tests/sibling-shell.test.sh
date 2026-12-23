@@ -178,7 +178,7 @@ eq "W13b a tag without [1m] reads as a 200K window" 200k "$(python3 "$ROOT/scrip
 team_repo() {  # <safety_guards value> <seat>: a repo in the sandbox with the team block; cwd moves into it
   mkdir -p "$SB/repo/docs/orchestration"; git -C "$SB/repo" init -q 2>/dev/null
   : > "$SB/repo/docs/orchestration/.kit-hooks"
-  printf 'team:\n  seat:             %s\n  safety_guards:    %s\n' "$2" "$1" > "$SB/repo/docs/orchestration/ORCHESTRATION.md"
+  printf 'team:\n  seat:             %s\n  safety_guards:    %s\n  lean_start:       off\n' "$2" "$1" > "$SB/repo/docs/orchestration/ORCHESTRATION.md"
   cd "$SB/repo" || exit 1
 }
 sandbox; n=$(nameFor W14); team_repo on Seat1
@@ -194,7 +194,7 @@ cd "$ROOT" || exit 1
 sandbox; n=$(nameFor W14b); team_repo off Seat1
 W "$n" --model haiku go
 eq "W14b safety guards off: no flag" "--name|$n|--model|haiku|go|" "$(argv_of 1)"
-rm "$SB/repo/docs/orchestration/.kit-hooks"; printf 'team:\n  seat: Seat1\n  safety_guards: on\n' > "$SB/repo/docs/orchestration/ORCHESTRATION.md"
+rm "$SB/repo/docs/orchestration/.kit-hooks"; printf 'team:\n  seat: Seat1\n  safety_guards: on\n  lean_start: off\n' > "$SB/repo/docs/orchestration/ORCHESTRATION.md"
 W "$n" --model haiku go
 eq "W14b no .kit-hooks marker: no flag" "--name|$n|--model|haiku|go|" "$(argv_of 2)"
 cd "$ROOT" || exit 1

@@ -141,7 +141,7 @@ rebuilds on its own, such as a Godot import cache. `scripts/retro-worktrees.sh` 
 under such a folder as rebuildable output, like `node_modules`, so a merged, clean, idle worktree that holds only that cache is
 removed instead of kept for ever. A name is ONE folder, not a path or a glob (no `/`, no `*`, no `..`); a bad value is ignored with
 one warning line and the trees stay. No key = no change.
-`lean_start` (optional, `on` or `off`, default `off`) is the lean start: a builder or reader launched by the kit starts without
+`lean_start` (optional, `on` or `off`, default `on`; `off` keeps a project's start exactly as it was) is the lean start: a builder or reader launched by the kit starts without
 tools it hardly uses and with a shorter skills list, so its first request is smaller (Bloodlines counted about 24,000 tokens that
 almost no session used). The seat (`seat:`) is never cut; neither is a session with no seat named. `lean_tools` (optional, a comma
 list) REPLACES the kit's default cut list: `ReadNotifications, Workflow, ScheduleWakeup, AskUserQuestion, ReportFindings,
@@ -198,7 +198,7 @@ team:
   context_window:   1m
   # context_marks:   500k/600k    # optional: report / handover on a 1M window (default 350k/400k)
   # rebuildable_dirs: .godot, .import   # optional: cache folders a worktree may lose (default none)
-  # lean_start:       on        # optional: builders and readers start without the tools they hardly use (default off)
+  # lean_start:       on        # optional: builders and readers start without the tools they hardly use (default on; off = as before)
   # lean_tools:       ReadNotifications, Workflow, ScheduleWakeup, AskUserQuestion, ReportFindings, mcp__claude-artifacts   # optional: replaces the default list
   # lean_skill_budget: 6000     # optional: characters for the skills list at a start (default 6000)
   gate_slots:       2
