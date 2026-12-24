@@ -27,7 +27,7 @@ pin "tested Claude Code version" $G "Tested on Claude Code 2.1.322."
 for row in "recycle-sibling.sh\` exits 3" "prints \`NO BANNER\`" "Gates never start" "The hooks do nothing" "SendMessage / ListAgents is not available"; do pin "troubleshooting: $row" $G "$row"; done
 pin "kit-init platform check" skills/kit-init/SKILL.md "**Platform check"
 pin "second_host in the overlay" $T "second_host:      <ssh-target>"
-# ORCA340-2414 (C03, C04, C07): the reader's verdict lookup, the shipped-switch test and the "not found" rule.
+# Reader and evidence lessons (C03, C04, C07): the reader's verdict lookup, the shipped-switch test and the "not found" rule.
 R=skills/orient-read/SKILL.md
 pin "C03: orient-read looks for a verdict at the sha first" $R "brief.sh --verdict <ROW> <sha>"
 pin "C03: a verdict found = no READ" $R "a sha that passed is not read twice"

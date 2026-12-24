@@ -231,7 +231,7 @@ for k in board_path archive_path row_id_regex docs_prefixes; do has "T29 templat
 has "T29 README has the script's row" 'scripts/pending-work.sh`' "$(cat "$ROOT/README.md")"
 has "T29 CHANGELOG names the script" 'scripts/pending-work.sh' "$(cat "$ROOT/CHANGELOG.md")"
 
-# C07 (ORCA340-2414): "not found" names the ref, the repo path it looked in and the host.
+# C07 (reader and evidence lessons): "not found" names the ref, the repo path it looked in and the host.
 repo nomain
 pw -- --json
 eq "no origin/main: exit 2" "2" "$RC"

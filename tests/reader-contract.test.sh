@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the reader contract (ORCA340-2414, lesson C01 + C03): a reader must never see the builder's results.
+# Tests for the reader contract (reader and evidence lessons C01 + C03): a reader must never see the builder's results.
 # brief.sh --read refuses a contract that holds a result line and prints only the file, the line number and the KIND
 # (never the line); brief.sh --check <ROW> is the seat's hand-off check (exit 0 clean, 1 a result line, 2 no brief);
 # the builder's evidence file is never printed in any mode. A result line starts a line (after optional spaces and
@@ -66,7 +66,7 @@ has "the history contract is printed" "READ PASS DERIVED" "$OUT"
 has "the backtick-led output spec is printed" '`Tests 49 passed`' "$OUT"
 run "$READER" --check C-7; [ "$RC" = 0 ] && ok || bad "--check on history text: exit $RC, want 0"
 
-# 3b. the 39 forms (the READ's 33 probes plus 6; GATE: and the instruction form "Gate: RED and mid-row" pass, found by the calibration): R = refused, P = passes on purpose. Each form is a one-line local brief;
+# 3b. the 53 forms (the READ's 33 probes, then the calibration's: the colon form "Gate: GREEN|RED" refuses only when GREEN or RED ends the line or is followed by ( [ at full on scoped or a sha; the instruction "Gate: RED and mid-row" passes): R = refused, P = passes on purpose. Each form is a one-line local brief;
 #     a refused form carries a payload word that must be absent from BOTH modes' output.
 PD="$READER/docs/orchestration/briefs"; mkdir -p "$PD"
 forms=(
@@ -78,7 +78,9 @@ forms=(
  'R|PRECHECK GREEN abc1234 diff-scope=green' 'R|PRECHECK RED [diff-pins]' 'R|Tests: 49 passed' 'R|PRECHECK INCOMPLETE'
  'R|**GATE GREEN** `abc1234` (from the worktree)' 'R|**Verdict:** the analysis holds'
  'P|`Tests 49 passed` is the output spec' 'P|The row got READ PASS DERIVED from Vali6.' 'P|Run it, then say RULER or VERDICT: in the report.'
- 'P|READ: PASS (DERIVED)' 'P|GATE: GREEN' 'P|- Gate: RED and mid-row, run the touched files directly; GREEN-FINAL, one full gate' 'P|reader-contract: 68 passed, 0 failed' 'P|The gate row names PRECHECK GREEN in a sentence.'
+ 'P|READ: PASS (DERIVED)' 'P|- Gate: RED and mid-row, run the touched files directly; GREEN-FINAL, one full gate' 'P|Gate: GREEN-FINAL, one full gate through the throttle' 'P|2. Then say VERDICT: in the report.'
+ 'R|GATE: GREEN' 'R|Gate: GREEN full at 4a4d7e2f2d on the gate server' 'R|- Gate: GREEN 4a4d7e2f2d' 'R|Gate: RED scoped to the touched files' 'R|Gate: GREEN (repo-unit 149)' 'R|Gate: RED [diff-pins]' 'R|Gate: RED'
+ 'R|Tests  1 failed | 48 passed (49)' 'R|Test Files  1 failed (1)' 'R|1. VERDICT: PASS' 'R|+ VERDICT: PASS' 'R|*Verdict*: PASS' 'R|**Verdict**: PASS' 'P|reader-contract: 68 passed, 0 failed' 'P|The gate row names PRECHECK GREEN in a sentence.'
 )
 n=0
 for f in "${forms[@]}"; do
@@ -98,7 +100,7 @@ for f in "${forms[@]}"; do
     has "form [$text]: --read prints the contract" "# $id" "$rdout"
   fi
 done
-[ "$n" = 39 ] && ok || bad "the form table has $n forms, want 39"
+[ "$n" = 53 ] && ok || bad "the form table has $n forms, want 53"
 
 # 4. without --read the builder's start is unchanged: the whole brief, result lines included
 run "$READER" C-2; has "builder start prints the file as before" "builder result below" "$OUT"
@@ -175,6 +177,10 @@ hrun "$PROJ" --verdict S9-1 "fedcba9876543210"; [ "$RC" = 1 ] && ok || bad "--ve
 mkdir -p "$H/.orcastration-kit/scratch/$YEAR/$MONTH/S9-3"; printf 'PASS\n' > "$H/.orcastration-kit/scratch/$YEAR/$MONTH/S9-3/verdict-0123456789ab.md"
 hrun "$PROJ" --verdict S9-3 "$SHA"; [ "$RC" = 1 ] && ok || bad "--verdict: the kit default dir is searched although the project sets a key (exit $RC)"
 hrun "$NOKEY" --verdict S9-3 "$SHA"; [ "$RC" = 0 ] && ok || bad "--verdict in a project with no key finds the kit default (exit $RC)"
+# 9f2. a sha of 7 to 11 characters matches as a prefix of the 12-character file name; a wrong prefix does not
+hrun "$PROJ" --verdict S9-1 "0123456"; [ "$RC" = 0 ] && ok || bad "--verdict with a 7-character sha: exit $RC, want 0"
+hrun "$PROJ" --verdict S9-1 "0123456789a"; [ "$RC" = 0 ] && ok || bad "--verdict with an 11-character sha: exit $RC, want 0"
+hrun "$PROJ" --verdict S9-1 "0123457"; [ "$RC" = 1 ] && ok || bad "--verdict with a wrong 7-character prefix: exit $RC, want 1"
 # 9g. usage errors exit 2
 hrun "$PROJ" --verdict S9-1; [ "$RC" = 2 ] && ok || bad "--verdict without a sha: exit $RC, want 2"
 hrun "$PROJ" --verdict S9-1 "zz"; [ "$RC" = 2 ] && ok || bad "--verdict with a bad sha: exit $RC, want 2"

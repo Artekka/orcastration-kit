@@ -119,7 +119,7 @@ out="$(cd "$TMP" && python3 "$CF" "$T" --window 1m 2>&1)"
 has "no repo: default marks" "marks     prompt 350,000 | handover 400,000" "$out"
 hasnt "no repo: no warning" "context_marks" "$out"
 
-# 9. C07 (ORCA340-2414): "no such transcript" names the dir it looked under and the host.
+# 9. C07 (reader and evidence lessons): "no such transcript" names the dir it looked under and the host.
 out="$(cf no-such-session-xyz --window 1m)"
 has "no such transcript says so" "No such session transcript: no-such-session-xyz" "$out"
 has "no such transcript names the host" "on $(hostname)" "$out"
