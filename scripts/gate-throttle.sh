@@ -451,10 +451,12 @@ dm_told=0
 #   KIT_DM_LOCK_WAIT     seconds to wait for the state lock (default 30), so a test can outlast it without a 30 s run
 #   KIT_DM_READY_FILE    the monitor creates this file when it reaches its main loop (a test waits for it before pausing the monitor)
 dm_pause() { [ -n "${1:-}" ] && sleep "$1"; return 0; }
-# Take the state lock on fd 7 (a holder only ever does a few file writes; 30 s is a stuck holder, and then we go on without it).
+# Take the state lock on fd 7. A holder only ever does a few file writes, so 30 s (KIT_DM_LOCK_WAIT) means a stuck holder: this
+# returns 1, and a caller that would restore or delete state SKIPS its action and retries on its next pass; only dm_enter, which
+# already holds the priority slot, goes on without the lock.
 dm_lock_take() {
   exec 7>"$dm_lock"
-  "$FLOCK" -w "${KIT_DM_LOCK_WAIT:-30}" 7 || echo "gate-throttle: deploy mode: the state lock was busy for 30 s; continuing without it" >&2
+  "$FLOCK" -w "${KIT_DM_LOCK_WAIT:-30}" 7
 }
 dm_field() { sed -n "s/^$1=//p" "$dm_active" 2>/dev/null | head -n 1; }
 # 0 = a live priority gate owns deploy mode (its pid exists and is the same process).
@@ -504,7 +506,7 @@ dm_stale_check() {
   [ -d "$dm_dir" ] || return 0
   dm_live && return 0   # a live owner needs no repair (cheap, unlocked)
   (
-    dm_lock_take
+    dm_lock_take || exit 0   # a stuck holder: skip this repair, the next poll tries again
     [ -f "$dm_active" ] || { [ -f "$dm_confined" ] && dm_restore; exit 0; }
     dm_live && exit 0
     dm_restore
@@ -576,7 +578,7 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
   cpus="$(dm_others_cpulist)" || cpus=""
   mystart="$(proc_start $$)"
   mkdir -p "$dm_dir"
-  dm_lock_take   # held until `active` is written: no repair or old monitor can see (or delete) a half-made state
+  dm_lock_take || echo "gate-throttle: deploy mode: the state lock was busy for ${KIT_DM_LOCK_WAIT:-30} s; entering without it (this gate holds the priority slot)" >&2   # held until `active` is written: no repair or old monitor can see (or delete) a half-made state
   # header: the mask the others are confined to (a hex bitmap of CPUs 0..k-1), so a restore can tell an
   # inherited-confined process from one that merely has a custom mask
   if [ -n "$cpus" ]; then printf '#mask=%x\n' $(( (1 << (${cpus#0-} + 1)) - 1 )) > "$dm_confined"; else : > "$dm_confined"; fi
@@ -595,7 +597,8 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
         # owner died (no trap ran) or deploy mode ended: give everything back, drop a dead owner's state. The read above can be
         # stale (this monitor may have been paused since it): ask again right before each write, so a successor that wrote its own
         # state in between is never restored over or deleted (it flaked 2 runs in 20 on the first fix).
-        dm_lock_take   # re-check, restore and rm are ONE step against a successor's dm_enter and a starting gate's repair
+        dm_lock_take || { sleep "$dm_poll"; continue; }   # a stuck holder: never act unlocked, retry on the next pass
+        # re-check, restore and rm are ONE step against a successor's dm_enter and a starting gate's repair
         succ_owns && exit 0
         dm_pause "${KIT_DM_PAUSE_MONITOR:-}"
         dm_restore
