@@ -149,6 +149,9 @@ eq "default evidence dir (the row once)" "$H/.orcastration-kit/scratch/$YEAR/$MO
 PROJ="$TMP/proj"; git init -q -b main "$PROJ"; mkdir -p "$PROJ/docs/orchestration"
 printf 'x\nevidence dir: ~/ev space/<YYYY>/<Month>/<row>/   (probe scripts, run logs)\ny\n' > "$PROJ/docs/orchestration/ORCHESTRATION.md"
 hrun "$PROJ" --evidence-dir S9-1; eq "project evidence dir (a space, a comment cut off)" "$H/ev space/$YEAR/$MONTH/S9-1/" "$OUT"
+# 9b2. a comment with no parenthesis after two or more spaces is cut too (the space inside the path is not)
+printf 'evidence dir: ~/ev space/<YYYY>/<Month>/<row>/   probe scripts and run logs, one per row\n' > "$PROJ/docs/orchestration/ORCHESTRATION.md"
+hrun "$PROJ" --evidence-dir S9-1; eq "a plain trailing comment is cut off" "$H/ev space/$YEAR/$MONTH/S9-1/" "$OUT"
 # 9c. a key with no <row> token gets the row appended once
 printf 'evidence dir: ~/ev2/\n' > "$PROJ/docs/orchestration/ORCHESTRATION.md"
 hrun "$PROJ" --evidence-dir S9-1; eq "a key without <row>: the row is appended once" "$H/ev2/S9-1/" "$OUT"
