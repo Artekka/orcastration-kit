@@ -59,6 +59,9 @@ pid=$!
 # setsid execs in place when it is not a group leader, so pid is the group id; verify, never assume.
 pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')"
 [ -n "$pgid" ] || pgid="$pid"
+# KIT_CAPPED_PGID_FILE is a seam (inert unset): the command's group id is written there, so a caller that pauses, resumes or
+# inspects the group (scripts/job-run.sh) signals the group and never guesses it from the pid.
+[ -z "${KIT_CAPPED_PGID_FILE:-}" ] || printf '%s\n' "$pgid" > "$KIT_CAPPED_PGID_FILE" 2>/dev/null
 mine="$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')"
 # never kill our OWN group (a setsid that did not make a new group would make that the caller's group)
 [ "$pgid" != "$mine" ] || { echo "capped-run: the command did not get its own process group; refusing to continue" >&2; kill -KILL "$pid" 2>/dev/null; exit 2; }
