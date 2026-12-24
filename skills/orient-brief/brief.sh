@@ -58,8 +58,11 @@ if [ "$mode" = evdir ] || [ "$mode" = verdict ]; then
   echo "NO VERDICT for $row at $sha12: searched $pat on $(hostname 2>/dev/null || echo unknown) (a verdict on another machine is not searched)"
   exit 1
 fi
-# optional spaces and marks (- + * > # |), an optional list number (1. or 1)), then more marks: "- Tests ...", "1. VERDICT:", "> **GATE GREEN**"
-P='^[[:space:]*>#|+-]*([0-9]+[.)][[:space:]]+[[:space:]*>#|+-]*)?'
+# optional spaces and marks (- + * > # |): "- Tests ...", "> **GATE GREEN**". A LIST NUMBER ("5. Gate green; ...") is an acceptance
+# item, not a result, so only a numbered VERDICT line with a result word after it refuses (PN below).
+P='^[[:space:]*>#|+-]*'
+PN="${P}[0-9]+[.)][[:space:]]+[[:space:]*>#|+-]*"
+
 
 # Origin first: a plain cat of this checkout misses a brief the seat pushed after this checkout last rebased.
 git fetch -q origin 2>/dev/null || { sleep 2; git fetch -q origin 2>/dev/null; } || echo "FETCH FAILED: origin may be stale"
@@ -78,7 +81,7 @@ kind_hits() {  # <kind> <ERE>: "<line> <kind>" for every line of the contract th
 }
 if [ -n "$src" ]; then
   hits="$( { kind_hits ruler "${P}RULER"
-             kind_hits verdict "${P}VERDICT[*_]*:"
+             kind_hits verdict "${P}VERDICT[*_]*:|${PN}VERDICT[*_]*:[[:space:]*_]*(PASS|DEVIATES|BROKEN|FAIL)"
              # "GATE GREEN" is a result as it stands; the colon form "Gate: GREEN" is also an instruction in older briefs ("Gate: RED
              # and mid-row, run ..."), so it refuses only when GREEN or RED ends the line or is followed by ( [ at full on scoped or a sha
              kind_hits gate "${P}(✅|❌)? *(PRECHECK )?GATE +(GREEN|RED)|${P}(✅|❌)? *(PRECHECK )?GATE: +(GREEN|RED)([[:space:]]*($|[(\[])|[[:space:]]+(at|full|on|scoped)([^A-Za-z]|$)|[[:space:]]+[0-9a-f]{7,40}([^0-9a-f]|$))"
