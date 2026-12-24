@@ -8,7 +8,8 @@
 # What it does:
 #   1. ADMISSION. A job takes a slot of its own pool (`job_slots:` in the team block, JOB_SLOTS, default 2; the gate slots are
 #      never used). It starts only when (a) it is the oldest WAITING job of its row AND its row goes first: among the rows' oldest
-#      waiting jobs the row with the FEWEST jobs running goes first, arrival order breaks a tie, so rows share the slots. A RUNNING
+#      waiting jobs the row with the FEWEST jobs running goes first; a tie goes to the row whose last START is oldest (a row that
+#      never started one counts as oldest), then to arrival, so rows share the slots even at one slot. A RUNNING
 #      job never blocks the next job of its row (two jobs of one row with two free slots run side by side), and a waiter that is
 #      itself stopped (Ctrl-Z) is skipped until it is continued. (b) the hold list is empty, (c) a slot is
 #      free, (d) the load is under the max (the throttle's rule, scripts/lib-load-check.sh: load minus the tasks stuck in D state),
@@ -154,7 +155,7 @@ hold_present() {  # prints the first hold file present
 try_admit() {  # prints "ok" (and has made the run entry) or "wait <reason>"; all under the lock
   (
     flock 9
-    local t tp ts d running=0 h runrows="" heads="" seen=" " r name c best="" bestc=999999 mine_head="" ahead=0 pst
+    local t tp ts d running=0 h runrows="" heads="" seen=" " r name c best="" bestc=999999 bestls=999999999 ls mine_head="" ahead=0 pst
     for t in "$QD"/*; do   # drop a dead waiter's ticket
       [ -f "$t" ] || continue; tp="$(sed -n 2p "$t")"; ts="$(sed -n 3p "$t")"
       alive "$tp" "$ts" || rm -f "$t"
@@ -180,7 +181,10 @@ try_admit() {  # prints "ok" (and has made the run entry) or "wait <reason>"; al
     while read -r name r; do
       [ -n "$name" ] || continue
       c="$(printf '%s' "$runrows" | grep -cxF -- "$r")"
-      if [ "$c" -lt "$bestc" ]; then bestc="$c"; best="$name"; fi
+      # fewest running first; on a tie the row whose last START is oldest (never started = 0); then arrival (the heads are in order).
+      # Arrival alone would be FIFO again at one slot: the busy row has 0 running at every decision, so every head ties.
+      ls="$(cat "$J/rowstart/$r" 2>/dev/null)"; case "$ls" in ''|*[!0-9]*) ls=0 ;; esac
+      if [ "$c" -lt "$bestc" ] || { [ "$c" -eq "$bestc" ] && [ "$ls" -lt "$bestls" ]; }; then bestc="$c"; bestls="$ls"; best="$name"; fi
     done <<<"$heads"
     [ "$best" = "$id" ] || { echo "wait another row goes first (rows share the slots)"; exit 0; }
     if h="$(hold_present)"; then echo "wait hold on: $h"; exit 0; fi
@@ -198,6 +202,9 @@ try_admit() {  # prints "ok" (and has made the run entry) or "wait <reason>"; al
     mkdir -p "$RD/$id" || exit 1
     printf 'row=%s\npid=%s\nstart=%s\nlimit=%s\ncmd=%s\n' "$row" "$me" "$me_start" "$tmo" "$*" > "$RD/$id/meta"
     rm -f "$QD/$id"
+    # the start counter and this row's last start, under the same lock as the decision
+    c="$(cat "$J/startseq" 2>/dev/null)"; case "$c" in ''|*[!0-9]*) c=0 ;; esac; c=$((c+1))
+    echo "$c" > "$J/startseq"; mkdir -p "$J/rowstart"; echo "$c" > "$J/rowstart/$row"
     echo ok
   ) 9>>"$J/lock"
 }
