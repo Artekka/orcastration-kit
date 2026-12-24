@@ -66,7 +66,7 @@ has "the history contract is printed" "READ PASS DERIVED" "$OUT"
 has "the backtick-led output spec is printed" '`Tests N passed`' "$OUT"
 run "$READER" --check C-7; [ "$RC" = 0 ] && ok || bad "--check on history text: exit $RC, want 0"
 
-# 3b. the 38 forms (the READ's 33 probes plus 5): R = refused, P = passes on purpose. Each form is a one-line local brief;
+# 3b. the 39 forms (the READ's 33 probes plus 6; GATE: and the instruction form "Gate: RED and mid-row" pass, found by the calibration): R = refused, P = passes on purpose. Each form is a one-line local brief;
 #     a refused form carries a payload word that must be absent from BOTH modes' output.
 PD="$READER/docs/orchestration/briefs"; mkdir -p "$PD"
 forms=(
@@ -75,10 +75,10 @@ forms=(
  'R|**Tests 49 passed**' 'R|**VERDICT:** PASS' 'R|**VERDICT: PASS**' 'R|- VERDICT: PASS' 'R|> VERDICT: PASS'
  'R|## VERDICT: PASS' 'R|| VERDICT: PASS |' 'R|  VERDICT: PASS' 'R|tests 49 passed' 'R|Verdict: PASS'
  'R|verdict: DEVIATES' 'R|Gate green' 'R|ruler ------' 'R|❌ GATE RED' 'R|gate-auto: PRECHECK GREEN (diff-scope green)'
- 'R|PRECHECK GREEN abc1234 diff-scope=green' 'R|PRECHECK RED [diff-pins]' 'R|GATE: GREEN' 'R|Tests: 49 passed' 'R|PRECHECK INCOMPLETE'
+ 'R|PRECHECK GREEN abc1234 diff-scope=green' 'R|PRECHECK RED [diff-pins]' 'R|Tests: 49 passed' 'R|PRECHECK INCOMPLETE'
  'R|**GATE GREEN** `abc1234` (from the worktree)' 'R|**Verdict:** the analysis holds'
  'P|`Tests N passed` is the output spec' 'P|The row got READ PASS DERIVED from Vali6.' 'P|Run it, then say RULER or VERDICT: in the report.'
- 'P|READ: PASS (DERIVED)' 'P|reader-contract: 68 passed, 0 failed' 'P|The gate row names PRECHECK GREEN in a sentence.'
+ 'P|READ: PASS (DERIVED)' 'P|GATE: GREEN' 'P|- Gate: RED and mid-row, run the touched files directly; GREEN-FINAL, one full gate' 'P|reader-contract: 68 passed, 0 failed' 'P|The gate row names PRECHECK GREEN in a sentence.'
 )
 n=0
 for f in "${forms[@]}"; do
@@ -98,7 +98,7 @@ for f in "${forms[@]}"; do
     has "form [$text]: --read prints the contract" "# $id" "$rdout"
   fi
 done
-[ "$n" = 38 ] && ok || bad "the form table has $n forms, want 38"
+[ "$n" = 39 ] && ok || bad "the form table has $n forms, want 39"
 
 # 4. without --read the builder's start is unchanged: the whole brief, result lines included
 run "$READER" C-2; has "builder start prints the file as before" "builder result below" "$OUT"

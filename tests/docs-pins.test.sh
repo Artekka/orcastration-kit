@@ -29,7 +29,7 @@ pin "kit-init platform check" skills/kit-init/SKILL.md "**Platform check"
 pin "second_host in the overlay" $T "second_host:      <ssh-target>"
 # ORCA340-2414 (C03, C04, C07): the reader's verdict lookup, the shipped-switch test and the "not found" rule.
 R=skills/orient-read/SKILL.md
-pin "C03: orient-read looks for a verdict at the sha first" $R "verdict-<sha12>.md"
+pin "C03: orient-read looks for a verdict at the sha first" $R "brief.sh --verdict <ROW> <sha>"
 pin "C03: a verdict found = no READ" $R "a sha that passed is not read twice"
 pin "C03: every verdict is written to a file" $R "a verdict that exists only in a message is lost at the next recycle"
 pin "C03: the seat's hand-off check looks for a verdict" $O "finds no verdict at that sha"
