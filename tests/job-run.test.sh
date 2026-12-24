@@ -11,6 +11,9 @@
 #   M5 no CONT before TERM: skip the SIGCONT at the limit                            -> case 8b (a stopped job survives its stop-file end)
 #   M6 admit command ignored                                                         -> case 7
 #   M7 memory floor ignored for a second job                                         -> case 5b
+#   M8 a zombie counts as a running member -> case 13; M9 the pgid seam leaks into the job env -> case 14
+#   M10 a stopped waiter still blocks the line -> case 15; M11 global FIFO, rows do not share -> case 16
+#   M12 admit command 126/127 queues forever -> case 17; M13 a hand stop is not named in --status -> case 9b
 set -u
 unset TMUX TMUX_PANE
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; JR="$ROOT/scripts/job-run.sh"; GT="$ROOT/scripts/gate-throttle.sh"
@@ -173,6 +176,7 @@ BG+=($!); p9b=$!; sleep 0.5
 pg="$(cat "$TMP"/rt/jobs/run/*/pgid 2>/dev/null | head -n1)"
 [ -n "$pg" ] && kill -STOP -- "-$pg" 2>/dev/null; sleep 5
 kill -0 "$p9b" 2>/dev/null && ok || bad "9b: a group stopped by hand was killed for frozen time"
+bash "$JR" --status 2>&1 | grep -q 'stopped, not by a pause' && ok || bad "9b: --status names a group stopped by hand (LOW-7)"
 [ -n "$pg" ] && kill -CONT -- "-$pg" 2>/dev/null
 wait "$p9b" 2>/dev/null; eq "9b: after a CONT the job finishes, exit 0" 0 "$?"
 
@@ -201,6 +205,109 @@ newrt; M12b="$TMP/m12b"; mkdir -p "$M12b"
 setsid bash "$JR" --row r1 -- bash -c "sleep 45; true # $M12b" >/dev/null 2>&1 & BG+=($!); r12b=$!
 sleep 0.8; kill -TERM "$r12b"; wait "$r12b" 2>/dev/null; sleep 0.5
 eq "12: a TERM to the runner leaves no orphan" 0 "$(left "$M12b")"
+
+
+# ── 13. HIGH-1: a zombie in a PAUSED group does not make the group look running: the clock still pauses ──
+# `sleep 0.2 & exec sleep 2`: the child exits at 0.2 s and its (stopped) parent cannot reap it, so the group reads "Ts Z".
+newrt; rm -f "$TMP/z13.done"
+setsid bash "$JR" --row r13z --timeout 3 -- bash -c 'sleep 0.2 & exec sleep 2' > "$TMP/z13.out" 2>&1 &
+BG+=($!); p13=$!; sleep 1
+bash "$JR" --pause --row r13z >/dev/null 2>&1
+sleep 6
+kill -0 "$p13" 2>/dev/null && ok || bad "13: a paused job with a zombie in its group was killed for frozen time (limit 3 s, frozen 6 s)"
+bash "$JR" --resume --row r13z >/dev/null 2>&1
+wait "$p13" 2>/dev/null; eq "13: after resume the job finishes, exit 0" 0 "$?"
+
+# ── 14. HIGH-2: the pgid seam never reaches the job: a job that runs capped-run.sh itself leaves the runner's group alone ──
+newrt; rm -f "$TMP/outer.pid"
+setsid bash "$JR" --row r14 --timeout 20 -- bash -c 'echo $$ > '"$TMP"'/outer.pid; exec bash '"$ROOT"'/scripts/capped-run.sh -- sleep 4' > "$TMP/n14.out" 2>&1 &
+BG+=($!); p14=$!; waitfor "$TMP/outer.pid" 5; sleep 0.6
+eq "14: the runner's group file still names the OUTER group" "$(cat "$TMP/outer.pid" 2>/dev/null)" "$(cat "$TMP"/rt/jobs/run/*/pgid 2>/dev/null | head -n1)"
+bash "$JR" --pause --row r14 >/dev/null 2>&1; sleep 0.5
+o14="$(cat "$TMP/outer.pid" 2>/dev/null)"; st14="$(cut -d' ' -f3 "/proc/$o14/stat" 2>/dev/null)"
+eq "14: pause froze the OUTER process (the nested capped-run)" T "$st14"
+bash "$JR" --resume --row r14 >/dev/null 2>&1
+wait "$p14" 2>/dev/null; eq "14: the nested job finishes, exit 0" 0 "$?"
+# and capped-run's own seam: the command it starts has no KIT_CAPPED_PGID_FILE in its environment
+KIT_CAPPED_NO_SYSTEMD=1 KIT_CAPPED_PGID_FILE="$TMP/pg14" bash "$ROOT/scripts/capped-run.sh" -- bash -c 'echo "${KIT_CAPPED_PGID_FILE-unset}" > '"$TMP"'/env14' >/dev/null 2>&1
+eq "14: the job's environment has no KIT_CAPPED_PGID_FILE" unset "$(cat "$TMP/env14" 2>/dev/null)"
+
+# ── 15. MEDIUM-3: a waiter that is itself stopped (Ctrl-Z) does not block the line; continued, it takes its turn again ──
+newrt; clean_marks; export JOB_SLOTS=1
+runjob s1 r15; waitfor "$TMP/s1.start" 5
+runjob w1 r15; w1pid="${BG[-1]}"; sleep 0.5
+kill -STOP "$w1pid" 2>/dev/null
+runjob w2 r15b; sleep 0.5
+touch "$TMP/release-s1"
+waitfor "$TMP/w2.start" 5 && ok || bad "15: a stopped waiter blocks every job behind it"
+no "15: the stopped waiter has not started" "$TMP/w1.start"
+touch "$TMP/release-w2"; sleep 0.5
+kill -CONT "$w1pid" 2>/dev/null
+waitfor "$TMP/w1.start" 5 && ok || bad "15: a continued waiter never took its turn"
+touch "$TMP/release-all"; sleep 0.5; export JOB_SLOTS=2
+
+# ── 16. MEDIUM-4: rows share the slots: a row with nothing running goes before a second job of a row that already runs ──
+newrt; clean_marks
+runjob fa1 rowA; runjob fa2 rowA; waitfor "$TMP/fa1.start" 5; waitfor "$TMP/fa2.start" 5
+runjob fa3 rowA; sleep 0.4; runjob fb1 rowB; sleep 0.4
+touch "$TMP/release-fa1"
+waitfor "$TMP/fb1.start" 5 && ok || bad "16: B1 did not start at the first free slot"
+no "16: the older A3 waits behind B1 (rowA already runs one)" "$TMP/fa3.start"
+touch "$TMP/release-all"; sleep 0.5
+waitfor "$TMP/fa3.start" 5 && ok || bad "16: A3 never started"
+# arrival order still decides between rows that run the same number of jobs
+newrt; clean_marks; export JOB_SLOTS=1
+runjob ga1 rowA; waitfor "$TMP/ga1.start" 5; runjob gb1 rowB; sleep 0.4; runjob gc1 rowC; sleep 0.4
+touch "$TMP/release-ga1"; waitfor "$TMP/gb1.start" 5 && ok || bad "16: ties go by arrival: B1 first"
+no "16: C1 behind B1" "$TMP/gc1.start"
+touch "$TMP/release-all"; sleep 0.5; export JOB_SLOTS=2
+
+# ── 17. MEDIUM-5: an admit command that cannot run (127 not found, 126 not executable) fails open with a note ──
+newrt; clean_marks
+KIT_JOB_ADMIT_CMD="$TMP/no-such-admit-cmd" runjob ad1 r17; waitfor "$TMP/ad1.start" 5 && ok || bad "17: an admit command that does not exist queued the job forever"
+case "$(cat "$TMP/ad1.out" 2>/dev/null)" in *"admit command"*) ok ;; *) bad "17: no note that the admit command could not run: $(cat "$TMP/ad1.out" 2>/dev/null)" ;; esac
+touch "$TMP/release-all"; sleep 0.5
+newrt; clean_marks; : > "$TMP/admit-noexec"
+KIT_JOB_ADMIT_CMD="$TMP/admit-noexec" runjob ad2 r17; waitfor "$TMP/ad2.start" 5 && ok || bad "17: a non-executable admit command (126) queued the job forever"
+touch "$TMP/release-all"; sleep 0.5
+
+# ── 18. LOW-6: parity with the throttle on the default max, the D-state scan, an unreadable load, and the memory rule ──
+cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+parity_env() {  # parity_env <label> <loadavg-file> <extra env...>: both admit or both queue, all other seams default
+  local label="$1" lf="$2"; shift 2
+  local g j
+  rm -rf "$TMP/rt-g" "$TMP/rt-j"
+  env -u GATE_MAX_LOAD -u KIT_DSTATE_COUNT_FILE KIT_LOADAVG_FILE="$lf" KIT_DSTATE_GAP=0 "$@" GATE_SLOTS=2 KIT_RUNTIME_DIR="$TMP/rt-g" GATE_POLL=0.1 timeout 3 bash "$GT" true >/dev/null 2>&1; g=$?
+  env -u GATE_MAX_LOAD -u KIT_DSTATE_COUNT_FILE KIT_LOADAVG_FILE="$lf" KIT_DSTATE_GAP=0 "$@" KIT_RUNTIME_DIR="$TMP/rt-j" timeout 3 bash "$JR" --row p -- true >/dev/null 2>&1; j=$?
+  [ "$g" = 0 ] && g=admit || g=queue; [ "$j" = 0 ] && j=admit || j=queue
+  eq "parity $label" "$g" "$j"; echo "$g" > "$TMP/last-parity"
+}
+lo="$(awk -v n="$cpus" 'BEGIN { printf "%.2f", n * 0.9 - 0.3 }')"; hi="$(awk -v n="$cpus" 'BEGIN { printf "%.2f", n * 0.9 + 0.3 }')"
+echo "$lo 1 1 1/1 1" > "$TMP/pl-lo"; echo "$hi 1 1 1/1 1" > "$TMP/pl-hi"
+parity_env "default max (CPUs x 0.9), just under" "$TMP/pl-lo"; eq "parity: just under admits" admit "$(cat "$TMP/last-parity")"
+parity_env "default max (CPUs x 0.9), just over" "$TMP/pl-hi"; eq "parity: just over queues" queue "$(cat "$TMP/last-parity")"
+# D-state scan on a stand-in /proc: 3 tasks in D state; load = max + 2, so the effective load is under the max only when the scan counts them
+mkdir -p "$TMP/fproc" "$TMP/emptyproc"; for i in 1 2 3; do mkdir -p "$TMP/fproc/$i"; echo "$i (t) D 1 1 1 0 0" > "$TMP/fproc/$i/stat"; done
+dl="$(awk -v n="$cpus" 'BEGIN { printf "%.2f", n * 0.9 + 2 }')"; echo "$dl 1 1 1/1 1" > "$TMP/pl-d"
+parity_env "D-state scan (3 tasks in D)" "$TMP/pl-d" KIT_PROC_DIR="$TMP/fproc"; eq "parity: the D-state scan admits" admit "$(cat "$TMP/last-parity")"
+parity_env "no D-state tasks, same load" "$TMP/pl-d" KIT_PROC_DIR="$TMP/emptyproc"; eq "parity: without D tasks the load queues" queue "$(cat "$TMP/last-parity")"
+parity_env "unreadable load" "$TMP/no-such-loadavg"; eq "parity: an unreadable load admits" admit "$(cat "$TMP/last-parity")"
+# the memory rule: with one job already running, a second needs the floor, in both runners
+memparity() {  # memparity <label> <meminfo-file>
+  local m="$2" g j hp
+  rm -rf "$TMP/rt-g" "$TMP/rt-j"
+  KIT_MEMINFO_FILE="$m" GATE_SLOTS=2 KIT_RUNTIME_DIR="$TMP/rt-g" GATE_POLL=0.1 setsid bash "$GT" sleep 6 >/dev/null 2>&1 & hp=$!; sleep 0.8
+  KIT_MEMINFO_FILE="$m" GATE_SLOTS=2 KIT_RUNTIME_DIR="$TMP/rt-g" GATE_POLL=0.1 timeout 2 bash "$GT" true >/dev/null 2>&1; g=$?
+  kill -TERM -- "-$hp" 2>/dev/null; wait "$hp" 2>/dev/null
+  KIT_MEMINFO_FILE="$m" KIT_RUNTIME_DIR="$TMP/rt-j" setsid bash "$JR" --row h -- sleep 6 >/dev/null 2>&1 & hp=$!; sleep 0.8
+  KIT_MEMINFO_FILE="$m" KIT_RUNTIME_DIR="$TMP/rt-j" timeout 2 bash "$JR" --row q -- true >/dev/null 2>&1; j=$?
+  kill -TERM -- "-$hp" 2>/dev/null; wait "$hp" 2>/dev/null
+  [ "$g" = 0 ] && g=admit || g=queue; [ "$j" = 0 ] && j=admit || j=queue
+  eq "parity $1" "$g" "$j"; echo "$g" > "$TMP/last-parity"
+}
+memparity "memory high, a job running" "$TMP/mem-high"; eq "parity: enough memory admits the second" admit "$(cat "$TMP/last-parity")"
+memparity "memory low, a job running" "$TMP/mem-low"; eq "parity: low memory queues the second" queue "$(cat "$TMP/last-parity")"
+sleep 1
 
 echo "job-run: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
