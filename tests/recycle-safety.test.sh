@@ -263,4 +263,43 @@ has "S16 new-tab: the re-check refused the pid" "not signalling pid $FC" "$ERR"
 alive "$FC" && ok || bad "S16 the old claude was signalled although it no longer looked like the session"
 kill -KILL "$CHILD" "$FC" 2>/dev/null   # the fresh session (a stub) is reaped by the harness cleanup
 
+# S17-S19. The live-shell look must not depend on a ps answer that can wobble (ORCA340-2416: it failed now and then on a busy PC,
+#      so a live shell was reported as none and a real run went on to recycle). Each case wraps ps with a stand-in that breaks ONE
+#      answer the way a busy or clock-stepping host does, and the dry run must still list the live shell and say a real run refuses.
+mk_ps_wobble() {  # <mode> <pid to hide>: everything is the real ps except the one answer the mode breaks
+  local real; real="$(command -v ps)"; mkdir -p "$SB/psbin" "$SB/pswob"
+  printf '%s' "$1" > "$SB/pswob/mode"; printf '%s' "$2" > "$SB/pswob/pid"
+  cat > "$SB/psbin/ps" <<WOB
+#!/usr/bin/env bash
+d="$SB/pswob"; real="$real"; mode="\$(cat "\$d/mode")"; a="\$*"
+bump() { local n=0; [ -f "\$d/n.\$1" ] && n=\$(cat "\$d/n.\$1"); n=\$((n + 1)); echo "\$n" > "\$d/n.\$1"; echo "\$n"; }
+case "\$mode:\$a" in
+  clock:*"-o lstart= -p"*)  # the wall clock stepped between two looks: every second answer reads one second later
+    out="\$("\$real" "\$@")"; if [ \$(( \$(bump lstart) % 2 )) = 0 ]; then printf '%s +1s\\n' "\$out"; else printf '%s\\n' "\$out"; fi; exit 0 ;;
+  hide-first:"-A -o pid=,ppid=,comm="*)  # the first process table misses the shell
+    if [ "\$(bump table)" = 1 ]; then "\$real" "\$@" | grep -v "^ *\$(cat "\$d/pid") "; exit 0; fi ;;
+  no-etime:*"-o etime= -p"*) exit 1 ;;  # a busy host: no elapsed time for the pid
+esac
+exec "\$real" "\$@"
+WOB
+  chmod +x "$SB/psbin/ps"
+}
+wobble_case() {  # <tag> <mode> <what the broken answer is>
+  sandbox; n=$(nameFor "$1")
+  fake_claude "$n" shell
+  mk_ps_wobble "$2" "$CHILD"
+  recycle "${FORBID[@]}" "PATH=$SB/psbin:$SB/bin:$PATH" -- --dry-run "$n"
+  rematch "$1 dry run lists the live shell although $3" "^live work +${CHILD} " "$OUT"
+  has "$1 dry run says a real run refuses" "refuses (exit 3) without --force" "$OUT"
+  rm -f "$SB"/pswob/n.*   # the real run meets the same broken first answer
+  recycle "${FORBID[@]}" "PATH=$SB/psbin:$SB/bin:$PATH" -- "$n"
+  eq "$1 real run exits 3" 3 "$RC"
+  has "$1 says why" "still has live shells" "$ERR"
+  alive "$FC" && ok || bad "$1 the old claude was killed"
+  stop_fake "$n"
+}
+wobble_case S17 clock "the ps start time of the same shell differs between the two looks"
+wobble_case S18 hide-first "the first process table misses it"
+wobble_case S19 no-etime "ps has no elapsed time for it"
+
 finish
