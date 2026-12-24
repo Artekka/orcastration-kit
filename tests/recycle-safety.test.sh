@@ -144,6 +144,16 @@ eq "S7 no shell at the first look: nothing" "" "$(s7)"
 [ -e "$S7/slept" ] && ok || bad "S7 returned at an empty first look (the second look must still run)"
 s7live; rm -f "$S7"/lstart.*
 eq "S7 a ps without lstart falls back to a pid-only match (never drops the shell)" "200 01:23 bash gate.sh --all" "$(s7)"
+# With /proc (real pids, so no LAUNCH_NO_PROC): a shell the FIRST look missed counts only when /proc says it is older than the gap.
+s7real() {  # [gap]: the stub sleep never waits, so a huge gap makes any live process "younger than the gap"
+  echo 0 > "$S7/n"; rm -f "$S7/slept"; LAUNCH_LIVE_RECHECK="${1:-1.5}" LIB="$ROOT/scripts/lib-launch.sh" S7="$S7" bash "$S7/drv.sh" 2>&1; }
+s7reset; echo "300 100 node" > "$S7/table.1"
+echo "$$ 100 bash" > "$S7/table.2"   # this test script: seconds old by now, so older than the 1.5 s gap
+case "$(s7real)" in "$$ "*) ok ;; *) bad "S7 a shell the first look missed, older than the gap, is live (/proc age)" ;; esac
+sleep 30 & YP=$!; PIDS+=("$YP")
+echo "$YP 100 bash" > "$S7/table.2"  # a process started a moment ago: a statusline-like blink, not work
+eq "S7 a shell the first look missed and younger than the gap is not live" "" "$(s7real 100000)"
+kill "$YP" 2>/dev/null
 rm -rf "$S7"
 
 # S8. --force-children is the same override under its documented name: the dry run says so, a real run is not refused.
@@ -288,6 +298,9 @@ WOB
 wobble_case() {  # <tag> <mode> <what the broken answer is>
   sandbox; n=$(nameFor "$1")
   fake_claude "$n" shell
+  # The look gap is the line between a statusline and work: a shell the first look missed counts only when it is older than the
+  # gap (1.5 s). A real gate run is; this stand-in must be too, or a fast host races it (run 16 of 20 failed S18 that way).
+  wait_for "the shell to be older than the look gap" bash -c "[ \"\$(ps -o etimes= -p $CHILD | tr -d ' ')\" -ge 3 ]"
   mk_ps_wobble "$2" "$CHILD"
   recycle "${FORBID[@]}" "PATH=$SB/psbin:$SB/bin:$PATH" -- --dry-run "$n"
   rematch "$1 dry run lists the live shell although $3" "^live work +${CHILD} " "$OUT"

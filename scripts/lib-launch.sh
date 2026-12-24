@@ -583,10 +583,10 @@ _launch_live_look() {  # <pid>...
     done
   done
 }
-# Seconds a pid has been running, from /proc and the monotonic uptime (no wall clock); empty when /proc cannot say.
+# Seconds (two decimals) a pid has been running, from /proc and the monotonic uptime (no wall clock); empty when /proc cannot say.
 _launch_age_secs() {  # <pid>
   _launch_use_proc "$1" || return 0
-  awk -v hz="$(getconf CLK_TCK 2>/dev/null || echo 100)" 'NR == FNR { up = $1; next } { sub(/^.*\) /, ""); n = split($0, f, " "); if (n >= 20) printf "%d", up - f[20] / hz }' \
+  awk -v hz="$(getconf CLK_TCK 2>/dev/null || echo 100)" 'NR == FNR { up = $1; next } { sub(/^.*\) /, ""); n = split($0, f, " "); if (n >= 20) printf "%.2f", up - f[20] / hz }' \
     /proc/uptime "/proc/$1/stat" 2>/dev/null || true
 }
 
@@ -607,7 +607,7 @@ launch_live_shells() {  # <pid>...
       # list at all (a ps that missed it) is judged by its age.
       printf '%s\n' "$first" | awk '{ print $1 }' | grep -qxF "$c" && continue
       age="$(_launch_age_secs "$c")"
-      [ -n "$age" ] && [ "$age" -gt "${gap%.*}" ] 2>/dev/null || continue   # not old enough to have been there
+      [ -n "$age" ] && awk -v a="$age" -v g="$gap" 'BEGIN { exit !(a > g) }' || continue   # not old enough to have been there
     fi
     # With /proc the look just found it, so it is alive: a missing etime must not drop it (ps can fail on a busy host).
     if _launch_use_proc "$c"; then :; else [ -n "$(ps -o etime= -p "$c" 2>/dev/null | tr -d ' ')" ] || continue; fi
