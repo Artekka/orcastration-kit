@@ -340,3 +340,12 @@ correcting the orchestrator, or a sibling correcting itself.*
     a case that starts its own session escapes the group sweep (setsid, set -m), and the watchdog
     cannot count it; scope mode stops the scope by its unit name, which kills by cgroup, so use
     scope mode for such a case.
+
+63. **A printed CPU reading before a start guards nothing, and a wall-clock limit punishes a pause.** Sessions printed the load
+    (98 percent) and started two sim runs in the same command; long proofs had no limit of their own; one host was lost to a
+    fork bomb and seven recycles took a server off ssh for 12 minutes. A `timeout` also keeps counting while its job is frozen
+    by a hold, so a paused job died for time it never ran. Start every proof, sim or probe over a minute through
+    `scripts/job-run.sh`: its own job slots, the throttle's load and memory rule, the hold files read before EACH start (it
+    queues, never fails), jobs of one row start in order and share slots with other rows, a limit that counts RUNNING time
+    only (the clock pauses with a stopped group, a hung running job still dies), a stop file, the capped-run.sh process cap.
+    On a machine hold, stop your own running jobs first (`job-run.sh --pause`), then answer with the count.

@@ -2,6 +2,13 @@
 
 Newest first.
 
+## Unreleased
+
+**One runner for long proofs and sims** (C14 + C34; optional team keys `job_slots`, `job_hold_files`, `job_admit_cmd`)
+- **Added: `scripts/job-run.sh`**, the runner for any proof, sim or probe longer than a minute that is not a gate. Own job slots (`job_slots`, default 2, apart from the gate slots); the throttle's load and memory rule in `scripts/lib-load-check.sh` (pinned equal by parity cases); the hold list (`runtime/hold`, `KIT_JOB_HOLD_FILES` or `job_hold_files:`) read before EACH start; an optional `job_admit_cmd:` (non-zero queues the job); start order by ticket, where a running job never blocks the next job of its row; a time limit that counts RUNNING time only (a stopped group's clock pauses, a hung running job dies at its limit, exit 124); a stop file (exit 130); the `capped-run.sh` process cap (exit 125); rows-and-rate progress after 20 s; results on the caller's machine. `--pause`, `--resume`, `--stop`, `--status` act on the host's jobs.
+- **Added: `capped-run.sh` seam `KIT_CAPPED_PGID_FILE`** (inert unset): writes the command's group id.
+- **Skill text (C34):** `orchestrate` and `orient-read`: on a machine hold, stop your own running jobs first, then answer with the count; `falsify`, the brief template and LESSON 63 name the runner. Mutants: see the header of `tests/job-run.test.sh`.
+
 ## 0.25.3 - 2026-12-24
 
 **Train priority slot, gate waits, a flaky test, and fork-safe probes** (no key, no new setting)

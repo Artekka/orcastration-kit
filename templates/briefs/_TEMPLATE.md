@@ -39,6 +39,7 @@ Files the row may touch (globs ok). Everything else is out of fence: stop and me
 
 The class and command from `ORCHESTRATION.md` → Gate, run from INSIDE the worktree. Expected delta:
 `<stage> +N tests`. Name any extra suites the change needs.
+A proof, sim or probe that runs longer than a minute is not a gate: start it as `bash scripts/job-run.sh --row <ROW> -- <command>` (job slots, load, memory and hold checks, a running-time limit).
 Waits on: <a train | a slot | nothing>   (every "run the gate" line says what it waits on: a train landing, a gate slot, or nothing)
 
 ## Report protocol
