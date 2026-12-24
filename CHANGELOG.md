@@ -2,6 +2,11 @@
 
 Newest first.
 
+## Unreleased
+
+**The recycle live-shell check no longer misses a live shell** (no key, no new setting)
+- **Fixed: `launch_live_shells` (`scripts/lib-launch.sh`) could report a live shell as none,** so `recycle-sibling.sh` went past its refusal and `tests/recycle-safety.test.sh` failed now and then (S1, S2). Three weak points: the shell's identity was `ps -o lstart=`, which follows the wall clock and reads differently after a clock step (now `/proc/<pid>/stat` field 22, `lstart` only without /proc); an empty first look returned at once (now the wait and the second look always run, and a shell the first look missed counts if /proc says it is older than the gap); a missing `ps` etime dropped the shell (with /proc it no longer does). Pinned by new cases S17, S18, S19.
+
 ## 0.25.3 - 2026-12-24
 
 **Train priority slot, gate waits, a flaky test, and fork-safe probes** (no key, no new setting)

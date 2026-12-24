@@ -559,6 +559,18 @@ launch_is_ancestor() {  # <pid>
 # seat's own tool call running this script (a self-recycle), so it is skipped. Subagents run inside the
 # claude process and are invisible here: the retro reply has to say none are running.
 # One look: "<pid> <start time>" for every shell child of the given pids that is not our own ancestor.
+_launch_proc_start() {  # <pid>: the process's own start time, one value for its whole life
+  # /proc/<pid>/stat field 22 (clock ticks since boot), NOT `ps -o lstart=`: ps derives lstart from the wall clock, so a clock
+  # step (WSL does it) or a busy host made the SAME shell read differently between two looks and a live shell looked gone
+  # (ORCA340-2416; gate-throttle.sh proc_start has the same rule). Without /proc (macOS): lstart, or "?" (pid-only match).
+  local s
+  if _launch_use_proc "$1"; then
+    s="$(sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20)"
+    [ -n "$s" ] && { printf '%s' "$s"; return 0; }
+  fi
+  s="$(ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' '_')"
+  printf '%s' "${s:-?}"
+}
 _launch_live_look() {  # <pid>...
   local table p c comm st
   table="$(ps -A -o pid=,ppid=,comm= 2>/dev/null)" || return 0
@@ -567,30 +579,41 @@ _launch_live_look() {  # <pid>...
       comm="$(printf '%s\n' "$table" | awk -v c="$c" '$1 == c { print $3 }')"; comm="${comm##*/}"; comm="${comm#-}"
       case "$comm" in bash|sh|zsh|dash|ksh|fish) ;; *) continue ;; esac
       launch_is_ancestor "$c" && continue
-      st="$(ps -o lstart= -p "$c" 2>/dev/null | tr -s ' ' '_')"
-      printf '%s %s\n' "$c" "${st:-?}"   # no lstart on this ps: pid-only match, never drop the shell
+      printf '%s %s\n' "$c" "$(_launch_proc_start "$c")"
     done
   done
 }
+# Seconds a pid has been running, from /proc and the monotonic uptime (no wall clock); empty when /proc cannot say.
+_launch_age_secs() {  # <pid>
+  _launch_use_proc "$1" || return 0
+  awk -v hz="$(getconf CLK_TCK 2>/dev/null || echo 100)" 'NR == FNR { up = $1; next } { sub(/^.*\) /, ""); n = split($0, f, " "); if (n >= 20) printf "%d", up - f[20] / hz }' \
+    /proc/uptime "/proc/$1/stat" 2>/dev/null || true
+}
 
 launch_live_shells() {  # <pid>...
-  # Two looks, LAUNCH_LIVE_RECHECK seconds apart (default 1.5); a shell counts only if the SAME process (pid
-  # and start time) is there both times. Claude Code runs the statusline as a short-lived `sh -c` child of
-  # claude, so one look caught an idle session's statusline about 6% of the time and refused it. Work worth
-  # protecting (a gate run, a loop) lives far longer than the gap. No shell at the first look = no wait.
-  local first second c st et args
+  # Two looks, LAUNCH_LIVE_RECHECK seconds apart (default 1.5); a shell counts only if it was ALREADY running at the first
+  # look: the SAME process (pid and start time) is in both, or, when the first look missed it, /proc says it is older than the
+  # gap. Claude Code runs the statusline as a short-lived `sh -c` child of claude, so one look caught an idle session's
+  # statusline about 6% of the time and refused it. Work worth protecting (a gate run, a loop) lives far longer than the gap.
+  # The wait always runs: an empty first look is not "no shell", it can be a busy ps (ORCA340-2416).
+  local first second c st et args age gap="${LAUNCH_LIVE_RECHECK:-1.5}"
   first="$(_launch_live_look "$@")"
-  [ -n "$first" ] || return 0
-  sleep "${LAUNCH_LIVE_RECHECK:-1.5}"
+  sleep "$gap"
   second="$(_launch_live_look "$@")"
   while read -r c st; do
     [ -n "$c" ] && [ -n "$st" ] || continue
-    printf '%s\n' "$second" | grep -qxF "$c $st" || continue
-    # gone since the second look: not live, and printing it would leave a bare pid with no time or command
-    et="$(ps -o etime= -p "$c" 2>/dev/null | tr -d ' ')"; [ -n "$et" ] || continue
-    args="$(ps -o args= -p "$c" 2>/dev/null | cut -c1-160)"
+    if ! printf '%s\n' "$first" | grep -qxF "$c $st"; then
+      age="$(_launch_age_secs "$c")"
+      [ -n "$age" ] && [ "$age" -gt "${gap%.*}" ] 2>/dev/null || continue   # not seen at the first look and not old enough
+    fi
+    # With /proc the look just found it, so it is alive: a missing etime must not drop it (ps can fail on a busy host).
+    if _launch_use_proc "$c"; then :; else [ -n "$(ps -o etime= -p "$c" 2>/dev/null | tr -d ' ')" ] || continue; fi
+    et="$(ps -o etime= -p "$c" 2>/dev/null | tr -d ' ')"
+    [ -n "$et" ] || { age="$(_launch_age_secs "$c")"; et="${age:-?}s"; }
+    if _launch_use_proc "$c"; then args="$(tr '\0' ' ' < "/proc/$c/cmdline" 2>/dev/null | cut -c1-160)"
+    else args="$(ps -o args= -p "$c" 2>/dev/null | cut -c1-160)"; fi
     printf '%s %s %s\n' "$c" "$et" "${args:-?}"
-  done <<< "$first"
+  done <<< "$second"
 }
 
 # SIGTERM the named pids and nothing else. Each pid was resolved earlier (a few seconds to a minute ago: the live

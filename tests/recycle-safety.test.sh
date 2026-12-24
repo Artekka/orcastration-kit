@@ -103,7 +103,8 @@ wait_for "fake claude gone" bash -c "! pgrep -f '^claude --name ${n}( |\$)'"
 
 # S7. launch_live_shells in isolation, with a fake `ps` that serves one process table per look. Pins what S6
 #     cannot see from outside: a shell counts only if the SAME process (pid + start time) is there at both
-#     looks, a shell that vanished is never printed as a bare pid, and a clean first look does not wait.
+#     looks (the pids here are fake, so LAUNCH_NO_PROC=1 keeps /proc out of it), a shell that vanished is never printed as a bare
+#     pid, and an empty first look still waits and looks again (ORCA340-2416).
 S7="$(mktemp -d)"; PIDS+=()
 cat > "$S7/drv.sh" <<'DRV'
 . "$LIB"
@@ -121,7 +122,7 @@ launch_live_shells 100
 DRV
 s7() {  # <name> → output of launch_live_shells for the files currently in $S7
   echo 0 > "$S7/n"; rm -f "$S7/slept"
-  LIB="$ROOT/scripts/lib-launch.sh" S7="$S7" bash "$S7/drv.sh" 2>&1
+  LAUNCH_NO_PROC=1 LIB="$ROOT/scripts/lib-launch.sh" S7="$S7" bash "$S7/drv.sh" 2>&1
 }
 s7reset() { rm -f "$S7"/table.* "$S7"/lstart.* "$S7"/etime.* "$S7"/args.*; }
 s7live() {  # a shell 200 under pid 100 at both looks, same start time
@@ -140,7 +141,7 @@ s7live; rm -f "$S7/etime.200"
 eq "S7 a shell gone at print time prints nothing, not a bare pid" "" "$(s7)"
 s7reset; echo "300 100 node" > "$S7/table.1"
 eq "S7 no shell at the first look: nothing" "" "$(s7)"
-[ ! -e "$S7/slept" ] && ok || bad "S7 waited although the first look was empty"
+[ -e "$S7/slept" ] && ok || bad "S7 returned at an empty first look (the second look must still run)"
 s7live; rm -f "$S7"/lstart.*
 eq "S7 a ps without lstart falls back to a pid-only match (never drops the shell)" "200 01:23 bash gate.sh --all" "$(s7)"
 rm -rf "$S7"
