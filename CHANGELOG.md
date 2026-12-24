@@ -2,6 +2,17 @@
 
 Newest first.
 
+## 0.25.1 - 2026-12-23
+
+**The disk sweep reads a project's own board and briefs** (two new keys; no key = no change; they take effect only where a project sets them)
+- **Added: `sweep_keep_sources: <path>, <path>` in the team block.** Board files and brief folders in the repo, read from origin's default branch. A worktree is kept while an open board line, or a brief whose row is open on a board, names its branch, its folder name or its full path. Before, the sweep read only `docs/orchestration/AGENT_BOARD.md` and matched only an unmerged branch, so a project with its own board and per-row briefs lost worktrees that a parked row still used once they sat idle 14 days. Set, the key replaces the default board and also keeps merged and detached worktrees.
+- **Whole words only.** A name must stand alone in the text (a space, slash, backtick or punctuation on both sides): `c9` is not found inside `abc9x`. A folder name of letters only (`tree`, `main`, `sim`) is also an English word, so it counts only with its parent folder in front (`work/tree`), as the branch, or as the full path. A name with a digit, hyphen or underscore keeps the plain match.
+- **A brief counts only while its row is open.** The row id is the brief's file name; it must be on an open board line (not DONE, ON MAIN, MERGED, SHIPPED or a check mark). Old briefs are never deleted, so without this they would keep every worktree for ever.
+- **A key that cannot be used keeps every worktree** and prints one line saying why: a path that is not on origin's default branch, a path with `..`, a leading `/` or a glob, an empty entry, or a list of brief folders with no board file.
+- **Added: `sweep_idle_days: <3 to 365>`** (default 14): the idle age for unmerged, detached and dirty worktrees. A merged, clean worktree keeps its 2 days. A bad value is ignored with one line.
+- **Added: a count line.** The run output, the report's head and the session-start message say `worktrees: N removed` (or `would be removed`).
+- Template and README document both keys. Tests: `tests/disk-sweep.test.sh`, each new rule has a mutant that goes red.
+
 ## 0.25.0 - 2026-12-22
 
 **Rebuildable cache folders per project** (one new key; no key = no change)
