@@ -563,6 +563,7 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
   if [ -n "$cpus" ]; then printf '#mask=%x\n' $(( (1 << (${cpus#0-} + 1)) - 1 )) > "$dm_confined"; else : > "$dm_confined"; fi
   (
     exec 9>&- </dev/null >/dev/null 2>&1
+    succ_owns() { local o; o="$(sed -n 's/^pid=//p' "$dm_active" 2>/dev/null)"; [ -n "$o" ] && [ "$o" != "$me" ]; }
     until [ -f "$dm_active" ]; do sleep 0.1; [ -d "/proc/$me" ] || exit 0; done
     while :; do
       cur_owner="$(sed -n 's/^pid=//p' "$dm_active" 2>/dev/null)"
@@ -570,8 +571,12 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
       # not restore (that deletes the successor's confined list) or delete the successor's active file.
       [ -n "$cur_owner" ] && [ "$cur_owner" != "$me" ] && exit 0
       if [ "$(proc_start "$me")" != "$mystart" ] || [ "$cur_owner" != "$me" ]; then
-        # owner died (no trap ran) or deploy mode ended: give everything back, drop a dead owner's state
+        # owner died (no trap ran) or deploy mode ended: give everything back, drop a dead owner's state. The read above can be
+        # stale (this monitor may have been paused since it): ask again right before each write, so a successor that wrote its own
+        # state in between is never restored over or deleted (it flaked 2 runs in 20 on the first fix).
+        succ_owns && exit 0
         dm_restore
+        succ_owns && exit 0
         [ -d "/proc/$me" ] || rm -f "$dm_active"
         exit 0
       fi
