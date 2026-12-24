@@ -32,10 +32,11 @@ if [ -n "$root" ] && [ -f "$root/scripts/lib-disk-sweep-launch.sh" ] && [ -f "$r
     if [ -f "$kh/disk-sweep/unseen-report" ]; then
       rep="$(head -n1 "$kh/disk-sweep/unseen-report" 2>/dev/null)"; mode="$(sed -n 2p "$kh/disk-sweep/unseen-report" 2>/dev/null)"
       mv -f "$kh/disk-sweep/unseen-report" "$kh/disk-sweep/seen-report" 2>/dev/null || rm -f "$kh/disk-sweep/unseen-report"
+      wt="$(sed -n 's/^worktrees: //p' "$rep" 2>/dev/null | head -n1)"; [ -n "$wt" ] && wt=" Worktrees: $wt."
       if [ "$mode" = --dry-run ]; then
-        m="Disk sweep: its first run was a dry run and removed nothing. Report: $rep. From the next run it removes what such a report lists (idle merged worktrees, old build output, browser leftovers; dirty work is saved first). Turn it off: $off"
+        m="Disk sweep: its first run was a dry run and removed nothing. Report: $rep.$wt From the next run it removes what such a report lists (idle merged worktrees, old build output, browser leftovers; dirty work is saved first). Turn it off: $off"
       else
-        m="Disk sweep: some items need a decision. Report: $rep. Turn the sweep off: $off"
+        m="Disk sweep: some items need a decision. Report: $rep.$wt Turn the sweep off: $off"
       fi
     fi
     disk_sweep_launch_if_due "$top" >/dev/null 2>&1; rc=$?

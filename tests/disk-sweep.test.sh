@@ -135,6 +135,106 @@ has "an open board line that names an UNMERGED branch keeps the tree" "the board
 gone "r1 (726 item 9): an open line does not keep a tree whose tip is on main" "$a"
 gone "a DONE line does not keep the tree" "$b"
 
+# ── B2. a project's own keep sources (`sweep_keep_sources:`) and idle age (`sweep_idle_days:`) ─────────────────────────────────────
+# docs FILE... : write the team block (first arg, may be empty) and the other args as FILE=CONTENT pairs, commit, push, fetch.
+docs() {
+  local blk="$1" kv f c; shift
+  G -C "$SB/work" fetch -q origin; G -C "$SB/work" merge -q --ff-only origin/main   # merged trees moved origin/main on
+  mkdir -p "$SB/work/docs/orchestration/briefs"; : > "$SB/work/docs/orchestration/briefs/.gitkeep"   # git tracks no empty folder
+  printf '# team\n%s\n' "$blk" > "$SB/work/docs/orchestration/ORCHESTRATION.md"
+  for kv in "$@"; do f=${kv%%=*}; c=${kv#*=}; mkdir -p "$(dirname "$SB/work/$f")"; printf '%b\n' "$c" > "$SB/work/$f"; done
+  G -C "$SB/work" add docs; G -C "$SB/work" commit -q -m docs; G -C "$SB/work" push -q origin main; G -C "$SB/work" fetch -q origin
+}
+# unm NAME DAYS: an unmerged branch tree, pushed (origin has the same tip), clean, idle DAYS days: rule a removes it unless kept.
+unm() { tree "$1" 0 "$2"; commit_in "$TREE"; G -C "$TREE" push -q origin "$1"; G -C "$SB/work" fetch -q origin; age "$TREE" "$2"; }
+KS='sweep_keep_sources: docs/orchestration/BL_BOARD.md, docs/orchestration/briefs'
+# 1. a custom board file keeps the tree it names (an open line), and ignores the default board
+sandbox; unm s2/a 15; a="$TREE"; unm s2/b 15; b="$TREE"
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED builder on s2/a\n✅ ROW-2 DONE s2/b'
+out="$(ds -- --apply)"
+has "a custom board source: an open line names the branch, the tree is kept" "the project's board or briefs name it" "$out"; there "the named tree stays" "$a"
+has "the keep line says which token named the tree and where" "s2/a on an open board line" "$out"
+gone "a custom board source: a DONE line does not keep the tree" "$b"
+# 2. no key: today's behavior (the default board only); a custom board file is not read
+sandbox; unm s2/a 15; a="$TREE"
+docs "" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED builder on s2/a'
+out="$(ds -- --apply)"; gone "no key: a board other than AGENT_BOARD.md keeps nothing (today's behavior)" "$a"
+sandbox; unm s2/a 15; a="$TREE"
+docs "" 'docs/orchestration/AGENT_BOARD.md=🔨 ROW-1 CLAIMED builder on s2/a'
+out="$(ds -- --apply)"; there "no key: the default board still keeps an unmerged named tree" "$a"
+# 3. a brief folder keeps a tree only while its row is open on a board source
+sandbox; unm s2/a 15; a="$TREE"; unm s2/b 15; b="$TREE"; unm s2/c 15; c="$TREE"
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-7 CLAIMED builder\n✅ ROW-8 DONE merged' \
+  "docs/orchestration/briefs/ROW-7.md=Work in the tree s2-a for this row." \
+  "docs/orchestration/briefs/ROW-8.md=Work in the tree s2-b for this row." \
+  "docs/orchestration/briefs/ROW-9.md=Work in the tree s2-c for this row."
+out="$(ds -- --apply)"
+there "a tree named in a brief whose row is open on the board is kept" "$a"
+has "the keep line says the brief of an open row named it" "s2-a in a brief of an open row" "$out"
+gone "a tree named only in a brief whose row is DONE is NOT kept" "$b"
+gone "a tree named only in a brief whose row is on no board line is NOT kept" "$c"
+# 4. whole tokens only: a short folder name inside other text keeps nothing; bounded by space, slash, backtick or punctuation it does
+sandbox; unm c9 15; a="$TREE"
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED abc9x c9b c9-2 s2-c9 xc9 c99 .c9 c9.md'
+out="$(ds -- --apply)"; gone "a short name (c9) inside other text does not keep a tree" "$a"
+for txt in 'work in c9 now' 'tree `c9`' 'see (c9).' 'in worktrees/c9/sub' 'see c9, next'; do
+  sandbox; unm c9 15; a="$TREE"; docs "$KS" "docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED $txt"
+  out="$(ds -- --apply)"; there "the whole token c9 keeps the tree ($txt)" "$a"
+done
+sandbox; unm s2/zz 15; a="$TREE"; docs "$KS" "docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED folder $a is mine"
+out="$(ds -- --apply)"; there "the full path of the tree keeps it" "$a"
+# 4b. a folder name of letters only is a plain word: bare "tree" in prose keeps nothing; with its parent folder, or the full path, it does
+sandbox; mkdir -p "$SB/obl1177"; d="$SB/obl1177/tree"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED the tree is mine, main tip, sim head'
+out="$(ds -- --apply)"; gone "a bare word (tree) on an open line keeps a letters-only folder name nothing" "$d"
+sandbox; mkdir -p "$SB/obl1177"; d="$SB/obl1177/tree"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED work in obl1177/tree now'
+out="$(ds -- --apply)"; there "parent/folder (obl1177/tree) keeps a letters-only folder name" "$d"
+has "the keep line names the parent/folder token" "obl1177/tree on an open board line" "$out"
+sandbox; mkdir -p "$SB/obl1177"; d="$SB/obl1177/tree"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" "docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED path $d here"
+out="$(ds -- --apply)"; there "the full path keeps a letters-only folder name" "$d"
+sandbox; mkdir -p "$SB/other"; d="$SB/other/tree"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED work in obl1177/tree now'
+out="$(ds -- --apply)"; gone "a different parent folder (obl1177/tree for other/tree) keeps nothing" "$d"
+sandbox; d="$SB/bl2-720"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED work in bl2-720 now'
+out="$(ds -- --apply)"; there "a name with a digit and hyphen keeps the plain whole-token match" "$d"
+sandbox; d="$SB/a3"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED work in a3 now'
+out="$(ds -- --apply)"; there "a name with a digit (a3) keeps the plain whole-token match" "$d"
+# 5. a merged, clean tree not named still goes at 2 days; a detached tree on main named by folder is kept
+sandbox; tree s2/m 1; m="$TREE"; d="$SB/det-keep"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED sim in det-keep'; age "$m" 3; age "$d" 3
+out="$(ds -- --apply)"; gone "with the key set, a merged clean tree that is not named goes at 2 days" "$m"
+there "with the key set, a detached tree named by its folder is kept" "$d"
+# 6. a source that cannot be read, or a bad key value: every tree is kept, with one line saying why
+sandbox; unm s2/a 15; a="$TREE"; docs 'sweep_keep_sources: docs/orchestration/NOPE.md'
+out="$(ds -- --apply)"; has "an unreadable source says so" "sweep_keep_sources" "$out"; there "an unreadable source keeps every tree" "$a"
+sandbox; unm s2/a 15; a="$TREE"; docs 'sweep_keep_sources: ../outside.md'
+out="$(ds -- --apply)"; has "a bad source path says so" "sweep_keep_sources" "$out"; there "a bad source path keeps every tree" "$a"
+sandbox; unm s2/a 15; a="$TREE"; docs 'sweep_keep_sources: docs/orchestration/briefs'
+out="$(ds -- --apply)"; has "a list of brief folders only says there is no board file" "no board file" "$out"; there "a brief-only list keeps every tree" "$a"
+# the default idle age is exactly 14 days (rule b: unmerged, clean, origin has the same tip; no Docker in the path)
+sandbox; unm s2/a 13; a="$TREE"; unm s2/b 14; b="$TREE"
+out="$(ds -- --apply)"; there "default idle age: a tree idle 13 days is not removed" "$a"; gone "default idle age: a tree idle 14 days is removed (rule a)" "$b"
+sandbox; d="$SB/det13"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; commit_in "$d"; age "$d" 13; d2="$SB/det14"; G -C "$SB/work" worktree add -q --detach "$d2" origin/main; commit_in "$d2"; age "$d2" 14
+out="$(ds -- --apply)"; there "rule b (detached, no remote has the commit): idle 13 days stays" "$d"; gone "rule b: idle 14 days goes" "$d2"
+# 7. sweep_idle_days: the age of rules a, b, c and d; rule a (merged, 2 days) is not moved
+sandbox; unm s2/a 20; a="$TREE"; unm s2/b 31; b="$TREE"; tree s2/m 1; m="$TREE"; age "$m" 3
+docs 'sweep_idle_days: 30'
+out="$(ds -- --apply)"; there "sweep_idle_days: 30 keeps a tree idle 20 days" "$a"; gone "sweep_idle_days: 30 removes a tree idle 31 days" "$b"
+gone "sweep_idle_days does not move the 2-day rule for a merged tree" "$m"
+sandbox; unm s2/a 20; a="$TREE"; docs 'sweep_idle_days: abc'
+out="$(ds -- --apply)"; has "a bad sweep_idle_days says so" "sweep_idle_days" "$out"; gone "a bad sweep_idle_days falls back to 14 days" "$a"
+sandbox; unm s2/a 20; a="$TREE"; docs 'sweep_idle_days: 1'
+out="$(ds -- --apply)"; has "sweep_idle_days under 3 is refused" "sweep_idle_days" "$out"; gone "sweep_idle_days under 3 falls back to 14 days" "$a"
+# 8. the count line: how many trees go, in the run's output and the report's head
+sandbox; unm s2/a 15; unm s2/b 15; docs ""
+out="$(ds)"; has "a dry run prints how many worktrees it would remove" "worktrees: 2 would be removed" "$out"
+r="$(ls "$SB/reports"/*dry-run.txt | head -1)"; has "the report head carries the count" "worktrees: 2 would be removed" "$(head -8 "$r")"
+out="$(ds -- --apply)"; has "an apply run prints how many worktrees it removed" "worktrees: 2 removed" "$out"
+
 # ── C. unmerged branches (rule a: 14 days, clean, origin has the SAME tip) ─────────────────────────────────────────────────────
 sandbox; tree s1/a 0; a="$TREE"; commit_in "$a"; G -C "$a" push -q origin s1/a; G -C "$SB/work" fetch -q origin; age "$a" 15
 out="$(ds -- --apply)"; has "rule a removes the folder" "rule a" "$out"; gone "an unmerged clean tree, 15 days idle, origin same tip, is removed" "$a"; branch_stays s1/a
@@ -423,7 +523,9 @@ out="$(hk FAKE_FREE_GB=30)"; eq "under the floor, but a sweep started under an h
 : > "$SB/launch.log"; touch "$(KH)/disk-sweep.off"; rm -f "$(STAMP)"
 out="$(hk)"; eq "off: no launch" "" "$(cat "$SB/launch.log")"; rm -f "$(KH)/disk-sweep.off"
 mkdir -p "$(KH)/disk-sweep"; printf '%s\n' "$SB/reports/2026-11-25-dry-run.txt" > "$(KH)/disk-sweep/unseen-report"; date +%s > "$(STAMP)"
+printf 'disk-sweep header\nworktrees: 7 would be removed\n' > "$SB/reports/2026-11-25-dry-run.txt"
 out="$(hk)"; json_ok "$out"; yes_ "the report message is valid JSON" $?
+has "the session start message says how many worktrees the sweep removes" "Worktrees: 7 would be removed." "$out"
 has "the next session start shows the first report" "2026-11-25-dry-run.txt" "$out"; has "the report message is shown to the user" "systemMessage" "$out"
 gone "the report is shown once" "$(KH)/disk-sweep/unseen-report"
 # the stamp is per project: a fresh sweep of one project does not hold back another project's
@@ -452,7 +554,7 @@ out="$(cd "$SB/work" && env HOME="$SB/home" KIT_DF_BIN="$FDF" KIT_SWEEP_DF="$FDF
 eq "the guard in a repo that did not opt in starts nothing" "" "$(cat "$SB/launch.log")"
 
 # ── N. docs and version pins ───────────────────────────────────────────────────────────────────────────────────────────────────
-grep -q '"version": "0.25.0"' "$ROOT/.claude-plugin/plugin.json" && ok || bad "plugin.json is not 0.25.0"
+grep -q '"version": "0.25.1"' "$ROOT/.claude-plugin/plugin.json" && ok || bad "plugin.json is not 0.25.1"
 first="$(grep -m1 -A3 '^## 0\.18\.0' "$ROOT/CHANGELOG.md")"   # the 0.18.0 entry itself, not whatever release is newest (newer releases sit above it)
 has "the CHANGELOG has a 0.18.0 entry" "0.18.0" "$first"
 has "the CHANGELOG's first line says what the kit removes by itself" "removes idle merged worktrees" "$first"

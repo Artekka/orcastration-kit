@@ -229,6 +229,7 @@ available memory decides whether it may start.
 
 ## What's new
 
+v0.25.1: the disk sweep reads a project's own board and briefs: `sweep_keep_sources:` lists board files and brief folders (a worktree is kept while an open line, or a brief whose row is open, names it), `sweep_idle_days:` sets the idle age (default 14), and every report says how many worktrees it removed. Both keys are optional and take effect only where a project sets them.
 v0.25.0: rebuildable cache folders: `rebuildable_dirs: .godot, .import` in the team block tells `retro-worktrees.sh` and `disk-sweep.sh` that a project's own caches (a Godot import cache, say) are rebuildable output like `node_modules`, so a merged, clean, idle worktree that holds only them is removed. No key keeps today's behavior; a bad value is ignored with one warning. See CHANGELOG.
 v0.24.0: per-project context marks: `context_marks: 500k/600k` in the team block moves the 1M report / hand-over marks of one project (the guard and `ctx-fill.py` read it; no key keeps 350K / 400K; a bad value is ignored with one warning). See CHANGELOG.
 v0.23.0: cleanup and sweeps: `branch-ledger.sh` (every unmerged pushed branch has a state, or it shows in the seat's poll; `drop` is the logged way out), a test temp class in the disk sweep, empty worktrees kept for 24 h, the optional `mem-logger.sh` and WSL memory notes; on WSL with tmux the team opens in tmux; four new safety hooks (bash rules, ask-seat-only, write rules, launch load); stricter discard, pkill and git guards; nightly reports for stopped and died runs; seat-merge regenerates listed generated files. See CHANGELOG.
@@ -352,6 +353,11 @@ starts `scripts/disk-sweep-cron.sh` in the background at most once a day, and `g
 space is under the floor (`KIT_SWEEP_FLOOR_GB`, or `disk_sweep_floor_gb:` in the team block, default 50 GB). It runs at low
 priority, one sweep per machine at a time, and never makes a session start wait. A running gate does not stop it: its keep
 rules protect anything in use.
+
+A project that keeps its own board and briefs can tell the sweep where to look: `sweep_keep_sources:` in the team block lists board
+files and brief folders (a worktree is kept while an open board line, or a brief whose row is open, names its branch, folder or path),
+and `sweep_idle_days:` sets the idle age for unmerged, detached and dirty worktrees (default 14). Both are optional; no key = no change.
+Every report states how many worktrees it removed or would remove (`worktrees: N removed`).
 
 - **The first run for each project is a dry run.** The next session start shows its report. From the second run it removes.
 - **Turn it off:** `bash <kit>/scripts/disk-sweep.sh --off` (on again: `--on`; `--status` shows which).

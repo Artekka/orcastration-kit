@@ -161,6 +161,20 @@ is_protected() {  # $1 path → 0 when it is under a KIT_SWEEP_PROTECTED entry
 [ "$dry" = 1 ] && out "DRY RUN: nothing is changed (pass --apply to remove)"
 [ "$urgent" = 1 ] && out "urgent: worktree age 1 day$( [ "$auto_urgent" = 1 ] && printf ' (the disk is %s%% used)' "$pct")"
 
+# ── the project's own settings (team block of docs/orchestration/ORCHESTRATION.md in the main checkout; no key = today's behavior) ──
+# team_key <name>: the value of the first uncommented `<name>:` line, a trailing `# comment` and a CR cut.
+team_key() {
+  local v
+  v=$(sed -n "s/^[[:space:]]*$1:[[:space:]]*\([^#]*\).*\$/\1/p" "$MAIN/docs/orchestration/ORCHESTRATION.md" 2>/dev/null | head -n1 | tr -d '\r')
+  printf '%s' "${v%"${v##*[![:space:]]}"}"
+}
+# sweep_idle_days: the idle age of rules b, c and d (default 14). 3 to 365; anything else is refused with one line and 14 stays.
+v=$(team_key sweep_idle_days)
+if [ -n "$v" ]; then
+  if [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 3 ] && [ "$v" -le 365 ]; then IDLE_DAYS=$v
+  else out "sweep_idle_days: '$v' is not a whole number from 3 to 365; the key is ignored and the idle age stays $IDLE_DAYS days"; fi
+fi
+
 # ── live processes: one snapshot of every cwd, open file and command line ──────────────────────────────────────────────────
 HELD="$RUN_TMP/held"; : > "$HELD"; held_ok=1
 if [ "${KIT_SWEEP_PROC_CHECK:-}" = none ]; then   # test seam: a machine with neither /proc nor lsof
@@ -206,6 +220,72 @@ board_names() {  # $1 branch → 0 when an open board line names it as a whole w
   [ "$board_ok" = 1 ] && [ -n "$1" ] || return 1
   re=$(printf '%s' "$1" | sed 's/[][\.*^$+?(){}|/]/\\&/g')
   grep -Eq "(^|[^A-Za-z0-9/_.-])$re(\$|[^A-Za-z0-9/_-])" "$BOARD.open"
+}
+
+# sweep_keep_sources: the project's own list of board files and brief folders (paths in the repo, read from origin's default branch,
+# comma separated). With the key set it REPLACES the default board: a tree is kept when an OPEN line of a board file, or a brief whose
+# row is open on one, names the tree as a whole token (its branch, its folder name or its full path; see tok_in). A brief folder's
+# files are named <ROW>.md; a brief counts only while its row id is on an open board line (the same DONE / ON MAIN / MERGED /
+# SHIPPED / check-mark filter as the default board), because old briefs are never deleted. It keeps merged and detached trees too:
+# a parked row's tree is not on a live process, and a branch may be on main. A key that cannot be used keeps EVERY tree.
+SRC_CUSTOM=0; SRC_FAIL=""; SRC_OPEN="$RUN_TMP/src.open"; SRC_BRIEFS="$RUN_TMP/src.briefs"; : > "$SRC_OPEN"; : > "$SRC_BRIEFS"
+tok_in() {  # $1 token, $2 file → 0 when the token stands alone in a line: not inside a longer name (letter, digit, _ - and a leading .)
+  local re
+  re=$(printf '%s' "$1" | sed 's/[][\.*^$+?(){}|/]/\\&/g')
+  grep -Eq "(^|[^A-Za-z0-9_.-])${re}(\$|[^A-Za-z0-9_.-]|\\.(\$|[^A-Za-z0-9_.-]))" "$2"
+}
+load_sources() {
+  local raw part e kind files="" dirs="" f row n=0 parts=()
+  raw=$(team_key sweep_keep_sources); [ -n "$raw" ] || return 0
+  SRC_CUSTOM=1
+  if [ "$origin_ok" != 1 ]; then SRC_FAIL="origin cannot be read"; return 0; fi
+  case "$raw" in *,|,*|*,,*) SRC_FAIL="an empty entry in '$raw'"; return 0 ;; esac
+  IFS=, read -ra parts <<< "$raw"
+  for part in "${parts[@]}"; do
+    e=${part#"${part%%[![:space:]]*}"}; e=${e%"${e##*[![:space:]]}"}; e=${e%/}
+    if ! [[ "$e" =~ ^[A-Za-z0-9_.][A-Za-z0-9_./-]*$ ]] || [[ "$e" == *..* ]] || [[ "$e" == .git || "$e" == .git/* ]]; then
+      SRC_FAIL="'$e' is not a plain path inside the repo (letters, digits, . _ - /; no .., no glob, no leading /)"; return 0
+    fi
+    kind=$(git cat-file -t "$DEF:$e" 2>/dev/null)
+    case "$kind" in
+      blob) files="$files$e"$'\n' ;;
+      tree) dirs="$dirs$e"$'\n' ;;
+      *) SRC_FAIL="'$e' is not on $DEF"; return 0 ;;
+    esac
+  done
+  # a brief counts only while its row is open on a board FILE: a list of brief folders alone would keep nothing, and say nothing
+  if [ -z "$files" ]; then SRC_FAIL="the list has no board file, only brief folders (a brief counts only while its row is open on a board)"; return 0; fi
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    git show "$DEF:$e" 2>/dev/null | grep -Eiv 'DONE|ON MAIN|MERGED|SHIPPED|✅' >> "$SRC_OPEN"
+  done <<< "$files"
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    while IFS= read -r f; do
+      case "$f" in *.md) ;; *) continue ;; esac
+      row=$(basename "$f" .md)
+      if tok_in "$row" "$SRC_OPEN"; then git show "$DEF:$f" >> "$SRC_BRIEFS" 2>/dev/null; n=$((n + 1)); fi
+    done < <(git ls-tree -r --name-only "$DEF" -- "$e/" 2>/dev/null)
+  done <<< "$dirs"
+  return 0
+}
+load_sources
+[ -n "$SRC_FAIL" ] && out "sweep_keep_sources: $SRC_FAIL; every worktree is kept"
+NAMED_BY=""
+# names_tree <path> <branch>: 0 when an open source line or an open brief names the tree; NAMED_BY says which token and where.
+# Tokens: the branch, the folder name, the full path. A folder name of LETTERS ONLY (tip, main, tree, sim) is also a plain English
+# word, so prose would keep the tree for ever: it counts only with its parent folder in front (obl1177/tree), as the branch, or as
+# the full path. A name with a digit, hyphen or underscore (bl2-720, a3) keeps the plain whole-token match.
+names_tree() {
+  local t base parent
+  base=$(basename "$1"); parent=$(basename "$(dirname "$1")")
+  if [[ "$base" =~ ^[A-Za-z]+$ ]]; then base="$parent/$base"; fi
+  for t in "$2" "$base" "$1"; do
+    [ "${#t}" -ge 2 ] || continue
+    if tok_in "$t" "$SRC_OPEN"; then NAMED_BY="$t on an open board line"; return 0; fi
+    if tok_in "$t" "$SRC_BRIEFS"; then NAMED_BY="$t in a brief of an open row"; return 0; fi
+  done
+  return 1
 }
 
 # with_timeout <seconds> <cmd...>: a hung program (a Docker daemon that accepts and never answers) cannot hold the sweep, and so
@@ -439,7 +519,10 @@ wt_one() {  # $1 path, $2 branch ("" = detached), $3 locked ("1" or "")
   if [ "$origin_ok" != 1 ]; then keep worktrees "$p" "origin cannot be read"; return; fi
   # an open board line keeps only an UNMERGED tree: a tip on the default branch loses no commit, and a stale open line kept such
   # trees for weeks in the source project (50 GB). The blocker, age, process and compose keeps still apply to merged trees.
-  if [ -n "$br" ] && ! git merge-base --is-ancestor "refs/heads/$br" "$DEF" 2>/dev/null && board_names "$br"; then
+  if [ "$SRC_CUSTOM" = 1 ]; then
+    if [ -n "$SRC_FAIL" ]; then keep worktrees "$p" "sweep_keep_sources cannot be used ($SRC_FAIL)"; return; fi
+    if names_tree "$p" "$br"; then keep worktrees "$p" "the project's board or briefs name it (sweep_keep_sources: $NAMED_BY)"; return; fi
+  elif [ -n "$br" ] && ! git merge-base --is-ancestor "refs/heads/$br" "$DEF" 2>/dev/null && board_names "$br"; then
     keep worktrees "$p" "the board names it (an open line names branch $br)"; return
   fi
   if is_protected "$p"; then keep worktrees "$p" "a protected path"; return; fi
@@ -648,6 +731,8 @@ report="$REPORT_DIR/$stamp$( [ "$dry" = 1 ] && printf -- '-dry-run').txt"
 freed_line=$(awk -F'\t' '{s[$1]+=$2; t+=$2} END { n=0; for (k in s) { printf "%s%s %d MB", (n++ ? ", " : ""), k, s[k]/1024 }; if (n == 0) printf "nothing"; printf " (total %d MB)", t/1024 }' "$FREED")
 kept_line=$(sort "$KEPT" | uniq -c | sort -rn | awk '{c=$1; $1=""; sub(/^ /,""); printf "%s%d %s", (n++ ? "; " : ""), c, $0} END { if (n == 0) printf "nothing" }')
 nd=$(wc -l < "$DECIDE" | tr -d ' ')
+wt_n=$(awk -F'\t' '$1 == "worktrees"' "$FREED" | wc -l | tr -d ' ')
+wt_line="worktrees: $wt_n $( [ "$dry" = 1 ] && echo "would be removed" || echo removed )"
 saved_line=$(awk -F'\t' -v days="$SAVE_DAYS" -v d="$(date -v+${SAVE_DAYS}d +%Y-%m-%d 2>/dev/null || date -d "+$SAVE_DAYS days" +%Y-%m-%d 2>/dev/null)" \
   '{n++; t+=$2} END { printf "saved bundles this run: %d, %d MB, in %s; each is removed after %d days (these after %s)", n, t/1024, "'"$SAVE_DIR"'", days, d }' "$SAVED")
 {
@@ -656,6 +741,7 @@ saved_line=$(awk -F'\t' -v days="$SAVE_DAYS" -v d="$(date -v+${SAVE_DAYS}d +%Y-%
   echo "freed$( [ "$dry" = 1 ] && echo " (would free)"): $freed_line"
   echo "kept: $kept_line"
   echo "needs a decision: $nd$( [ "$nd" -gt 0 ] && echo " (listed below; the orchestrator empties this list)")"
+  echo "$wt_line"
   echo "$saved_line"
   echo
   if [ "$nd" -gt 0 ]; then echo "## needs a decision"; cat "$DECIDE"; echo; fi
@@ -665,6 +751,7 @@ saved_line=$(awk -F'\t' -v days="$SAVE_DAYS" -v d="$(date -v+${SAVE_DAYS}d +%Y-%
 out "free before $(gb "$free_before") GB, after $(gb "$free_after") GB"
 out "freed$( [ "$dry" = 1 ] && echo " (would free)"): $freed_line"
 out "kept: $kept_line"
+out "$wt_line"
 [ "$nd" -gt 0 ] && out "needs a decision: $nd (see the report)"
 echo "disk-sweep: report $report"
 exit 0
