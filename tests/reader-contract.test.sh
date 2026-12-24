@@ -66,7 +66,7 @@ has "the history contract is printed" "READ PASS DERIVED" "$OUT"
 has "the backtick-led output spec is printed" '`Tests 49 passed`' "$OUT"
 run "$READER" --check C-7; [ "$RC" = 0 ] && ok || bad "--check on history text: exit $RC, want 0"
 
-# 3b. the 57 forms (the READ's 33 probes, then the calibration's: the colon form "Gate: GREEN|RED" refuses only when GREEN or RED ends the line or is followed by ( [ at full on scoped or a sha; the instruction "Gate: RED and mid-row" passes; a numbered acceptance item "5. Gate green; ..." passes, a numbered "1. VERDICT: PASS" refuses): R = refused, P = passes on purpose. Each form is a one-line local brief;
+# 3b. the 59 forms (the READ's 33 probes, then the calibration's: the colon form "Gate: GREEN|RED" refuses only when GREEN or RED ends the line or is followed by ( [ at full on scoped or a sha; the instruction "Gate: RED and mid-row" passes; a numbered acceptance item "5. Gate green; ..." passes, a numbered "1. VERDICT: PASS" refuses): R = refused, P = passes on purpose. Each form is a one-line local brief;
 #     a refused form carries a payload word that must be absent from BOTH modes' output.
 PD="$READER/docs/orchestration/briefs"; mkdir -p "$PD"
 forms=(
@@ -79,7 +79,7 @@ forms=(
  'R|**GATE GREEN** `abc1234` (from the worktree)' 'R|**Verdict:** the analysis holds'
  'P|`Tests 49 passed` is the output spec' 'P|The row got READ PASS DERIVED from Vali6.' 'P|Run it, then say RULER or VERDICT: in the report.'
  'P|READ: PASS (DERIVED)' 'P|- Gate: RED and mid-row, run the touched files directly; GREEN-FINAL, one full gate' 'P|Gate: GREEN-FINAL, one full gate through the throttle' 'P|2. Then say VERDICT: in the report.' 'P|5. Gate green; `FLOW SMOKE PASS` and `ADMIN CHECK PASS` still print.' 'P|6. Gate GREEN at GREEN-FINAL; every new guard falsified.' 'P|3. Verdict: (a) the release covers no more board than live, or only the grip moved'
- 'R|GATE: GREEN' 'R|Gate: GREEN full at 4a4d7e2f2d on the gate server' 'R|- Gate: GREEN 4a4d7e2f2d' 'R|Gate: RED scoped to the touched files' 'R|Gate: GREEN (repo-unit 149)' 'R|Gate: RED [diff-pins]' 'R|Gate: RED'
+ 'R|GATE: GREEN' 'R|Gate: GREEN full at 4a4d7e2f2d on the gate server' 'R|- Gate: GREEN 4a4d7e2f2d' 'R|Gate: RED scoped to the touched files' 'R|Gate: GREEN (repo-unit 149)' 'R|Gate: RED [diff-pins]' 'R|Gate: GREEN at the tip' 'R|Gate: RED on the gate server' 'R|Gate: RED'
  'R|Tests  1 failed | 48 passed (49)' 'R|Test Files  1 failed (1)' 'R|1. VERDICT: PASS' 'R|1) Verdict: DEVIATES' 'R|+ VERDICT: PASS' 'R|*Verdict*: PASS' 'R|**Verdict**: PASS' 'P|reader-contract: 68 passed, 0 failed' 'P|The gate row names PRECHECK GREEN in a sentence.'
 )
 n=0
@@ -101,7 +101,7 @@ for f in "${forms[@]}"; do
     has "form [$text]: --read prints the contract" "# $id" "$rdout"
   fi
 done
-[ "$n" = 57 ] && ok || bad "the form table has $n forms, want 57"
+[ "$n" = 59 ] && ok || bad "the form table has $n forms, want 59"
 
 # 4. without --read the builder's start is unchanged: the whole brief, result lines included
 run "$READER" C-2; has "builder start prints the file as before" "builder result below" "$OUT"
