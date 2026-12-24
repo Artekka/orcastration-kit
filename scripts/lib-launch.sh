@@ -603,8 +603,11 @@ launch_live_shells() {  # <pid>...
   while read -r c st; do
     [ -n "$c" ] && [ -n "$st" ] || continue
     if ! printf '%s\n' "$first" | grep -qxF "$c $st"; then
+      # Same pid at the first look with another start time = a REUSED pid, never live. Only a pid the first look did not
+      # list at all (a ps that missed it) is judged by its age.
+      printf '%s\n' "$first" | awk '{ print $1 }' | grep -qxF "$c" && continue
       age="$(_launch_age_secs "$c")"
-      [ -n "$age" ] && [ "$age" -gt "${gap%.*}" ] 2>/dev/null || continue   # not seen at the first look and not old enough
+      [ -n "$age" ] && [ "$age" -gt "${gap%.*}" ] 2>/dev/null || continue   # not old enough to have been there
     fi
     # With /proc the look just found it, so it is alive: a missing etime must not drop it (ps can fail on a busy host).
     if _launch_use_proc "$c"; then :; else [ -n "$(ps -o etime= -p "$c" 2>/dev/null | tr -d ' ')" ] || continue; fi
