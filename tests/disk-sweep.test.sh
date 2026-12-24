@@ -213,6 +213,13 @@ sandbox; unm s2/a 15; a="$TREE"; docs 'sweep_keep_sources: docs/orchestration/NO
 out="$(ds -- --apply)"; has "an unreadable source says so" "sweep_keep_sources" "$out"; there "an unreadable source keeps every tree" "$a"
 sandbox; unm s2/a 15; a="$TREE"; docs 'sweep_keep_sources: ../outside.md'
 out="$(ds -- --apply)"; has "a bad source path says so" "sweep_keep_sources" "$out"; there "a bad source path keeps every tree" "$a"
+sandbox; unm s2/a 15; a="$TREE"; docs 'sweep_keep_sources: docs/orchestration/briefs'
+out="$(ds -- --apply)"; has "a list of brief folders only says there is no board file" "no board file" "$out"; there "a brief-only list keeps every tree" "$a"
+# the default idle age is exactly 14 days (rule b: unmerged, clean, origin has the same tip; no Docker in the path)
+sandbox; unm s2/a 13; a="$TREE"; unm s2/b 14; b="$TREE"
+out="$(ds -- --apply)"; there "default idle age: a tree idle 13 days is not removed" "$a"; gone "default idle age: a tree idle 14 days is removed (rule a)" "$b"
+sandbox; d="$SB/det13"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; commit_in "$d"; age "$d" 13; d2="$SB/det14"; G -C "$SB/work" worktree add -q --detach "$d2" origin/main; commit_in "$d2"; age "$d2" 14
+out="$(ds -- --apply)"; there "rule b (detached, no remote has the commit): idle 13 days stays" "$d"; gone "rule b: idle 14 days goes" "$d2"
 # 7. sweep_idle_days: the age of rules a, b, c and d; rule a (merged, 2 days) is not moved
 sandbox; unm s2/a 20; a="$TREE"; unm s2/b 31; b="$TREE"; tree s2/m 1; m="$TREE"; age "$m" 3
 docs 'sweep_idle_days: 30'

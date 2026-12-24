@@ -253,6 +253,8 @@ load_sources() {
       *) SRC_FAIL="'$e' is not on $DEF"; return 0 ;;
     esac
   done
+  # a brief counts only while its row is open on a board FILE: a list of brief folders alone would keep nothing, and say nothing
+  if [ -z "$files" ]; then SRC_FAIL="the list has no board file, only brief folders (a brief counts only while its row is open on a board)"; return 0; fi
   while IFS= read -r e; do
     [ -n "$e" ] || continue
     git show "$DEF:$e" 2>/dev/null | grep -Eiv 'DONE|ON MAIN|MERGED|SHIPPED|✅' >> "$SRC_OPEN"
