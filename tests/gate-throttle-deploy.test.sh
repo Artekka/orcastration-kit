@@ -232,6 +232,20 @@ eq "the successor owns deploy mode in the end" "$P2T" "$(sed -n 's/^pid=//p' "$A
 [ -e "$RT/deploy-mode/confined" ] && ok || bad "the successor's confined list was deleted by the resumed holder"
 kill -TERM "$P2T" 2>/dev/null
 
+# ── 6h. the waiting note names the holder when the runtime dir is reached through a SYMLINK ──
+# The fd links show the resolved path; the scan used to compare the unresolved one and found nothing ("an unknown process").
+# Mutant: compare the lock path unresolved (drop the realpath).
+reset; : > "$TMP/err"; ln -s "$RT" "$TMP/rtlink"
+prio KIT_DM_PAUSE_MONITOR=5 KIT_DM_READY_FILE="$TMP/mon.ready"; until_ 10 fileset "$ACTIVE"; until_ 10 exists "$TMP/mon.ready"
+mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"
+kill -KILL "$PT" "$PS" 2>/dev/null
+sleep 1
+(cd "$TMP/rel" && exec env KIT_RUNTIME_DIR="$TMP/rtlink" KIT_DM_LOCK_WAIT=1 bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio2.pid'; wait" 2>>"$TMP/err") & P2T=$!; PIDS+=($P2T)
+until_ 6 has_note || bad "the successor never printed a waiting note (symlinked runtime dir)"
+has "the note names the holder through a symlinked runtime dir" "pid $mon (" "$(cat "$TMP/err")"
+until_ 20 fileset "$TMP/prio2.pid" || bad "the successor never started after the holder finished (symlinked runtime dir)"
+kill -TERM "$P2T" 2>/dev/null
+
 # ── 7. TERM and HUP to the priority throttle restore and drop the state (the EXIT trap) ──
 for sig in TERM HUP; do
   reset; normal A; before="$(mask "$NS")"; prio; until_ 10 fileset "$ACTIVE"
