@@ -39,6 +39,7 @@ Files the row may touch (globs ok). Everything else is out of fence: stop and me
 
 The class and command from `ORCHESTRATION.md` → Gate, run from INSIDE the worktree. Expected delta:
 `<stage> +N tests`. Name any extra suites the change needs.
+Waits on: <a train | a slot | nothing>   (every "run the gate" line says what it waits on: a train landing, a gate slot, or nothing)
 
 ## Report protocol
 

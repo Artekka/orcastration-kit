@@ -100,6 +100,7 @@ A falsify that skips one of these has proved nothing, in either direction:
 
 - **Anchor by line or a unique block, never first grep match.** A wrong anchor gives a false survivor; an escaped char gives an unapplied mutant. Print the resolved line.
 - **Probe the fixtures before predicting.** On the unmutated tree, count how many runs reach the mutated line with a non-trivial input; zero reach ⇒ predict SURVIVOR. Keep probes out of the tree (the evidence dir from ORCHESTRATION.md, never `/tmp`) so they can't inflate counts and survive a reboot.
+- **A probe that EXECUTES generated shell never runs bare.** Run each case as `bash scripts/capped-run.sh [--cap N] [--timeout S] -- <command>`: its own process group, a per-group task cap, a timeout that kills the whole group (LESSON 62). A plain `timeout` orphans the children; `ulimit -u` counts the whole user and false-reds.
 - **Re-run the battery after adding any default/fallback.** A fixture whose value equals the fallback makes forwarding and defaulting indistinguishable.
 - **Measure the noise before setting a tolerance.** Run the unchanged tree several times first; a gap under twice the run-to-run noise cannot be enforced.
 - **A scan for undefined VALUES can't see ABSENT keys.** State the guard as an obligation: what each variant owes, asserted present, tied to the live registry.

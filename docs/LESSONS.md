@@ -327,3 +327,16 @@ correcting the orchestrator, or a sibling correcting itself.*
     claims in one harvest; two of two "missing" logs existed; a failed read under
     load was counted as "not found"). Name every path and every machine in the claim, tell a failed
     read from an empty one, and print the same in any script that says "not found".
+
+62. **A probe that EXECUTES generated shell can fork-bomb the host.** A reader's fuzz case recursed
+    without end: about 8,300 orphaned bash processes, roughly 30 GB, killed by hand. Three false
+    guards: a plain `timeout` kills only the parent and orphans every child it forked;
+    `ulimit -u` counts EVERY process of the user, not the group, so on a busy host a cap of 200
+    makes every fork of an innocent case fail and the case reads as a false red; and a cap with no
+    sweep leaves survivors. Run each case in its own process group (setsid) with a per-GROUP task cap (a systemd
+    scope with TasksMax, else a watchdog that counts the group's members and kills the group) and a
+    timeout that kills the whole group (`kill -- -pgid`), then sweep the group after the exit.
+    `scripts/capped-run.sh` is that, as one command. Its limit:
+    a case that starts its own session escapes the group sweep (setsid, set -m), and the watchdog
+    cannot count it; scope mode stops the scope by its unit name, which kills by cgroup, so use
+    scope mode for such a case.

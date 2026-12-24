@@ -26,7 +26,7 @@ READY <PREFIX> [<ref>] · model <id> · fill `current   NNN,NNN` · marks <promp
 | Field | Rule |
 |---|---|
 | `[<ref>]` | The first line of `ListAgents` ("This session is Sib1 [57f3ab]"), never the session uuid |
-| `fill` / `marks` | The ctx-fill `current` and `marks` lines verbatim (1M → 350K/400K, 200K → 120K/150K) |
+| `fill` / `marks` | The ctx-fill `current` and `marks` lines verbatim (the project's marks (`context_marks`, as the ctx guard reads them), never a number typed from memory) |
 | `model` | The exact id in your env block |
 | `saw` | The seat and era the banner names; none → "no banner seen" |
 | `seen:` | Your independence disclosure, stated unasked: it decides which rows you may later verify |

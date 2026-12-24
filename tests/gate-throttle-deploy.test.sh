@@ -38,12 +38,20 @@ until_() {  # <seconds> <command...>: poll until it succeeds
   while ! "$@" 2>/dev/null; do i=$((i+1)); [ "$i" -gt "$n" ] && return 1; sleep 0.1; done; return 0
 }
 fileset() { [ -s "$1" ]; }
+exists() { [ -e "$1" ]; }
 gone() { [ ! -e "$1" ]; }
 differs() { [ "$(mask "$1")" != "$2" ]; }
 equals() { [ "$(mask "$1")" = "$2" ]; }
+# Nothing of an earlier case may outlive it: a killed priority throttle's monitor kept polling for a poll period and then wrote to
+# the NEXT case's state (it flaked "a malformed online list never confined" about 1 run in 3 on a loaded host). So reset() waits
+# until no process mentions this run's private $TMP path, and every reset gets a fresh runtime dir (nothing shared by name).
+gone_all() { ! pgrep -f -- "$TMP/" >/dev/null 2>&1; }
+RTN=0
 reset() {
   local p; for p in ${PIDS[@]+"${PIDS[@]}"} ${STRAYS[@]+"${STRAYS[@]}"}; do kill "$p" 2>/dev/null; done; wait 2>/dev/null
-  PIDS=(); STRAYS=(); rm -rf "$TMP/rt" "$TMP"/*.pid "$TMP/go"; mkdir -p "$TMP/rel" "$TMP/work" "$TMP/rt"
+  until_ 15 gone_all || echo "NOTE: reset: processes of the last case are still alive after 15 s"
+  PIDS=(); STRAYS=(); RTN=$((RTN+1)); RT="$TMP/rt$RTN"; export KIT_RUNTIME_DIR="$RT"; ACTIVE="$RT/deploy-mode/active"
+  rm -rf "$TMP"/*.pid "$TMP/go" "$TMP/mon.ready"; mkdir -p "$TMP/rel" "$TMP/work" "$RT"
   printf '%s\n' "$TMP/rel" > "$RT/gate-priority.txt"
 }
 # a normal gate that RUNS: its payload is a sleep whose pid lands in $1.pid; sets NT (throttle pid) and NS (the sleep's pid)
@@ -128,6 +136,115 @@ reset; normal A; before="$(mask "$NS")"; prio; until_ 10 fileset "$ACTIVE"
 kill -KILL "$PT" 2>/dev/null; kill -KILL "$PS" 2>/dev/null
 until_ 20 gone "$ACTIVE" && ok || bad "the monitor did not clean up a dead owner's state"
 eq "and the mask is back" "$before" "$(mask "$NS")"
+
+# ── 6b. a dead owner's monitor never touches a SUCCESSOR's state ──
+# The monitor of a killed priority gate used to see "active names someone else", restore (deleting the successor's confined list)
+# and, its owner being dead, delete the successor's active file. Mutant: drop the "names a successor" exit in the monitor loop.
+reset; prio KIT_DM_READY_FILE="$TMP/mon.ready"; until_ 10 fileset "$ACTIVE"
+until_ 10 exists "$TMP/mon.ready" || bad "the monitor never reached its main loop"   # STOP only after that: in its start loop it exits on a dead owner and never runs the code under test
+sleep 120 & succ=$!; STRAYS+=("$succ")
+mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; kill -STOP "$mon"   # freeze the monitor so it cannot win the race below
+kill -KILL "$PT" 2>/dev/null; kill -KILL "$PS" 2>/dev/null     # the owner dies; its monitor wakes only after the successor wrote
+printf 'pid=%s\nlstart=%s\ncwd=%s\nmonitor=0\n' "$succ" "$(awk '{print $22}' "/proc/$succ/stat")" "$TMP/rel" > "$ACTIVE"
+printf '#mask=3\n' > "$RT/deploy-mode/confined"
+kill -CONT "$mon"; STRAYS+=("$mon"); sleep 1.5   # five monitor polls
+[ -s "$ACTIVE" ] && ok || bad "a dead owner's monitor deleted the successor's active file"
+[ -s "$RT/deploy-mode/confined" ] && ok || bad "a dead owner's monitor deleted the successor's confined list"
+eq "the successor still owns it" "$succ" "$(sed -n 's/^pid=//p' "$ACTIVE")"
+
+# ── 6c. the race is CLOSED, not narrowed: a dead owner's monitor, paused inside its window, must not delete a SUCCESSOR's state ──
+# The monitor re-checks the owner, then restores. Without ONE lock around the re-check + restore + rm and around dm_enter's two
+# writes, a successor that writes inside that window loses its confined list. KIT_DM_PAUSE_MONITOR holds the monitor in the window.
+# Mutant: drop the flock in the monitor's finish (or in dm_enter, or in dm_stale_check).
+reset; prio KIT_DM_PAUSE_MONITOR=2.5 KIT_DM_READY_FILE="$TMP/mon.ready"; until_ 10 fileset "$ACTIVE"; until_ 10 exists "$TMP/mon.ready"
+kill -KILL "$PT" "$PS" 2>/dev/null   # the owner dies; its monitor enters the window within one 0.3 s poll
+sleep 0.8
+(cd "$TMP/rel" && exec env bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio2.pid'; wait" 2>>"$TMP/err") & P2T=$!; PIDS+=($P2T)
+until_ 15 fileset "$TMP/prio2.pid" || bad "the successor priority gate never started"
+sleep 3.5   # past the monitor's pause
+eq "the successor still owns deploy mode after the dead owner's monitor finished" "$P2T" "$(sed -n 's/^pid=//p' "$ACTIVE")"
+[ -e "$RT/deploy-mode/confined" ] && ok || bad "the dead owner's monitor deleted the successor's confined list"
+kill -TERM "$P2T" 2>/dev/null
+
+# ── 6d. a starting gate's stale check must not delete an owner that is INSIDE dm_enter (confined written, active not yet) ──
+# Mutant: drop the flock in dm_stale_check (or in dm_enter).
+reset
+(cd "$TMP/rel" && exec env KIT_DM_PAUSE_ENTER=2.5 bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio.pid'; wait" 2>>"$TMP/err") & PT=$!; PIDS+=($PT)
+until_ 6 fileset "$RT/deploy-mode/confined" || bad "premise: the entering owner never wrote confined"
+[ ! -e "$ACTIVE" ] && ok || bad "premise: active must not exist inside the window"
+(cd "$TMP/work" && exec bash "$GT" true 2>>"$TMP/err") & NT2=$!; PIDS+=($NT2)   # a normal gate starts inside the window
+sleep 4.5
+until_ 10 fileset "$ACTIVE" || bad "the entering owner never wrote active"
+eq "the owner that was inside dm_enter owns deploy mode" "$PT" "$(sed -n 's/^pid=//p' "$ACTIVE")"
+[ -e "$RT/deploy-mode/confined" ] && ok || bad "a starting gate's stale check deleted the entering owner's confined list"
+kill -TERM "$PT" 2>/dev/null
+
+# ── 6e. a lock holder stuck PAST the wait: a starting gate SKIPS its repair, it never acts without the lock ──
+# The owner is paused 6 s inside dm_enter (it holds the state lock); the normal gate waits only 1 s (KIT_DM_LOCK_WAIT). After the
+# wait it used to go on unlocked and delete the entering owner's confined list. Mutant: make dm_stale_check go on after a timeout.
+reset
+(cd "$TMP/rel" && exec env KIT_DM_PAUSE_ENTER=6 bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio.pid'; wait" 2>>"$TMP/err") & PT=$!; PIDS+=($PT)
+until_ 6 fileset "$RT/deploy-mode/confined" || bad "premise: the entering owner never wrote confined"
+(cd "$TMP/work" && exec env KIT_DM_LOCK_WAIT=1 bash "$GT" true 2>>"$TMP/err") & NT2=$!; PIDS+=($NT2)
+sleep 3   # the normal gate's 1 s wait is over; the owner is still inside its 6 s window
+[ -e "$RT/deploy-mode/confined" ] && ok || bad "a starting gate went on without the lock and deleted the entering owner's confined list"
+until_ 15 fileset "$ACTIVE" || bad "the entering owner never wrote active"
+eq "and the owner owns deploy mode in the end" "$PT" "$(sed -n 's/^pid=//p' "$ACTIVE")"
+kill -TERM "$PT" 2>/dev/null
+
+# ── 6f. the same for the dead owner's monitor: after the wait it SKIPS and retries on its next pass ──
+# P1's monitor is frozen, P1 dies, P2 repairs the dead state and then sits 6 s inside dm_enter holding the lock. The monitor wakes,
+# waits 1 s, times out. Mutant: make the monitor go on after a timeout (it then restores over P2's confined list).
+reset; prio KIT_DM_LOCK_WAIT=1 KIT_DM_READY_FILE="$TMP/mon.ready"; until_ 10 fileset "$ACTIVE"; until_ 10 exists "$TMP/mon.ready"
+mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; kill -STOP "$mon"
+kill -KILL "$PT" "$PS" 2>/dev/null
+(cd "$TMP/rel" && exec env KIT_DM_PAUSE_ENTER=6 bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio2.pid'; wait" 2>>"$TMP/err") & P2T=$!; PIDS+=($P2T)
+until_ 6 fileset "$RT/deploy-mode/confined" || bad "premise: the successor never wrote confined"
+kill -CONT "$mon"; STRAYS+=("$mon")
+sleep 3.5   # the monitor woke, waited 1 s and timed out; P2 is still inside its window
+[ -e "$RT/deploy-mode/confined" ] && ok || bad "the dead owner's monitor went on without the lock and deleted the successor's confined list"
+until_ 15 fileset "$TMP/prio2.pid" || bad "the successor never started its payload"
+sleep 1
+eq "the successor owns deploy mode in the end" "$P2T" "$(sed -n 's/^pid=//p' "$ACTIVE")"
+[ -e "$RT/deploy-mode/confined" ] && ok || bad "the successor's confined list is gone at the end"
+kill -TERM "$P2T" 2>/dev/null
+
+# ── 6g. dm_enter NEVER goes on without the lock: a holder stuck past the wait, then resumed, must not delete what the successor wrote ──
+# A dead owner's monitor holds the lock, has passed its owner re-check, and is paused 8 s (a stand-in for a stopped or starved
+# process). The successor priority gate waits only 1 s per round (KIT_DM_LOCK_WAIT=1). It used to enter unlocked after the first
+# round and write active and confined; the monitor then resumed and deleted both. Now it waits (no limit), prints one note per
+# round that names the holder's pid, and enters after the holder is done. Mutant: put the unlocked enter back.
+reset; : > "$TMP/err"
+prio KIT_DM_PAUSE_MONITOR=8 KIT_DM_READY_FILE="$TMP/mon.ready"; until_ 10 fileset "$ACTIVE"; until_ 10 exists "$TMP/mon.ready"
+mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"
+kill -KILL "$PT" "$PS" 2>/dev/null   # the owner dies; its monitor takes the lock within one 0.3 s poll and pauses holding it
+sleep 1
+(cd "$TMP/rel" && exec env KIT_DM_LOCK_WAIT=1 bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio2.pid'; wait" 2>>"$TMP/err") & P2T=$!; PIDS+=($P2T)
+has_note() { grep -q "waiting for the state lock" "$TMP/err"; }
+until_ 6 has_note || bad "the successor never printed a waiting note"   # the note comes after its holder scan; the monitor is still paused (8 s)
+[ ! -s "$TMP/prio2.pid" ] && ok || bad "the successor entered (its payload started) while a holder still held the state lock"
+has "the waiting note says the gate waits for the state lock" "waiting for the state lock" "$(cat "$TMP/err")"
+has "the waiting note names the holder pid" "pid $mon (" "$(cat "$TMP/err")"
+until_ 20 fileset "$TMP/prio2.pid" || bad "the successor never started after the holder finished"
+until_ 20 gone "/proc/$mon" || bad "the paused holder never finished"   # the holder has resumed and done its step
+sleep 0.5
+eq "the successor owns deploy mode in the end" "$P2T" "$(sed -n 's/^pid=//p' "$ACTIVE")"
+[ -e "$RT/deploy-mode/confined" ] && ok || bad "the successor's confined list was deleted by the resumed holder"
+kill -TERM "$P2T" 2>/dev/null
+
+# ── 6h. the waiting note names the holder when the runtime dir is reached through a SYMLINK ──
+# The fd links show the resolved path; the scan used to compare the unresolved one and found nothing ("an unknown process").
+# Mutant: compare the lock path unresolved (drop the realpath).
+reset; : > "$TMP/err"; ln -s "$RT" "$TMP/rtlink"
+prio KIT_DM_PAUSE_MONITOR=5 KIT_DM_READY_FILE="$TMP/mon.ready"; until_ 10 fileset "$ACTIVE"; until_ 10 exists "$TMP/mon.ready"
+mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"
+kill -KILL "$PT" "$PS" 2>/dev/null
+sleep 1
+(cd "$TMP/rel" && exec env KIT_RUNTIME_DIR="$TMP/rtlink" KIT_DM_LOCK_WAIT=1 bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio2.pid'; wait" 2>>"$TMP/err") & P2T=$!; PIDS+=($P2T)
+until_ 6 has_note || bad "the successor never printed a waiting note (symlinked runtime dir)"
+has "the note names the holder through a symlinked runtime dir" "pid $mon (" "$(cat "$TMP/err")"
+until_ 20 fileset "$TMP/prio2.pid" || bad "the successor never started after the holder finished (symlinked runtime dir)"
+kill -TERM "$P2T" 2>/dev/null
 
 # ── 7. TERM and HUP to the priority throttle restore and drop the state (the EXIT trap) ──
 for sig in TERM HUP; do
