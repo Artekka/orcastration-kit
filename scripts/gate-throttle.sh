@@ -565,7 +565,11 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
     exec 9>&- </dev/null >/dev/null 2>&1
     until [ -f "$dm_active" ]; do sleep 0.1; [ -d "/proc/$me" ] || exit 0; done
     while :; do
-      if [ "$(proc_start "$me")" != "$mystart" ] || [ "$(sed -n 's/^pid=//p' "$dm_active" 2>/dev/null)" != "$me" ]; then
+      cur_owner="$(sed -n 's/^pid=//p' "$dm_active" 2>/dev/null)"
+      # A successor owns the state now (a new priority gate wrote its own active file): this monitor's job is over, and it must
+      # not restore (that deletes the successor's confined list) or delete the successor's active file.
+      [ -n "$cur_owner" ] && [ "$cur_owner" != "$me" ] && exit 0
+      if [ "$(proc_start "$me")" != "$mystart" ] || [ "$cur_owner" != "$me" ]; then
         # owner died (no trap ran) or deploy mode ended: give everything back, drop a dead owner's state
         dm_restore
         [ -d "/proc/$me" ] || rm -f "$dm_active"
