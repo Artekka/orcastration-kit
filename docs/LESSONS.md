@@ -346,6 +346,8 @@ correcting the orchestrator, or a sibling correcting itself.*
     fork bomb and seven recycles took a server off ssh for 12 minutes. A `timeout` also keeps counting while its job is frozen
     by a hold, so a paused job died for time it never ran. Start every proof, sim or probe over a minute through
     `scripts/job-run.sh`: its own job slots, the throttle's load and memory rule, the hold files read before EACH start (it
-    queues, never fails), jobs of one row start in order and share slots with other rows, a limit that counts RUNNING time
-    only (the clock pauses with a stopped group, a hung running job still dies), a stop file, the capped-run.sh process cap.
-    On a machine hold, stop your own running jobs first (`job-run.sh --pause`), then answer with the count.
+    queues, never fails), jobs of one row start in order and rows share the slots (the row with the fewest jobs running goes
+    first, arrival breaks a tie), a limit that counts RUNNING time only (the clock pauses with a stopped group: a zombie in the
+    group is not a live member; a hung running job still dies), a stop file, the capped-run.sh process cap. A job that stops
+    ITSELF (or is stopped by hand) is never ended, by design: its clock pauses and `--status` names it "stopped, not by a
+    pause". On a machine hold, stop your own running jobs first (`job-run.sh --pause`), then answer with the count.

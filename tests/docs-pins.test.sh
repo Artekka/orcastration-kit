@@ -213,6 +213,8 @@ pin "orchestrate: a machine hold stops your own jobs first" $O 'stops YOUR OWN r
 pin "orient-read: a machine hold stops your own jobs first" skills/orient-read/SKILL.md 'stop them FIRST'
 pin "brief template: a minute-long proof starts through job-run.sh" $BT 'bash scripts/job-run.sh --row <ROW>'
 pin "lesson 63: a limit that counts running time only" docs/LESSONS.md 'a limit that counts RUNNING time'
+pin "lesson 63: a job that stops itself is named, never ended" docs/LESSONS.md 'ITSELF (or is stopped by hand) is never ended'
+pin "lesson 63: rows share the slots" docs/LESSONS.md 'rows share the slots'
 [ -x "$ROOT/scripts/job-run.sh" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL scripts/job-run.sh does not ship (executable)"; }
 pin "orient-brief: READY marks come from the project's context_marks" skills/orient-brief/SKILL.md "the project's marks (\`context_marks\`, as the ctx guard reads them)"
 grep -F '`fill` / `marks`' "$ROOT/skills/orient-brief/SKILL.md" | grep -q '350K\|120K' && { fail=$((fail+1)); echo "FAIL orient-brief READY table prints a fixed mark again"; } || pass=$((pass+1))

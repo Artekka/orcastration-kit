@@ -7,20 +7,25 @@
 # runner reads the load, the memory floor and the hold files at the start, under one lock, and QUEUES (never fails) until the job fits.
 # What it does:
 #   1. ADMISSION. A job takes a slot of its own pool (`job_slots:` in the team block, JOB_SLOTS, default 2; the gate slots are
-#      never used). It starts only when (a) no OLDER job is still WAITING (first come, first served; a RUNNING job never blocks the
-#      next job of its row, so two jobs of one row with two free slots run side by side), (b) the hold list is empty, (c) a slot is
+#      never used). It starts only when (a) it is the oldest WAITING job of its row AND its row goes first: among the rows' oldest
+#      waiting jobs the row with the FEWEST jobs running goes first, arrival order breaks a tie, so rows share the slots. A RUNNING
+#      job never blocks the next job of its row (two jobs of one row with two free slots run side by side), and a waiter that is
+#      itself stopped (Ctrl-Z) is skipped until it is continued. (b) the hold list is empty, (c) a slot is
 #      free, (d) the load is under the max (the throttle's rule, scripts/lib-load-check.sh: load minus the tasks stuck in D state),
 #      (e) a job beyond the first one running has MemAvailable above the floor, (f) the admit command, if any, exits 0.
 #   2. HOLD. Read before EACH start and on every wait poll: runtime/hold (the kit's own file), plus the paths in KIT_JOB_HOLD_FILES
 #      or the team key `job_hold_files:` (colon separated; a path may hold spaces). Any one present = queue and say which.
 #   3. ADMIT COMMAND (the project's own rule, e.g. a memory floor the kit cannot read): KIT_JOB_ADMIT_CMD or the team key
-#      `job_admit_cmd:`; run with bash -c; non-zero = queue. A command that cannot run in 15 s admits (fail open, as the throttle).
+#      `job_admit_cmd:`; run with bash -c; non-zero = queue. A command that cannot run (exit 126 or 127) or takes over 15 s (124)
+#      admits with one note (fail open, as the throttle).
 #   4. TIME LIMIT = RUNNING time. --timeout S (default JOB_TIMEOUT or 3600) counts only the seconds in which the job's group is
 #      NOT stopped: a watchdog samples every JOB_TICK (1 s) and adds the elapsed time only while some member of the group runs. A
 #      group frozen by a hold (--pause) or by hand (SIGSTOP) is never killed for the time it spent frozen; a job that RUNS but hangs
 #      dies at its limit (exit 124): SIGCONT if stopped, SIGTERM to the whole group, JOB_KILL_GRACE (3 s), SIGKILL. `timeout` is not
-#      used: its clock keeps running while the group is stopped (lessons a6e828, BL17c, BL25). LIMIT: if the RUNNER itself is
-#      stopped, nothing counts and nothing ends.
+#      used: its clock keeps running while the group is stopped (lessons a6e828, BL17c, BL25). A zombie or dead member is not a
+#      live member (a stopped parent cannot reap its child). LIMITS: if the RUNNER itself is stopped, nothing counts and nothing
+#      ends; a job that STOPS ITSELF (or is stopped by hand) is never ended, by design: its clock pauses and --status says
+#      "stopped, not by a pause".
 #   5. STOP FILE. <runtime>/jobs/run/<id>/stop (what --stop touches) or --stop-file F: the job ends cleanly (exit 130).
 #   6. PROCESS CAP. Every job runs through scripts/capped-run.sh (own group, per-GROUP task cap, --cap N, default 200; exit 125).
 #   7. PROGRESS AND RESULTS. The job sees JOB_PROGRESS_FILE (write `rows=N total=M` there) and JOB_RESULTS_FILE (append result
