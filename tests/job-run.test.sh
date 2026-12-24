@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/job-run.sh (ORCA340-2417): one load-checked, hold-aware runner for long proofs, sims and probes that are not
+# Tests for scripts/job-run.sh: one load-checked, hold-aware runner for long proofs, sims and probes that are not
 # gates. Admission (job slots, load, memory, an admit command), one hold read before EACH start, start order, a time limit that
 # counts RUNNING time only (a stopped group's clock pauses), a stop file, the process cap, progress and results.
 # Run: bash tests/job-run.test.sh   (needs bash, flock, setsid, pgrep, ps)
