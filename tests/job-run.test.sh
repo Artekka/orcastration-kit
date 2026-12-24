@@ -284,14 +284,15 @@ parity_env() {  # parity_env <label> <loadavg-file> <extra env...>: both admit o
 }
 lo="$(awk -v n="$cpus" 'BEGIN { printf "%.2f", n * 0.9 - 0.3 }')"; hi="$(awk -v n="$cpus" 'BEGIN { printf "%.2f", n * 0.9 + 0.3 }')"
 echo "$lo 1 1 1/1 1" > "$TMP/pl-lo"; echo "$hi 1 1 1/1 1" > "$TMP/pl-hi"
-parity_env "default max (CPUs x 0.9), just under" "$TMP/pl-lo"; eq "parity: just under admits" admit "$(cat "$TMP/last-parity")"
-parity_env "default max (CPUs x 0.9), just over" "$TMP/pl-hi"; eq "parity: just over queues" queue "$(cat "$TMP/last-parity")"
+mkdir -p "$TMP/emptyproc"   # no D-state tasks: the load verdict must not depend on this host's own D-state sleepers
+parity_env "default max (CPUs x 0.9), just under" "$TMP/pl-lo" KIT_PROC_DIR="$TMP/emptyproc"; eq "parity: just under admits" admit "$(cat "$TMP/last-parity")"
+parity_env "default max (CPUs x 0.9), just over" "$TMP/pl-hi" KIT_PROC_DIR="$TMP/emptyproc"; eq "parity: just over queues" queue "$(cat "$TMP/last-parity")"
 # D-state scan on a stand-in /proc: 3 tasks in D state; load = max + 2, so the effective load is under the max only when the scan counts them
 mkdir -p "$TMP/fproc" "$TMP/emptyproc"; for i in 1 2 3; do mkdir -p "$TMP/fproc/$i"; echo "$i (t) D 1 1 1 0 0" > "$TMP/fproc/$i/stat"; done
 dl="$(awk -v n="$cpus" 'BEGIN { printf "%.2f", n * 0.9 + 2 }')"; echo "$dl 1 1 1/1 1" > "$TMP/pl-d"
 parity_env "D-state scan (3 tasks in D)" "$TMP/pl-d" KIT_PROC_DIR="$TMP/fproc"; eq "parity: the D-state scan admits" admit "$(cat "$TMP/last-parity")"
 parity_env "no D-state tasks, same load" "$TMP/pl-d" KIT_PROC_DIR="$TMP/emptyproc"; eq "parity: without D tasks the load queues" queue "$(cat "$TMP/last-parity")"
-parity_env "unreadable load" "$TMP/no-such-loadavg"; eq "parity: an unreadable load admits" admit "$(cat "$TMP/last-parity")"
+parity_env "unreadable load" "$TMP/no-such-loadavg" KIT_PROC_DIR="$TMP/emptyproc"; eq "parity: an unreadable load admits" admit "$(cat "$TMP/last-parity")"
 # the memory rule: with one job already running, a second needs the floor, in both runners
 memparity() {  # memparity <label> <meminfo-file>
   local m="$2" g j hp

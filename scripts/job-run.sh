@@ -75,10 +75,13 @@ proc_start() {  # the process's start time in clock ticks (field 22), empty when
   s="${s##*) }"; set -- $s; echo "${20:-}"
 }
 alive() { local st; [ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1; st="$(proc_start "$1")"; [ -z "${2:-}" ] || [ "$st" = "$2" ]; }
-group_state() {  # running | stopped | gone  (stopped = every member is in state T)
+group_state() {  # running | stopped | gone  (stopped = every LIVE member is in state T; a zombie or dead member is not live:
+                 # a stopped parent cannot reap a child that exited just before the pause, and that "Z" must not read as running)
   local p n=0 t=0 st
   for p in $(pgrep -g "$1" 2>/dev/null); do
-    st="$(cat "/proc/$p/stat" 2>/dev/null)" || continue; st="${st##*) }"; n=$((n+1))
+    st="$(cat "/proc/$p/stat" 2>/dev/null)" || continue; st="${st##*) }"
+    case "${st:0:1}" in Z|X|x) continue ;; esac
+    n=$((n+1))
     case "${st:0:1}" in T|t) t=$((t+1)) ;; esac
   done
   if [ "$n" -eq 0 ]; then echo gone; elif [ "$t" -eq "$n" ]; then echo stopped; else echo running; fi
@@ -95,11 +98,12 @@ for_runs() {  # for_runs <fn>: call fn <dir> for each run entry (of --row when g
     "$1" "$d"
   done
 }
-do_pause()  { local g; g="$(cat "$1/pgid" 2>/dev/null)"; [ -n "$g" ] || return 0; kill -STOP -- "-$g" 2>/dev/null
+do_pause()  { local g; g="$(cat "$1/pgid" 2>/dev/null)"; [ -n "$g" ] || return 0; kill -STOP -- "-$g" 2>/dev/null; : > "$1/paused"
               printf 'paused %s row=%s limit=%ss used=%ss\n' "$(basename "$1")" "$(fval "$1/meta" row)" "$(fval "$1/meta" limit)" "$(cut -d. -f1 "$1/used" 2>/dev/null || echo 0)"; n=$((n+1)); }
-do_resume() { local g; g="$(cat "$1/pgid" 2>/dev/null)"; [ -n "$g" ] || return 0; kill -CONT -- "-$g" 2>/dev/null; echo "resumed $(basename "$1") row=$(fval "$1/meta" row)"; n=$((n+1)); }
+do_resume() { local g; g="$(cat "$1/pgid" 2>/dev/null)"; [ -n "$g" ] || return 0; kill -CONT -- "-$g" 2>/dev/null; rm -f "$1/paused"; echo "resumed $(basename "$1") row=$(fval "$1/meta" row)"; n=$((n+1)); }
 do_stop()   { : > "$1/stop"; echo "stop asked $(basename "$1") row=$(fval "$1/meta" row)"; n=$((n+1)); }
 do_status() { local g st=""; g="$(cat "$1/pgid" 2>/dev/null)"; [ -z "$g" ] || st="$(group_state "$g")"
+              [ "$st" != stopped ] || [ -e "$1/paused" ] || st="stopped, not by a pause"
               printf 'running %s row=%s %s used=%ss limit=%ss cmd=%s\n' "$(basename "$1")" "$(fval "$1/meta" row)" "${st:-starting}" "$(cut -d. -f1 "$1/used" 2>/dev/null || echo 0)" "$(fval "$1/meta" limit)" "$(fval "$1/meta" cmd)"; }
 n=0
 case "$mode" in
@@ -145,24 +149,46 @@ hold_present() {  # prints the first hold file present
 try_admit() {  # prints "ok" (and has made the run entry) or "wait <reason>"; all under the lock
   (
     flock 9
-    local t tp ts d older=0 running=0 h
+    local t tp ts d running=0 h runrows="" heads="" seen=" " r name c best="" bestc=999999 mine_head="" ahead=0 pst
     for t in "$QD"/*; do   # drop a dead waiter's ticket
       [ -f "$t" ] || continue; tp="$(sed -n 2p "$t")"; ts="$(sed -n 3p "$t")"
       alive "$tp" "$ts" || rm -f "$t"
     done
     for d in "$RD"/*/; do  # drop a dead runner's entry (its group is left alone: a recycled pid is not to be trusted)
       d="${d%/}"; [ -f "$d/meta" ] || continue
-      if alive "$(fval "$d/meta" pid)" "$(fval "$d/meta" start)"; then running=$((running+1))
+      if alive "$(fval "$d/meta" pid)" "$(fval "$d/meta" start)"; then running=$((running+1)); runrows="$runrows$(fval "$d/meta" row)
+"
       else echo "job-run: dropped the entry of a dead runner ($(basename "$d")); a leftover group $(cat "$d/pgid" 2>/dev/null) may still run" >&2; rm -rf "$d"; fi
     done
-    for t in "$QD"/*; do [ -f "$t" ] && [ "$(basename "$t")" \< "$id" ] && older=$((older+1)); done
-    [ "$older" -eq 0 ] || { echo "wait $older older job(s) waiting"; exit 0; }
+    # The line: a waiter that is itself stopped (Ctrl-Z) cannot take a slot, so it is skipped, never blocks; continued, it is back.
+    # Each row's HEAD is its oldest waiting ticket. Among the heads, the row with the fewest jobs running goes first, arrival order
+    # breaks a tie: rows share the slots, and two jobs of one row still run together once the other rows have had their turn.
+    for t in "$QD"/*; do
+      [ -f "$t" ] || continue; name="$(basename "$t")"; r="$(sed -n 1p "$t")"
+      if [ "$name" != "$id" ]; then pst="$(cat "/proc/$(sed -n 2p "$t")/stat" 2>/dev/null)"; pst="${pst##*) }"; case "${pst:0:1}" in T|t) continue ;; esac; fi
+      case "$seen" in *" $r "*) [ "$r" = "$row" ] && [ "$name" \< "$id" ] && ahead=$((ahead+1)); continue ;; esac
+      seen="$seen$r "; heads="$heads$name $r
+"
+      [ "$r" = "$row" ] && mine_head="$name"
+    done
+    [ "$mine_head" = "$id" ] || { echo "wait an older job of row $row is waiting"; exit 0; }
+    while read -r name r; do
+      [ -n "$name" ] || continue
+      c="$(printf '%s' "$runrows" | grep -cxF -- "$r")"
+      if [ "$c" -lt "$bestc" ]; then bestc="$c"; best="$name"; fi
+    done <<<"$heads"
+    [ "$best" = "$id" ] || { echo "wait another row goes first (rows share the slots)"; exit 0; }
     if h="$(hold_present)"; then echo "wait hold on: $h"; exit 0; fi
     [ "$running" -lt "$slots" ] || { echo "wait all $slots job slot(s) busy"; exit 0; }
     lc_load_ok || { echo "wait load over the max ($(lc_max_load))"; exit 0; }
     if [ "$running" -ge 1 ] && ! lc_mem_ok; then echo "wait $(lc_mem_avail_mb) MB available is under $(lc_min_free_mb) MB; one job at a time"; exit 0; fi
     if [ -n "$admit_cmd" ]; then
-      timeout 15 bash -c "$admit_cmd" >/dev/null 2>&1 9>&-; case $? in 0|124) ;; *) echo "wait the admit command says wait"; exit 0 ;; esac
+      timeout 15 bash -c "$admit_cmd" >/dev/null 2>&1 9>&-; rc=$?
+      case $rc in
+        0) ;;
+        124|126|127) echo "job-run: the admit command could not run (exit $rc); admitting without it" >&2 ;;
+        *) echo "wait the admit command says wait"; exit 0 ;;
+      esac
     fi
     mkdir -p "$RD/$id" || exit 1
     printf 'row=%s\npid=%s\nstart=%s\nlimit=%s\ncmd=%s\n' "$row" "$me" "$me_start" "$tmo" "$*" > "$RD/$id/meta"
