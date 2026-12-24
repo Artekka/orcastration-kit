@@ -52,12 +52,14 @@ if [ "$mode" = evdir ] || [ "$mode" = verdict ]; then
   sha="${2:-}"
   if ! [[ "$sha" =~ ^[0-9A-Fa-f]{7,40}$ ]]; then echo "usage: brief.sh --verdict <ROW> <sha> (7 to 40 hex characters)"; exit 2; fi
   sha12="$(printf '%s' "${sha:0:12}" | tr 'A-F' 'a-f')"
-  pat="${evkey//<YYYY>/*}"; pat="${pat//<Month>/*}verdict-$sha12.md"
+  pat="${evkey//<YYYY>/*}"; pat="${pat//<Month>/*}verdict-$sha12"; [ "${#sha12}" -lt 12 ] && pat="$pat*"   # 7 to 11 characters: a prefix of the 12-character name
+  pat="$pat.md"
   if found="$(compgen -G "$pat" | head -1)" && [ -n "$found" ]; then echo "$found"; exit 0; fi
   echo "NO VERDICT for $row at $sha12: searched $pat on $(hostname 2>/dev/null || echo unknown) (a verdict on another machine is not searched)"
   exit 1
 fi
-P='^[[:space:]*>#|-]*'
+# optional spaces and marks (- + * > # |), an optional list number (1. or 1)), then more marks: "- Tests ...", "1. VERDICT:", "> **GATE GREEN**"
+P='^[[:space:]*>#|+-]*([0-9]+[.)][[:space:]]+[[:space:]*>#|+-]*)?'
 
 # Origin first: a plain cat of this checkout misses a brief the seat pushed after this checkout last rebased.
 git fetch -q origin 2>/dev/null || { sleep 2; git fetch -q origin 2>/dev/null; } || echo "FETCH FAILED: origin may be stale"
@@ -76,10 +78,12 @@ kind_hits() {  # <kind> <ERE>: "<line> <kind>" for every line of the contract th
 }
 if [ -n "$src" ]; then
   hits="$( { kind_hits ruler "${P}RULER"
-             kind_hits verdict "${P}VERDICT:"
-             kind_hits gate "${P}(✅|❌)? *(PRECHECK )?GATE +(GREEN|RED)"
+             kind_hits verdict "${P}VERDICT[*_]*:"
+             # "GATE GREEN" is a result as it stands; the colon form "Gate: GREEN" is also an instruction in older briefs ("Gate: RED
+             # and mid-row, run ..."), so it refuses only when GREEN or RED ends the line or is followed by ( [ at full on scoped or a sha
+             kind_hits gate "${P}(✅|❌)? *(PRECHECK )?GATE +(GREEN|RED)|${P}(✅|❌)? *(PRECHECK )?GATE: +(GREEN|RED)([[:space:]]*($|[(\[])|[[:space:]]+(at|full|on|scoped)([^A-Za-z]|$)|[[:space:]]+[0-9a-f]{7,40}([^0-9a-f]|$))"
              kind_hits precheck "${P}(gate-auto: *)?PRECHECK +(GREEN|RED|INCOMPLETE)"
-             kind_hits tests "${P}Tests?:? +[0-9][0-9,]* passed|${P}Test Files +[0-9][0-9,]* passed"; } | sort -n -k1,1 -u )"
+             kind_hits tests "${P}Tests?:? +[0-9][0-9,]* (passed|failed)|${P}Test Files +[0-9][0-9,]* (passed|failed)"; } | sort -n -k1,1 -u )"
 fi
 
 if [ "$mode" = check ]; then

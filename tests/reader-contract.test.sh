@@ -85,7 +85,7 @@ forms=(
 n=0
 for f in "${forms[@]}"; do
   n=$((n+1)); kind="${f%%|*}"; text="${f#*|}"; id="F-$n"
-  if [ "$kind" = R ]; then printf '# %s\n%b ZZPAYLOAD%d\n' "$id" "$text" "$n" > "$PD/$id.md"; else printf '# %s\n%b\n' "$id" "$text" > "$PD/$id.md"; fi
+  if [ "$kind" = R ]; then printf '# %s\n%b\nZZPAYLOAD%d\n' "$id" "$text" "$n" > "$PD/$id.md"; else printf '# %s\n%b\n' "$id" "$text" > "$PD/$id.md"; fi
   run "$READER" --check "$id"; crc=$RC; ckout="$OUT"
   run "$READER" --read "$id"; rdout="$OUT"
   if [ "$kind" = R ]; then
@@ -94,6 +94,7 @@ for f in "${forms[@]}"; do
     hasnt "form [$text]: --read leaks the payload" "ZZPAYLOAD$n" "$rdout"
     hasnt "form [$text]: --check leaks the payload" "ZZPAYLOAD$n" "$ckout"
     hasnt "form [$text]: --read does not print the contract" "# $id" "$rdout"
+    case "$text" in *'\r'*) ;; *) hasnt "form [$text]: --read does not print the refused line" "$text" "$rdout"; hasnt "form [$text]: --check does not print the refused line" "$text" "$ckout" ;; esac
   else
     [ "$crc" = 0 ] && ok || bad "form [$text]: --check exit $crc, want 0 (passes on purpose)"
     hasnt "form [$text]: --read does not refuse" "CONTRACT REFUSED" "$rdout"
