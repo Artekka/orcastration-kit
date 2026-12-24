@@ -146,7 +146,7 @@ tells `scripts/disk-sweep.sh` where YOUR project writes down which worktrees are
 kept while an open line (one with no DONE / ON MAIN / MERGED / SHIPPED / check mark) names it. A path to a FOLDER holds briefs named
 `<ROW>.md`: a brief keeps a worktree only while its row id is on an open board line, because old briefs are never deleted. "Names it"
 means the branch, the folder name or the full path stands alone in the text (a space, slash, backtick or punctuation on both sides;
-`c9` is not found inside `abc9x`). Set, the key REPLACES the default (`docs/orchestration/AGENT_BOARD.md`), so list that file too if you
+`c9` is not found inside `abc9x`). A folder name of letters only (`tree`, `main`) is also an English word, so it counts only with its parent folder in front (`work/tree`), as the branch, or as the full path. Set, the key REPLACES the default (`docs/orchestration/AGENT_BOARD.md`), so list that file too if you
 still use it. It keeps merged and detached worktrees too. Files are read from origin's default branch. A path that is not on it, or
 is not a plain repo path (no `..`, no leading `/`, no glob), makes the sweep keep EVERY worktree and print one line. No key = no change.
 `sweep_idle_days` (optional, 3 to 365, default 14) is how long a worktree must sit idle before the sweep removes one that is not merged,

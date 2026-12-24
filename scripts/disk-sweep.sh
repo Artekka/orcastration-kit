@@ -270,9 +270,15 @@ load_sources() {
 load_sources
 [ -n "$SRC_FAIL" ] && out "sweep_keep_sources: $SRC_FAIL; every worktree is kept"
 NAMED_BY=""
-names_tree() {  # $1 path, $2 branch → 0 when an open source line or an open brief names the tree; NAMED_BY says which token and where
-  local t
-  for t in "$2" "$(basename "$1")" "$1"; do
+# names_tree <path> <branch>: 0 when an open source line or an open brief names the tree; NAMED_BY says which token and where.
+# Tokens: the branch, the folder name, the full path. A folder name of LETTERS ONLY (tip, main, tree, sim) is also a plain English
+# word, so prose would keep the tree for ever: it counts only with its parent folder in front (obl1177/tree), as the branch, or as
+# the full path. A name with a digit, hyphen or underscore (bl2-720, a3) keeps the plain whole-token match.
+names_tree() {
+  local t base parent
+  base=$(basename "$1"); parent=$(basename "$(dirname "$1")")
+  if [[ "$base" =~ ^[A-Za-z]+$ ]]; then base="$parent/$base"; fi
+  for t in "$2" "$base" "$1"; do
     [ "${#t}" -ge 2 ] || continue
     if tok_in "$t" "$SRC_OPEN"; then NAMED_BY="$t on an open board line"; return 0; fi
     if tok_in "$t" "$SRC_BRIEFS"; then NAMED_BY="$t in a brief of an open row"; return 0; fi

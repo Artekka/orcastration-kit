@@ -183,6 +183,26 @@ for txt in 'work in c9 now' 'tree `c9`' 'see (c9).' 'in worktrees/c9/sub' 'see c
 done
 sandbox; unm s2/zz 15; a="$TREE"; docs "$KS" "docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED folder $a is mine"
 out="$(ds -- --apply)"; there "the full path of the tree keeps it" "$a"
+# 4b. a folder name of letters only is a plain word: bare "tree" in prose keeps nothing; with its parent folder, or the full path, it does
+sandbox; mkdir -p "$SB/obl1177"; d="$SB/obl1177/tree"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED the tree is mine, main tip, sim head'
+out="$(ds -- --apply)"; gone "a bare word (tree) on an open line keeps a letters-only folder name nothing" "$d"
+sandbox; mkdir -p "$SB/obl1177"; d="$SB/obl1177/tree"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED work in obl1177/tree now'
+out="$(ds -- --apply)"; there "parent/folder (obl1177/tree) keeps a letters-only folder name" "$d"
+has "the keep line names the parent/folder token" "obl1177/tree on an open board line" "$out"
+sandbox; mkdir -p "$SB/obl1177"; d="$SB/obl1177/tree"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" "docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED path $d here"
+out="$(ds -- --apply)"; there "the full path keeps a letters-only folder name" "$d"
+sandbox; mkdir -p "$SB/other"; d="$SB/other/tree"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED work in obl1177/tree now'
+out="$(ds -- --apply)"; gone "a different parent folder (obl1177/tree for other/tree) keeps nothing" "$d"
+sandbox; d="$SB/bl2-720"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED work in bl2-720 now'
+out="$(ds -- --apply)"; there "a name with a digit and hyphen keeps the plain whole-token match" "$d"
+sandbox; d="$SB/a3"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
+docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED work in a3 now'
+out="$(ds -- --apply)"; there "a name with a digit (a3) keeps the plain whole-token match" "$d"
 # 5. a merged, clean tree not named still goes at 2 days; a detached tree on main named by folder is kept
 sandbox; tree s2/m 1; m="$TREE"; d="$SB/det-keep"; G -C "$SB/work" worktree add -q --detach "$d" origin/main; age "$d" 3
 docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED sim in det-keep'; age "$m" 3; age "$d" 3
