@@ -336,4 +336,7 @@ correcting the orchestrator, or a sibling correcting itself.*
     sweep leaves survivors. Run each case in its own process group (setsid) with a per-GROUP task cap (a systemd
     scope with TasksMax, else a watchdog that counts the group's members and kills the group) and a
     timeout that kills the whole group (`kill -- -pgid`), then sweep the group after the exit.
-    `scripts/capped-run.sh` is that, as one command.
+    `scripts/capped-run.sh` is that, as one command. Its limit:
+    a case that starts its own session escapes the group sweep (setsid, set -m), and the watchdog
+    cannot count it; scope mode stops the scope by its unit name, which kills by cgroup, so use
+    scope mode for such a case.

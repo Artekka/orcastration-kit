@@ -439,6 +439,7 @@ TASKSET="${KIT_TASKSET_BIN:-taskset}"
 dm_dir="$RT/deploy-mode"
 dm_active="$dm_dir/active"
 dm_confined="$dm_dir/confined"
+dm_lock="$dm_dir/.lock"   # ONE flock (fd 7) around dm_enter's two writes and around every restore + rm of someone's state
 dm_poll="${KIT_DEPLOY_POLL:-5}"
 dm_pct="${GATE_DEPLOY_OTHERS_PCT:-25}"
 dm_owner=0   # 1 in the throttle that entered deploy mode
@@ -449,6 +450,11 @@ dm_told=0
 #   KIT_DM_PAUSE_MONITOR seconds the monitor waits between its owner re-check and its restore
 #   KIT_DM_READY_FILE    the monitor creates this file when it reaches its main loop (a test waits for it before pausing the monitor)
 dm_pause() { [ -n "${1:-}" ] && sleep "$1"; return 0; }
+# Take the state lock on fd 7 (a holder only ever does a few file writes; 30 s is a stuck holder, and then we go on without it).
+dm_lock_take() {
+  exec 7>"$dm_lock"
+  "$FLOCK" -w 30 7 || echo "gate-throttle: deploy mode: the state lock was busy for 30 s; continuing without it" >&2
+}
 dm_field() { sed -n "s/^$1=//p" "$dm_active" 2>/dev/null | head -n 1; }
 # 0 = a live priority gate owns deploy mode (its pid exists and is the same process).
 dm_live() {
@@ -492,11 +498,17 @@ dm_restore() {
   rm -f "$dm_confined"
 }
 # A dead owner's state is repaired by whoever notices first: give every confined process its mask back.
+# Under the state lock, so a repair never runs in the middle of a new owner's dm_enter (confined written, active not yet).
 dm_stale_check() {
-  [ -f "$dm_active" ] || { [ -f "$dm_confined" ] && dm_restore; return 0; }
-  dm_live && return 0
-  dm_restore
-  rm -f "$dm_active"
+  [ -d "$dm_dir" ] || return 0
+  dm_live && return 0   # a live owner needs no repair (cheap, unlocked)
+  (
+    dm_lock_take
+    [ -f "$dm_active" ] || { [ -f "$dm_confined" ] && dm_restore; exit 0; }
+    dm_live && exit 0
+    dm_restore
+    rm -f "$dm_active"
+  )
 }
 # ONE source for the host's CPU count when confining the others: the kernel's online list, never nproc, which honors the CALLER's
 # affinity and OMP_NUM_THREADS (a release gate run under `taskset -c 0-7` confined the others to 2 of 28 CPUs; with
@@ -563,12 +575,13 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
   cpus="$(dm_others_cpulist)" || cpus=""
   mystart="$(proc_start $$)"
   mkdir -p "$dm_dir"
+  dm_lock_take   # held until `active` is written: no repair or old monitor can see (or delete) a half-made state
   # header: the mask the others are confined to (a hex bitmap of CPUs 0..k-1), so a restore can tell an
   # inherited-confined process from one that merely has a custom mask
   if [ -n "$cpus" ]; then printf '#mask=%x\n' $(( (1 << (${cpus#0-} + 1)) - 1 )) > "$dm_confined"; else : > "$dm_confined"; fi
   dm_pause "${KIT_DM_PAUSE_ENTER:-}"
   (
-    exec 9>&- </dev/null >/dev/null 2>&1
+    exec 9>&- 7>&- </dev/null >/dev/null 2>&1   # 7: the state lock belongs to dm_enter, never to this helper
     succ_owns() { local o; o="$(sed -n 's/^pid=//p' "$dm_active" 2>/dev/null)"; [ -n "$o" ] && [ "$o" != "$me" ]; }
     until [ -f "$dm_active" ]; do sleep 0.1; [ -d "/proc/$me" ] || exit 0; done
     [ -n "${KIT_DM_READY_FILE:-}" ] && : > "$KIT_DM_READY_FILE"
@@ -581,10 +594,10 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
         # owner died (no trap ran) or deploy mode ended: give everything back, drop a dead owner's state. The read above can be
         # stale (this monitor may have been paused since it): ask again right before each write, so a successor that wrote its own
         # state in between is never restored over or deleted (it flaked 2 runs in 20 on the first fix).
+        dm_lock_take   # re-check, restore and rm are ONE step against a successor's dm_enter and a starting gate's repair
         succ_owns && exit 0
         dm_pause "${KIT_DM_PAUSE_MONITOR:-}"
         dm_restore
-        succ_owns && exit 0
         [ -d "/proc/$me" ] || rm -f "$dm_active"
         exit 0
       fi
@@ -595,6 +608,7 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
   dm_mon=$!
   printf 'pid=%s\nlstart=%s\ncwd=%s\nmonitor=%s\n' "$me" "$mystart" "$(pwd -P)" "$dm_mon" > "$dm_dir/.active.$$" \
     && mv -f "$dm_dir/.active.$$" "$dm_active"
+  "$FLOCK" -u 7 2>/dev/null; exec 7>&-
   dm_owner=1
   echo "gate-throttle: DEPLOY MODE on: new normal gates wait, running ones are confined to CPUs ${cpus:-none}" >&2
 }
