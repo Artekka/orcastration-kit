@@ -458,11 +458,15 @@ dm_lock_take() {
   exec 7>"$dm_lock"
   "$FLOCK" -w "${KIT_DM_LOCK_WAIT:-30}" 7
 }
-# Who has the state lock open, read-only (a /proc fd scan; /proc/locks cannot name the holder, because flock(1) takes the lock on
-# the shell's open file and its own pid has exited). The holder is among them; a waiter shows up too. Prints "pid N (command line)"
-# for each, or says nothing has it open. Never signals anything.
+# Who has the state lock FILE open, read-only (a /proc fd scan; /proc/locks cannot name the holder, because flock(1) takes the lock
+# on the shell's open file and its own pid has exited). The holder is one of them; so are its children and other waiters (a waiting
+# stale check shows its gate's command line), which this cannot tell apart. Prints "pid N (command line)" for each, or says nothing
+# has it open. Never signals anything. The fd links show the RESOLVED path, so the lock path is resolved first (a runtime dir
+# reached through a symlink) and the glob characters in it are escaped for find's -lname.
 dm_lock_holder() {
-  local p cmd out="" comm
+  local p cmd out="" comm real
+  real="$(realpath -P -- "$dm_lock" 2>/dev/null)" || real="$dm_lock"
+  real="$(printf '%s' "$real" | sed 's/[][*?\\]/\\&/g')"
   while read -r p; do
     [ "$p" = "$$" ] || [ "$p" = "$BASHPID" ] && continue
     [ -d "/proc/$p" ] || continue
@@ -470,7 +474,7 @@ dm_lock_holder() {
     case "$comm" in find|sed|sort|tr|cut) continue ;; esac   # this scan's own helpers
     cmd="$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | cut -c1-100)"
     out="$out${out:+, }pid $p (${cmd:-gone})"
-  done < <(find /proc -maxdepth 3 -path '/proc/[0-9]*/fd/*' -lname "$dm_lock" 2>/dev/null | sed -n 's#^/proc/\([0-9]*\)/.*#\1#p' | sort -un)
+  done < <(find /proc -maxdepth 3 -path '/proc/[0-9]*/fd/*' -lname "$real" 2>/dev/null | sed -n 's#^/proc/\([0-9]*\)/.*#\1#p' | sort -un)
   echo "${out:-an unknown process (nothing has the lock file open)}"
 }
 # dm_enter's lock: waits WITHOUT a limit, with one note per KIT_DM_LOCK_WAIT round that names the holder. The kernel frees the lock
@@ -481,7 +485,7 @@ dm_lock_enter() {
   exec 7>"$dm_lock"
   until "$FLOCK" -w "$w" 7; do
     waited=$(( waited + w ))
-    echo "gate-throttle: deploy mode: waiting for the state lock (${waited} s so far), held by $(dm_lock_holder). Killing the stuck holder frees this gate; nothing is killed automatically." >&2
+    echo "gate-throttle: deploy mode: waiting for the state lock (${waited} s so far), open by: $(dm_lock_holder). The holder is one of these (the others may be its children or waiters, a waiting gate shows its own command line): check before killing; killing the stuck holder frees this gate. Nothing is killed automatically." >&2
   done
 }
 dm_field() { sed -n "s/^$1=//p" "$dm_active" 2>/dev/null | head -n 1; }
