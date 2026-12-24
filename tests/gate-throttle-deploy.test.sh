@@ -38,6 +38,7 @@ until_() {  # <seconds> <command...>: poll until it succeeds
   while ! "$@" 2>/dev/null; do i=$((i+1)); [ "$i" -gt "$n" ] && return 1; sleep 0.1; done; return 0
 }
 fileset() { [ -s "$1" ]; }
+exists() { [ -e "$1" ]; }
 gone() { [ ! -e "$1" ]; }
 differs() { [ "$(mask "$1")" != "$2" ]; }
 equals() { [ "$(mask "$1")" = "$2" ]; }
@@ -50,7 +51,7 @@ reset() {
   local p; for p in ${PIDS[@]+"${PIDS[@]}"} ${STRAYS[@]+"${STRAYS[@]}"}; do kill "$p" 2>/dev/null; done; wait 2>/dev/null
   until_ 15 gone_all || echo "NOTE: reset: processes of the last case are still alive after 15 s"
   PIDS=(); STRAYS=(); RTN=$((RTN+1)); RT="$TMP/rt$RTN"; export KIT_RUNTIME_DIR="$RT"; ACTIVE="$RT/deploy-mode/active"
-  rm -rf "$TMP"/*.pid "$TMP/go"; mkdir -p "$TMP/rel" "$TMP/work" "$RT"
+  rm -rf "$TMP"/*.pid "$TMP/go" "$TMP/mon.ready"; mkdir -p "$TMP/rel" "$TMP/work" "$RT"
   printf '%s\n' "$TMP/rel" > "$RT/gate-priority.txt"
 }
 # a normal gate that RUNS: its payload is a sleep whose pid lands in $1.pid; sets NT (throttle pid) and NS (the sleep's pid)
@@ -139,7 +140,8 @@ eq "and the mask is back" "$before" "$(mask "$NS")"
 # ── 6b. a dead owner's monitor never touches a SUCCESSOR's state ──
 # The monitor of a killed priority gate used to see "active names someone else", restore (deleting the successor's confined list)
 # and, its owner being dead, delete the successor's active file. Mutant: drop the "names a successor" exit in the monitor loop.
-reset; prio; until_ 10 fileset "$ACTIVE"
+reset; prio KIT_DM_READY_FILE="$TMP/mon.ready"; until_ 10 fileset "$ACTIVE"
+until_ 10 exists "$TMP/mon.ready" || bad "the monitor never reached its main loop"   # STOP only after that: in its start loop it exits on a dead owner and never runs the code under test
 sleep 120 & succ=$!; STRAYS+=("$succ")
 mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; kill -STOP "$mon"   # freeze the monitor so it cannot win the race below
 kill -KILL "$PT" 2>/dev/null; kill -KILL "$PS" 2>/dev/null     # the owner dies; its monitor wakes only after the successor wrote
@@ -149,6 +151,33 @@ kill -CONT "$mon"; STRAYS+=("$mon"); sleep 1.5   # five monitor polls
 [ -s "$ACTIVE" ] && ok || bad "a dead owner's monitor deleted the successor's active file"
 [ -s "$RT/deploy-mode/confined" ] && ok || bad "a dead owner's monitor deleted the successor's confined list"
 eq "the successor still owns it" "$succ" "$(sed -n 's/^pid=//p' "$ACTIVE")"
+
+# ── 6c. the race is CLOSED, not narrowed: a dead owner's monitor, paused inside its window, must not delete a SUCCESSOR's state ──
+# The monitor re-checks the owner, then restores. Without ONE lock around the re-check + restore + rm and around dm_enter's two
+# writes, a successor that writes inside that window loses its confined list. KIT_DM_PAUSE_MONITOR holds the monitor in the window.
+# Mutant: drop the flock in the monitor's finish (or in dm_enter, or in dm_stale_check).
+reset; prio KIT_DM_PAUSE_MONITOR=2.5 KIT_DM_READY_FILE="$TMP/mon.ready"; until_ 10 fileset "$ACTIVE"; until_ 10 exists "$TMP/mon.ready"
+kill -KILL "$PT" "$PS" 2>/dev/null   # the owner dies; its monitor enters the window within one 0.3 s poll
+sleep 0.8
+(cd "$TMP/rel" && exec env bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio2.pid'; wait" 2>>"$TMP/err") & P2T=$!; PIDS+=($P2T)
+until_ 15 fileset "$TMP/prio2.pid" || bad "the successor priority gate never started"
+sleep 3.5   # past the monitor's pause
+eq "the successor still owns deploy mode after the dead owner's monitor finished" "$P2T" "$(sed -n 's/^pid=//p' "$ACTIVE")"
+[ -e "$RT/deploy-mode/confined" ] && ok || bad "the dead owner's monitor deleted the successor's confined list"
+kill -TERM "$P2T" 2>/dev/null
+
+# ── 6d. a starting gate's stale check must not delete an owner that is INSIDE dm_enter (confined written, active not yet) ──
+# Mutant: drop the flock in dm_stale_check (or in dm_enter).
+reset
+(cd "$TMP/rel" && exec env KIT_DM_PAUSE_ENTER=2.5 bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio.pid'; wait" 2>>"$TMP/err") & PT=$!; PIDS+=($PT)
+until_ 6 fileset "$RT/deploy-mode/confined" || bad "premise: the entering owner never wrote confined"
+[ ! -e "$ACTIVE" ] && ok || bad "premise: active must not exist inside the window"
+(cd "$TMP/work" && exec bash "$GT" true 2>>"$TMP/err") & NT2=$!; PIDS+=($NT2)   # a normal gate starts inside the window
+sleep 4.5
+until_ 10 fileset "$ACTIVE" || bad "the entering owner never wrote active"
+eq "the owner that was inside dm_enter owns deploy mode" "$PT" "$(sed -n 's/^pid=//p' "$ACTIVE")"
+[ -e "$RT/deploy-mode/confined" ] && ok || bad "a starting gate's stale check deleted the entering owner's confined list"
+kill -TERM "$PT" 2>/dev/null
 
 # ── 7. TERM and HUP to the priority throttle restore and drop the state (the EXIT trap) ──
 for sig in TERM HUP; do

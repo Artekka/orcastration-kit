@@ -56,6 +56,29 @@ out="$(KIT_CAPPED_NO_SYSTEMD=1 bash "$CR" --cap 20 -- bash -c 'for i in 1 2 3 4 
 eq "300 other processes of the user: still exit 0" 0 "$rc"; eq "and the output is there" fine "$out"
 for p in "${BG[@]}"; do kill "$p" 2>/dev/null; done; BG=(); wait 2>/dev/null
 
+# ── 4b. a case that starts its OWN session (setsid, set -m) escapes the group: scope mode stops the whole scope by its unit name ──
+# (the kernel kills by cgroup); the watchdog cannot see such a process, and --help says so. Mutant: drop the unit kill.
+M7="$TMP/m7"; mkdir -p "$M7"
+if systemd-run --user --scope -q -p TasksMax=50 true >/dev/null 2>&1; then
+  bash "$CR" --timeout 2 -- bash -c "setsid bash -c 'sleep 46; true # $M7' & wait" >/dev/null 2>&1; rc=$?
+  eq "scope mode: a timeout exits 124 with an own-session child" 124 "$rc"
+  sleep 0.5; eq "scope mode: the own-session child is gone after a timeout" 0 "$(left "$M7")"
+  bash "$CR" -- bash -c "setsid bash -c 'sleep 47; true # $M7' & exit 0" >/dev/null 2>&1; sleep 0.5
+  eq "scope mode: the own-session child is gone after a clean exit" 0 "$(left "$M7")"
+else echo "capped-run: scope-mode own-session cases skipped (no user systemd scope here)"; fi
+out="$(bash "$CR" --help 2>&1)"; rc=$?
+eq "--help exits 0" 0 "$rc"
+case "$out" in *"a case that starts its own session escapes the group sweep"*"scope mode"*) ok ;; *) bad "--help does not state the own-session limit: $out" ;; esac
+
+# ── 4c. the own-group refusal: a command that did not get its own group is refused (exit 2) and the CALLER's group survives ──
+# KIT_CAPPED_NO_SETSID=1 forces it. The caller here is a setsid wrapper with a sibling sleeper: killing "its own group" would kill both.
+# Mutant: drop the `[ "$pgid" != "$mine" ]` guard.
+M6="$TMP/m6"; mkdir -p "$M6"; rm -f "$TMP/m6.rc"
+setsid -w bash -c "bash -c 'sleep 48; true # $M6' & KIT_CAPPED_NO_SETSID=1 KIT_CAPPED_NO_SYSTEMD=1 bash '$CR' -- sleep 3 >/dev/null 2>&1; echo \$? > '$TMP/m6.rc'" >/dev/null 2>&1
+eq "no own group: exit 2" 2 "$(cat "$TMP/m6.rc" 2>/dev/null)"
+eq "and the caller's sibling process survived" 1 "$(left "$M6")"
+for p in $(pgrep -f -- "$M6"); do [ "$p" = "$$" ] || kill "$p" 2>/dev/null; done
+
 # ── 5. usage errors ──
 bash "$CR" >/dev/null 2>&1; eq "no command: exit 2" 2 "$?"
 bash "$CR" --cap x -- true >/dev/null 2>&1; eq "a bad --cap: exit 2" 2 "$?"

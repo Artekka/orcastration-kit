@@ -206,6 +206,7 @@ pin "briefs README: a gate line names its wait" templates/briefs/README.md '`Wai
 pin "falsify: a probe that executes generated shell goes through capped-run.sh" $F 'bash scripts/capped-run.sh [--cap N] [--timeout S] -- <command>'
 pin "verifier: a probe that executes generated shell goes through capped-run.sh" agents/verifier.md 'scripts/capped-run.sh'
 pin "lesson: a plain timeout orphans the children, ulimit -u counts the whole user" docs/LESSONS.md 'ulimit -u` counts EVERY process of the user'
+pin "lesson: a case that starts its own session escapes the group sweep" docs/LESSONS.md "a case that starts its own session escapes the group sweep"
 [ -x "$ROOT/scripts/capped-run.sh" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL scripts/capped-run.sh does not ship (executable)"; }
 pin "orient-brief: READY marks come from the project's context_marks" skills/orient-brief/SKILL.md "the project's marks (\`context_marks\`, as the ctx guard reads them)"
 grep -F '`fill` / `marks`' "$ROOT/skills/orient-brief/SKILL.md" | grep -q '350K\|120K' && { fail=$((fail+1)); echo "FAIL orient-brief READY table prints a fixed mark again"; } || pass=$((pass+1))
