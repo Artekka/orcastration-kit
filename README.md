@@ -353,6 +353,11 @@ space is under the floor (`KIT_SWEEP_FLOOR_GB`, or `disk_sweep_floor_gb:` in the
 priority, one sweep per machine at a time, and never makes a session start wait. A running gate does not stop it: its keep
 rules protect anything in use.
 
+A project that keeps its own board and briefs can tell the sweep where to look: `sweep_keep_sources:` in the team block lists board
+files and brief folders (a worktree is kept while an open board line, or a brief whose row is open, names its branch, folder or path),
+and `sweep_idle_days:` sets the idle age for unmerged, detached and dirty worktrees (default 14). Both are optional; no key = no change.
+Every report states how many worktrees it removed or would remove (`worktrees: N removed`).
+
 - **The first run for each project is a dry run.** The next session start shows its report. From the second run it removes.
 - **Turn it off:** `bash <kit>/scripts/disk-sweep.sh --off` (on again: `--on`; `--status` shows which).
 - **Run it by hand:** `bash <kit>/scripts/disk-sweep.sh [--repo DIR]` is a dry run; add `--apply` to remove, `--urgent` for

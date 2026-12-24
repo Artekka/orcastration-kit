@@ -139,7 +139,8 @@ gone "a DONE line does not keep the tree" "$b"
 # docs FILE... : write the team block (first arg, may be empty) and the other args as FILE=CONTENT pairs, commit, push, fetch.
 docs() {
   local blk="$1" kv f c; shift
-  mkdir -p "$SB/work/docs/orchestration/briefs"
+  G -C "$SB/work" fetch -q origin; G -C "$SB/work" merge -q --ff-only origin/main   # merged trees moved origin/main on
+  mkdir -p "$SB/work/docs/orchestration/briefs"; : > "$SB/work/docs/orchestration/briefs/.gitkeep"   # git tracks no empty folder
   printf '# team\n%s\n' "$blk" > "$SB/work/docs/orchestration/ORCHESTRATION.md"
   for kv in "$@"; do f=${kv%%=*}; c=${kv#*=}; mkdir -p "$(dirname "$SB/work/$f")"; printf '%b\n' "$c" > "$SB/work/$f"; done
   G -C "$SB/work" add docs; G -C "$SB/work" commit -q -m docs; G -C "$SB/work" push -q origin main; G -C "$SB/work" fetch -q origin
@@ -152,6 +153,7 @@ sandbox; unm s2/a 15; a="$TREE"; unm s2/b 15; b="$TREE"
 docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED builder on s2/a\n✅ ROW-2 DONE s2/b'
 out="$(ds -- --apply)"
 has "a custom board source: an open line names the branch, the tree is kept" "the project's board or briefs name it" "$out"; there "the named tree stays" "$a"
+has "the keep line says which token named the tree and where" "s2/a on an open board line" "$out"
 gone "a custom board source: a DONE line does not keep the tree" "$b"
 # 2. no key: today's behavior (the default board only); a custom board file is not read
 sandbox; unm s2/a 15; a="$TREE"
@@ -168,13 +170,14 @@ docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-7 CLAIMED builder\n✅ ROW-8
   "docs/orchestration/briefs/ROW-9.md=Work in the tree s2-c for this row."
 out="$(ds -- --apply)"
 there "a tree named in a brief whose row is open on the board is kept" "$a"
+has "the keep line says the brief of an open row named it" "s2-a in a brief of an open row" "$out"
 gone "a tree named only in a brief whose row is DONE is NOT kept" "$b"
 gone "a tree named only in a brief whose row is on no board line is NOT kept" "$c"
 # 4. whole tokens only: a short folder name inside other text keeps nothing; bounded by space, slash, backtick or punctuation it does
 sandbox; unm c9 15; a="$TREE"
 docs "$KS" 'docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED abc9x c9b c9-2 s2-c9 xc9 c99 .c9 c9.md'
 out="$(ds -- --apply)"; gone "a short name (c9) inside other text does not keep a tree" "$a"
-for txt in 'work in c9 now' 'tree `c9`' 'see (c9).' 'in worktrees/c9/sub' 'done c9, next'; do
+for txt in 'work in c9 now' 'tree `c9`' 'see (c9).' 'in worktrees/c9/sub' 'see c9, next'; do
   sandbox; unm c9 15; a="$TREE"; docs "$KS" "docs/orchestration/BL_BOARD.md=🔨 ROW-1 CLAIMED $txt"
   out="$(ds -- --apply)"; there "the whole token c9 keeps the tree ($txt)" "$a"
 done
@@ -493,7 +496,9 @@ out="$(hk FAKE_FREE_GB=30)"; eq "under the floor, but a sweep started under an h
 : > "$SB/launch.log"; touch "$(KH)/disk-sweep.off"; rm -f "$(STAMP)"
 out="$(hk)"; eq "off: no launch" "" "$(cat "$SB/launch.log")"; rm -f "$(KH)/disk-sweep.off"
 mkdir -p "$(KH)/disk-sweep"; printf '%s\n' "$SB/reports/2026-11-25-dry-run.txt" > "$(KH)/disk-sweep/unseen-report"; date +%s > "$(STAMP)"
+printf 'disk-sweep header\nworktrees: 7 would be removed\n' > "$SB/reports/2026-11-25-dry-run.txt"
 out="$(hk)"; json_ok "$out"; yes_ "the report message is valid JSON" $?
+has "the session start message says how many worktrees the sweep removes" "Worktrees: 7 would be removed." "$out"
 has "the next session start shows the first report" "2026-11-25-dry-run.txt" "$out"; has "the report message is shown to the user" "systemMessage" "$out"
 gone "the report is shown once" "$(KH)/disk-sweep/unseen-report"
 # the stamp is per project: a fresh sweep of one project does not hold back another project's
