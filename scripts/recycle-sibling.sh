@@ -180,7 +180,9 @@ if [ -n "$HOST" ]; then
     if [ "$skip" = 1 ]; then skip=0; continue; fi
     case "$a" in --host|--repo) skip=1 ;; --here|--dry-run) : ;; *) fwd+=("$(printf '%q' "$a")") ;; esac
   done
-  rcmd="bash \"${rrepo}/scripts/recycle-sibling.sh\" --here ${fwd[*]}"
+  # The far side starts IN the project folder: its recycle finds the repo from where it runs (lib-launch.sh), and an
+  # ssh command starts in the home folder, where it would stop with "no repo dir".
+  rcmd="cd \"${rrepo}\" && bash scripts/recycle-sibling.sh --here ${fwd[*]}"
   if [ "$DRY" -eq 1 ]; then echo "[dry-run] would run on ${HOST}: ${rcmd}"; exit 0; fi
   where_note second
   # keepalive: a second machine that drops off mid-recycle ends the call in about 15 s instead of hanging the caller
