@@ -2,6 +2,15 @@
 
 Newest first.
 
+## Unreleased
+
+**Train priority slot, gate waits, a flaky test, and fork-safe probes** (no key, no new setting)
+- **Added: a train merge takes the priority slot.** `skills/assemble-train` sets the train worktree on the priority list at the start (`bash scripts/gate-priority.sh set <train worktree>`) and drops it at the end, also on a stop or a red; `skills/orchestrate` names it at the train step. No new hold knob in `gate-throttle.sh`.
+- **Added: a gate line names its wait.** `templates/briefs/_TEMPLATE.md` has a `Waits on: <a train | a slot | nothing>` line; the briefs README says why.
+- **Fixed: a dead priority gate's monitor no longer deletes its successor's deploy-mode state** (`scripts/gate-throttle.sh`). The monitor exits when `active` names another owner; before, it restored (dropping the successor's confined list) and removed the successor's `active` file. The test `tests/gate-throttle-deploy.test.sh` flaked on it about 1 run in 3 on a loaded host; `reset()` now waits for the last case's processes and gives every case a fresh runtime dir.
+- **Added: `scripts/capped-run.sh`**: run a command that may fork without end in its own process group (setsid) with a per-GROUP task cap (a systemd scope with `TasksMax` when it works, always a watchdog that kills the group past the cap, exit 125) and a timeout that kills the whole group (exit 124); leftovers are swept after the exit. Not `ulimit -u`: that counts every process of the user and false-reds on a busy host. LESSON 62, a rule in `skills/falsify` and `agents/verifier.md`.
+- **Fixed: the `orient-brief` READY table prints no fixed marks;** it says the project's `context_marks`, as the ctx guard reads them. Pinned in `tests/docs-pins.test.sh`.
+
 ## 0.25.2 - 2026-12-24
 
 **Reader and evidence lessons from the Bloodlines sessions** (four clusters, C01 C03 C04 C07; no key, no new setting)

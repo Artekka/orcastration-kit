@@ -24,6 +24,8 @@ git -C "$W" reflog -8 --format='%h %gs'                                    # onl
 ```
 ⛔ Never `git rebase` in `$W`. ⛔ Never commit the board from `$W`: its copy is stale, and a commit of it silently reverts later board edits.
 
+**Priority slot (the hold during a landing):** at the start run `bash scripts/gate-priority.sh set <train worktree>` so the train's gates take the priority slot and gate-throttle's deploy mode holds new normal gates; at the end `bash scripts/gate-priority.sh drop <train worktree>`, also on a stop or a red. A line expires after 2 h: on a longer train renew the line before 2 h (`set` again). This IS the hold: never a new hold knob in gate-throttle.sh (it would block the gate on the train's own tip).
+
 **Taking over from another assembler** (the branch is checked out in their worktree, so git refuses a second one): `git worktree add -b <you>/train-asm <path> origin/<train-branch>`, push with `git push origin HEAD:<train-branch>` (fast-forward only: a stray push from the old worktree bounces yours instead of being overwritten). Install dependencies there, then run one **baseline gate** before the first landing; it must reproduce the previous assembler's numbers.
 
 ## 1. Trial the WHOLE phase before the GO (touches no refs)

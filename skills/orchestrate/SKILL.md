@@ -137,6 +137,7 @@ git push origin main                                # never HEAD:main
 ## 7 · Wave-train deploys
 
 - **Couple rows into one train when the INTERMEDIATE state is worse than either endpoint** (LESSON 55), not merely because they are related.
+- **A train merge takes the priority slot:** `bash scripts/gate-priority.sh set <train worktree>` before the first merge, `drop` after the last (also on a stop or a red); a gate line in a brief for a row that runs during a train says it waits on that train (brief template: `Waits on:`).
 - Deploy after each reconcile wave (1–3 rows finishing together); a hotfix or human-awaited fix ships immediately. Main never sits ahead of live past a working day.
 - Claim DEPLOY slot (written + pushed BEFORE running) → announce the window → run **ORCHESTRATION.md → Deploy `vehicle`** → verify with its `post-deploy` check (a marker from this train in the live artifact + the version string) → release the slot with the verified version.
 - Siblings never deploy while the banner stands; they hand SHAs to the seat.

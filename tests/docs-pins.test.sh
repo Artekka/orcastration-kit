@@ -193,7 +193,7 @@ pin "orient-read: the reader checks origin's branch" skills/orient-read/SKILL.md
 pin "orchestrate: an answer is not applied until a row builds it" $O "An answer is not applied until a row builds it."
 pin "orchestrate: long background jobs run detached" $O "setsid nohup <command> > <log> 2>&1 < /dev/null &"
 pin "orchestrate: where-to-run names the machine" $O "bash scripts/where-to-run.sh session"
-# ORCA-2415 kit lessons: a train merge takes the priority slot; a brief's gate line names its wait; fuzz runs go through capped-run.sh;
+# Kit lessons: a train merge takes the priority slot; a brief's gate line names its wait; fuzz runs go through capped-run.sh;
 # the orient-brief READY table reads the project's marks, never a number.
 AT=skills/assemble-train/SKILL.md; BT=templates/briefs/_TEMPLATE.md
 pin "assemble-train: the train worktree takes the priority slot" $AT 'bash scripts/gate-priority.sh set <train worktree>'
