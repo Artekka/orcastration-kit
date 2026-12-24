@@ -179,6 +179,36 @@ eq "the owner that was inside dm_enter owns deploy mode" "$PT" "$(sed -n 's/^pid
 [ -e "$RT/deploy-mode/confined" ] && ok || bad "a starting gate's stale check deleted the entering owner's confined list"
 kill -TERM "$PT" 2>/dev/null
 
+# ── 6e. a lock holder stuck PAST the wait: a starting gate SKIPS its repair, it never acts without the lock ──
+# The owner is paused 6 s inside dm_enter (it holds the state lock); the normal gate waits only 1 s (KIT_DM_LOCK_WAIT). After the
+# wait it used to go on unlocked and delete the entering owner's confined list. Mutant: make dm_stale_check go on after a timeout.
+reset
+(cd "$TMP/rel" && exec env KIT_DM_PAUSE_ENTER=6 bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio.pid'; wait" 2>>"$TMP/err") & PT=$!; PIDS+=($PT)
+until_ 6 fileset "$RT/deploy-mode/confined" || bad "premise: the entering owner never wrote confined"
+(cd "$TMP/work" && exec env KIT_DM_LOCK_WAIT=1 bash "$GT" true 2>>"$TMP/err") & NT2=$!; PIDS+=($NT2)
+sleep 3   # the normal gate's 1 s wait is over; the owner is still inside its 6 s window
+[ -e "$RT/deploy-mode/confined" ] && ok || bad "a starting gate went on without the lock and deleted the entering owner's confined list"
+until_ 15 fileset "$ACTIVE" || bad "the entering owner never wrote active"
+eq "and the owner owns deploy mode in the end" "$PT" "$(sed -n 's/^pid=//p' "$ACTIVE")"
+kill -TERM "$PT" 2>/dev/null
+
+# ── 6f. the same for the dead owner's monitor: after the wait it SKIPS and retries on its next pass ──
+# P1's monitor is frozen, P1 dies, P2 repairs the dead state and then sits 6 s inside dm_enter holding the lock. The monitor wakes,
+# waits 1 s, times out. Mutant: make the monitor go on after a timeout (it then restores over P2's confined list).
+reset; prio KIT_DM_LOCK_WAIT=1 KIT_DM_READY_FILE="$TMP/mon.ready"; until_ 10 fileset "$ACTIVE"; until_ 10 exists "$TMP/mon.ready"
+mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; kill -STOP "$mon"
+kill -KILL "$PT" "$PS" 2>/dev/null
+(cd "$TMP/rel" && exec env KIT_DM_PAUSE_ENTER=6 bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio2.pid'; wait" 2>>"$TMP/err") & P2T=$!; PIDS+=($P2T)
+until_ 6 fileset "$RT/deploy-mode/confined" || bad "premise: the successor never wrote confined"
+kill -CONT "$mon"; STRAYS+=("$mon")
+sleep 3.5   # the monitor woke, waited 1 s and timed out; P2 is still inside its window
+[ -e "$RT/deploy-mode/confined" ] && ok || bad "the dead owner's monitor went on without the lock and deleted the successor's confined list"
+until_ 15 fileset "$TMP/prio2.pid" || bad "the successor never started its payload"
+sleep 1
+eq "the successor owns deploy mode in the end" "$P2T" "$(sed -n 's/^pid=//p' "$ACTIVE")"
+[ -e "$RT/deploy-mode/confined" ] && ok || bad "the successor's confined list is gone at the end"
+kill -TERM "$P2T" 2>/dev/null
+
 # ── 7. TERM and HUP to the priority throttle restore and drop the state (the EXIT trap) ──
 for sig in TERM HUP; do
   reset; normal A; before="$(mask "$NS")"; prio; until_ 10 fileset "$ACTIVE"
