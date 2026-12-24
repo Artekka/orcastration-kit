@@ -193,5 +193,21 @@ pin "orient-read: the reader checks origin's branch" skills/orient-read/SKILL.md
 pin "orchestrate: an answer is not applied until a row builds it" $O "An answer is not applied until a row builds it."
 pin "orchestrate: long background jobs run detached" $O "setsid nohup <command> > <log> 2>&1 < /dev/null &"
 pin "orchestrate: where-to-run names the machine" $O "bash scripts/where-to-run.sh session"
+# ORCA-2415 kit lessons: a train merge takes the priority slot; a brief's gate line names its wait; fuzz runs go through capped-run.sh;
+# the orient-brief READY table reads the project's marks, never a number.
+AT=skills/assemble-train/SKILL.md; BT=templates/briefs/_TEMPLATE.md
+pin "assemble-train: the train worktree takes the priority slot" $AT 'bash scripts/gate-priority.sh set <train worktree>'
+pin "assemble-train: the slot is dropped at the end, also on a stop or a red" $AT 'bash scripts/gate-priority.sh drop <train worktree>'
+pin "assemble-train: a long train renews the line before its 2 h limit" $AT "renew the line before 2 h"
+pin "assemble-train: no train-started knob, the priority slot IS the hold" $AT "never a new hold knob in gate-throttle.sh"
+pin "orchestrate: the train step names the priority slot" $O 'gate-priority.sh set <train worktree>'
+pin "brief template: a gate line names its wait" $BT 'Waits on: <a train | a slot | nothing>'
+pin "briefs README: a gate line names its wait" templates/briefs/README.md '`Waits on:`'
+pin "falsify: a probe that executes generated shell goes through capped-run.sh" $F 'bash scripts/capped-run.sh [--cap N] [--timeout S] -- <command>'
+pin "verifier: a probe that executes generated shell goes through capped-run.sh" agents/verifier.md 'scripts/capped-run.sh'
+pin "lesson: a plain timeout orphans the children, ulimit -u counts the whole user" docs/LESSONS.md 'ulimit -u` counts EVERY process of the user'
+[ -x "$ROOT/scripts/capped-run.sh" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL scripts/capped-run.sh does not ship (executable)"; }
+pin "orient-brief: READY marks come from the project's context_marks" skills/orient-brief/SKILL.md "the project's marks (\`context_marks\`, as the ctx guard reads them)"
+grep -F '`fill` / `marks`' "$ROOT/skills/orient-brief/SKILL.md" | grep -q '350K\|120K' && { fail=$((fail+1)); echo "FAIL orient-brief READY table prints a fixed mark again"; } || pass=$((pass+1))
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
