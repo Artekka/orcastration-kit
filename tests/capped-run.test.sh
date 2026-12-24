@@ -84,5 +84,10 @@ bash "$CR" >/dev/null 2>&1; eq "no command: exit 2" 2 "$?"
 bash "$CR" --cap x -- true >/dev/null 2>&1; eq "a bad --cap: exit 2" 2 "$?"
 bash "$CR" --timeout 0 -- true >/dev/null 2>&1; eq "a bad --timeout: exit 2" 2 "$?"
 
+# ── 6. the group-id seam: KIT_CAPPED_PGID_FILE names the command's own group (job-run.sh signals it); unset, nothing is written ──
+KIT_CAPPED_NO_SYSTEMD=1 KIT_CAPPED_PGID_FILE="$TMP/pg" bash "$CR" -- bash -c 'cut -d" " -f5 /proc/$$/stat > '"$TMP"'/own' >/dev/null 2>&1
+eq "the seam file holds the command's group id" "$(cat "$TMP/own" 2>/dev/null)" "$(cat "$TMP/pg" 2>/dev/null)"
+rm -f "$TMP/pg"; KIT_CAPPED_NO_SYSTEMD=1 bash "$CR" -- true >/dev/null 2>&1; [ ! -e "$TMP/pg" ] && ok || bad "no seam file without the seam"
+
 echo "capped-run: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

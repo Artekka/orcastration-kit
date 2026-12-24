@@ -19,6 +19,9 @@
 set -u
 unset CDPATH
 cap="${KIT_CAPPED_CAP:-200}"; tmo="${KIT_CAPPED_TIMEOUT:-60}"
+# The group-id seam is taken out of the environment AT ONCE: the command must never see it. A job that runs capped-run.sh itself
+# (LESSON 62 orders that for a probe) would otherwise overwrite its parent's file, and the runner would pause the INNER group.
+pgfile="${KIT_CAPPED_PGID_FILE:-}"; unset KIT_CAPPED_PGID_FILE
 usage_help() {
   cat <<'H'
 usage: bash scripts/capped-run.sh [--cap N] [--timeout S] [--] <command> [args...]
@@ -59,6 +62,9 @@ pid=$!
 # setsid execs in place when it is not a group leader, so pid is the group id; verify, never assume.
 pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')"
 [ -n "$pgid" ] || pgid="$pid"
+# KIT_CAPPED_PGID_FILE is a seam (inert unset): the command's group id is written there, so a caller that pauses, resumes or
+# inspects the group (scripts/job-run.sh) signals the group and never guesses it from the pid.
+[ -z "$pgfile" ] || printf '%s\n' "$pgid" > "$pgfile" 2>/dev/null
 mine="$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')"
 # never kill our OWN group (a setsid that did not make a new group would make that the caller's group)
 [ "$pgid" != "$mine" ] || { echo "capped-run: the command did not get its own process group; refusing to continue" >&2; kill -KILL "$pid" 2>/dev/null; exit 2; }
