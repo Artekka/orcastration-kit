@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.2 - 2026-12-24
 
 **Reader and evidence lessons from the Bloodlines sessions** (four clusters, C01 C03 C04 C07; no key, no new setting)
 - **Added: a reader never sees a builder's results (C01).** `skills/orient-brief/brief.sh --read <ROW>` (now the injected call of `orient-read`) refuses a brief that holds a result line and prints one `CONTRACT REFUSED: <file> line N is a <kind> line` line instead of the file: the file, the line number and the kind (ruler, verdict, gate, precheck, tests), never the result itself. A result line starts a line, after optional spaces, markdown marks (`-` `+` `*` `>` `#` `|`), with `RULER`, `VERDICT:` (also `*Verdict*:`, and a numbered `1. VERDICT: PASS`; a numbered acceptance item such as `5. Gate green; ...` passes), `GATE GREEN` or `GATE RED` (optional check or cross mark, optional `PRECHECK `), `PRECHECK GREEN`, `RED` or `INCOMPLETE` (optional `gate-auto: `), `Tests N passed` or `failed`, `Test Files N passed` or `failed`, in any case. The colon form `Gate: GREEN` or `Gate: RED` is also an instruction in older briefs ("Gate: RED and mid-row, run ..."), so it refuses only when GREEN or RED ends the line or is followed by `(`, `[`, `at`, `full`, `on`, `scoped` or a hex sha. A backtick-led line (a quoted output spec) and a sentence that quotes "READ PASS DERIVED" or "PRECHECK GREEN" never refuse. The builder start (no flag) is unchanged.
