@@ -448,12 +448,13 @@ dm_told=0
 # Test seams (inert unless set): a pause INSIDE a race window, so a test can prove the window is closed, never narrowed.
 #   KIT_DM_PAUSE_ENTER   seconds dm_enter waits between writing `confined` and writing `active`
 #   KIT_DM_PAUSE_MONITOR seconds the monitor waits between its owner re-check and its restore
+#   KIT_DM_LOCK_WAIT     seconds to wait for the state lock (default 30), so a test can outlast it without a 30 s run
 #   KIT_DM_READY_FILE    the monitor creates this file when it reaches its main loop (a test waits for it before pausing the monitor)
 dm_pause() { [ -n "${1:-}" ] && sleep "$1"; return 0; }
 # Take the state lock on fd 7 (a holder only ever does a few file writes; 30 s is a stuck holder, and then we go on without it).
 dm_lock_take() {
   exec 7>"$dm_lock"
-  "$FLOCK" -w 30 7 || echo "gate-throttle: deploy mode: the state lock was busy for 30 s; continuing without it" >&2
+  "$FLOCK" -w "${KIT_DM_LOCK_WAIT:-30}" 7 || echo "gate-throttle: deploy mode: the state lock was busy for 30 s; continuing without it" >&2
 }
 dm_field() { sed -n "s/^$1=//p" "$dm_active" 2>/dev/null | head -n 1; }
 # 0 = a live priority gate owns deploy mode (its pid exists and is the same process).
