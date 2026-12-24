@@ -33,6 +33,11 @@
 #      lines there; --results F names it; the default is on THIS machine under <runtime>/jobs/results/). After JOB_PROGRESS_AFTER
 #      (20 s) the runner prints the rows, the total and the rate, then every JOB_PROGRESS_EVERY (60 s).
 # Exit: the job's own; 124 the limit; 125 the cap; 130 the stop file or a TERM/INT/HUP to the runner; 2 usage.
+# Known limits (read before trusting a number):
+#   - the admit command runs INSIDE the global lock, for up to 15 s: a slow command delays every other start;
+#   - a --pause in the moment before a job's group-id file exists misses that job (the file appears within a poll of the start);
+#   - the clock adds at most 3 ticks per sample, so a runner that is itself starved (heavy load) UNDER-counts running time: a limit
+#     can run late, never early.
 # A dead runner's ticket and entry are dropped by the next start (the entry's leftover group is NOT killed: its pid cannot be
 # trusted after a crash; the drop line names the group id).
 # Env: JOB_SLOTS JOB_POLL (5 s) JOB_TICK (1) JOB_KILL_GRACE (3) JOB_PROGRESS_AFTER JOB_PROGRESS_EVERY KIT_RUNTIME_DIR; the load seams of
@@ -155,7 +160,7 @@ hold_present() {  # prints the first hold file present
 try_admit() {  # prints "ok" (and has made the run entry) or "wait <reason>"; all under the lock
   (
     flock 9
-    local t tp ts d running=0 h runrows="" heads="" seen=" " r name c best="" bestc=999999 bestls=999999999 ls mine_head="" ahead=0 pst
+    local t tp ts d running=0 h runrows="" heads="" seen=" " r name c best="" bestc=999999 bestls=999999999 ls mine_head="" pst
     for t in "$QD"/*; do   # drop a dead waiter's ticket
       [ -f "$t" ] || continue; tp="$(sed -n 2p "$t")"; ts="$(sed -n 3p "$t")"
       alive "$tp" "$ts" || rm -f "$t"
@@ -167,12 +172,13 @@ try_admit() {  # prints "ok" (and has made the run entry) or "wait <reason>"; al
       else echo "job-run: dropped the entry of a dead runner ($(basename "$d")); a leftover group $(cat "$d/pgid" 2>/dev/null) may still run" >&2; rm -rf "$d"; fi
     done
     # The line: a waiter that is itself stopped (Ctrl-Z) cannot take a slot, so it is skipped, never blocks; continued, it is back.
-    # Each row's HEAD is its oldest waiting ticket. Among the heads, the row with the fewest jobs running goes first, arrival order
-    # breaks a tie: rows share the slots, and two jobs of one row still run together once the other rows have had their turn.
+    # Each row's HEAD is its oldest waiting ticket. Among the heads, the row with the fewest jobs running goes first; a tie goes to the
+    # row whose last START is oldest, then to arrival: rows share the slots, and two jobs of one row still run together once the
+    # other rows have had their turn.
     for t in "$QD"/*; do
       [ -f "$t" ] || continue; name="$(basename "$t")"; r="$(sed -n 1p "$t")"
       if [ "$name" != "$id" ]; then pst="$(cat "/proc/$(sed -n 2p "$t")/stat" 2>/dev/null)"; pst="${pst##*) }"; case "${pst:0:1}" in T|t) continue ;; esac; fi
-      case "$seen" in *" $r "*) [ "$r" = "$row" ] && [ "$name" \< "$id" ] && ahead=$((ahead+1)); continue ;; esac
+      case "$seen" in *" $r "*) continue ;; esac
       seen="$seen$r "; heads="$heads$name $r
 "
       [ "$r" = "$row" ] && mine_head="$name"
