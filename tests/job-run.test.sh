@@ -13,6 +13,7 @@
 #   M7 memory floor ignored for a second job                                         -> case 5b
 #   M8 a zombie counts as a running member -> case 13; M9 the pgid seam leaks into the job env -> case 14
 #   M10 a stopped waiter still blocks the line -> case 15; M11 global FIFO, rows do not share -> case 16
+#   M14 arrival order as the only tie-break (the row whose last start is oldest does not go first) -> case 16b
 #   M12 admit command 126/127 queues forever -> case 17; M13 a hand stop is not named in --status -> case 9b
 set -u
 unset TMUX TMUX_PANE
@@ -260,6 +261,24 @@ newrt; clean_marks; export JOB_SLOTS=1
 runjob ga1 rowA; waitfor "$TMP/ga1.start" 5; runjob gb1 rowB; sleep 0.4; runjob gc1 rowC; sleep 0.4
 touch "$TMP/release-ga1"; waitfor "$TMP/gb1.start" 5 && ok || bad "16: ties go by arrival: B1 first"
 no "16: C1 behind B1" "$TMP/gc1.start"
+touch "$TMP/release-all"; sleep 0.5; export JOB_SLOTS=2
+
+# ── 16b. the tie-break is the row whose last START is oldest (Vali6's shape at JOB_SLOTS=1): with one slot the busy row has 0 running
+# at every decision, so the heads tie on running jobs; arrival order alone would be FIFO again and B1 would wait behind every A job ──
+newrt; clean_marks; export JOB_SLOTS=1
+runjob ha1 rowA; waitfor "$TMP/ha1.start" 5
+runjob ha2 rowA; sleep 0.3; runjob ha3 rowA; sleep 0.3; runjob ha4 rowA; sleep 0.3; runjob hb1 rowB; sleep 0.4
+touch "$TMP/release-ha1"
+waitfor "$TMP/hb1.start" 5 && ok || bad "16b: B1 did not start at the next free slot after it arrived (arrival order alone is FIFO)"
+no "16b: the older A2 waits behind B1 (rowA started last)" "$TMP/ha2.start"
+touch "$TMP/release-hb1"; waitfor "$TMP/ha2.start" 5 && ok || bad "16b: A2 never started after B1"
+touch "$TMP/release-all"; sleep 0.5; export JOB_SLOTS=2
+# a row that never started a job counts as oldest, and rows that started equally long ago go by arrival
+newrt; clean_marks; export JOB_SLOTS=1
+runjob ia1 rowA; waitfor "$TMP/ia1.start" 5; runjob ib1 rowB; sleep 0.3; runjob ic1 rowC; sleep 0.3
+touch "$TMP/release-ia1"; waitfor "$TMP/ib1.start" 5 && ok || bad "16b: two rows that never started: arrival order, B1 first"
+no "16b: C1 behind B1" "$TMP/ic1.start"
+touch "$TMP/release-ib1"; waitfor "$TMP/ic1.start" 5 && ok || bad "16b: C1 never started"
 touch "$TMP/release-all"; sleep 0.5; export JOB_SLOTS=2
 
 # ── 17. MEDIUM-5: an admit command that cannot run (127 not found, 126 not executable) fails open with a note ──
