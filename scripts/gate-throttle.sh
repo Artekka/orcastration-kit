@@ -452,11 +452,37 @@ dm_told=0
 #   KIT_DM_READY_FILE    the monitor creates this file when it reaches its main loop (a test waits for it before pausing the monitor)
 dm_pause() { [ -n "${1:-}" ] && sleep "$1"; return 0; }
 # Take the state lock on fd 7. A holder only ever does a few file writes, so 30 s (KIT_DM_LOCK_WAIT) means a stuck holder: this
-# returns 1, and a caller that would restore or delete state SKIPS its action and retries on its next pass; only dm_enter, which
-# already holds the priority slot, goes on without the lock.
+# returns 1, and a caller that would restore or delete state SKIPS its action and retries on its next pass. NOBODY acts without the
+# lock: not even dm_enter (see dm_lock_enter), because a stuck holder that resumes would delete what an unlocked enter wrote.
 dm_lock_take() {
   exec 7>"$dm_lock"
   "$FLOCK" -w "${KIT_DM_LOCK_WAIT:-30}" 7
+}
+# Who has the state lock open, read-only (a /proc fd scan; /proc/locks cannot name the holder, because flock(1) takes the lock on
+# the shell's open file and its own pid has exited). The holder is among them; a waiter shows up too. Prints "pid N (command line)"
+# for each, or says nothing has it open. Never signals anything.
+dm_lock_holder() {
+  local p cmd out="" comm
+  while read -r p; do
+    [ "$p" = "$$" ] || [ "$p" = "$BASHPID" ] && continue
+    [ -d "/proc/$p" ] || continue
+    comm="$(cat "/proc/$p/comm" 2>/dev/null)"
+    case "$comm" in find|sed|sort|tr|cut) continue ;; esac   # this scan's own helpers
+    cmd="$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | cut -c1-100)"
+    out="$out${out:+, }pid $p (${cmd:-gone})"
+  done < <(find /proc -maxdepth 3 -path '/proc/[0-9]*/fd/*' -lname "$dm_lock" 2>/dev/null | sed -n 's#^/proc/\([0-9]*\)/.*#\1#p' | sort -un)
+  echo "${out:-an unknown process (nothing has the lock file open)}"
+}
+# dm_enter's lock: waits WITHOUT a limit, with one note per KIT_DM_LOCK_WAIT round that names the holder. The kernel frees the lock
+# when the holder exits, so the only hang is a holder that never exits, and that must be visible, never raced. Nothing is killed.
+dm_lock_enter() {
+  local w="${KIT_DM_LOCK_WAIT:-30}" waited=0
+  case "$w" in ''|*[!0-9]*|0) w=30 ;; esac
+  exec 7>"$dm_lock"
+  until "$FLOCK" -w "$w" 7; do
+    waited=$(( waited + w ))
+    echo "gate-throttle: deploy mode: waiting for the state lock (${waited} s so far), held by $(dm_lock_holder). Killing the stuck holder frees this gate; nothing is killed automatically." >&2
+  done
 }
 dm_field() { sed -n "s/^$1=//p" "$dm_active" 2>/dev/null | head -n 1; }
 # 0 = a live priority gate owns deploy mode (its pid exists and is the same process).
@@ -578,7 +604,7 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
   cpus="$(dm_others_cpulist)" || cpus=""
   mystart="$(proc_start $$)"
   mkdir -p "$dm_dir"
-  dm_lock_take || echo "gate-throttle: deploy mode: the state lock was busy for ${KIT_DM_LOCK_WAIT:-30} s; entering without it (this gate holds the priority slot)" >&2   # held until `active` is written: no repair or old monitor can see (or delete) a half-made state
+  dm_lock_enter   # held until `active` is written: no repair or old monitor can see (or delete) a half-made state
   # header: the mask the others are confined to (a hex bitmap of CPUs 0..k-1), so a restore can tell an
   # inherited-confined process from one that merely has a custom mask
   if [ -n "$cpus" ]; then printf '#mask=%x\n' $(( (1 << (${cpus#0-} + 1)) - 1 )) > "$dm_confined"; else : > "$dm_confined"; fi

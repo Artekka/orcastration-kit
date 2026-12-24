@@ -220,9 +220,11 @@ mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"
 kill -KILL "$PT" "$PS" 2>/dev/null   # the owner dies; its monitor takes the lock within one 0.3 s poll and pauses holding it
 sleep 1
 (cd "$TMP/rel" && exec env KIT_DM_LOCK_WAIT=1 bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio2.pid'; wait" 2>>"$TMP/err") & P2T=$!; PIDS+=($P2T)
-sleep 3.5   # the successor has waited several rounds; the monitor is still paused
+has_note() { grep -q "waiting for the state lock" "$TMP/err"; }
+until_ 6 has_note || bad "the successor never printed a waiting note"   # the note comes after its holder scan; the monitor is still paused (8 s)
 [ ! -s "$TMP/prio2.pid" ] && ok || bad "the successor entered (its payload started) while a holder still held the state lock"
-has "the waiting note names the holder pid" "held by pid $mon" "$(cat "$TMP/err")"
+has "the waiting note says the gate waits for the state lock" "waiting for the state lock" "$(cat "$TMP/err")"
+has "the waiting note names the holder pid" "pid $mon (" "$(cat "$TMP/err")"
 until_ 20 fileset "$TMP/prio2.pid" || bad "the successor never started after the holder finished"
 until_ 20 gone "/proc/$mon" || bad "the paused holder never finished"   # the holder has resumed and done its step
 sleep 0.5
