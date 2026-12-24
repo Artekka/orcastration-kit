@@ -41,9 +41,16 @@ fileset() { [ -s "$1" ]; }
 gone() { [ ! -e "$1" ]; }
 differs() { [ "$(mask "$1")" != "$2" ]; }
 equals() { [ "$(mask "$1")" = "$2" ]; }
+# Nothing of an earlier case may outlive it: a killed priority throttle's monitor kept polling for a poll period and then wrote to
+# the NEXT case's state (it flaked "a malformed online list never confined" about 1 run in 3 on a loaded host). So reset() waits
+# until no process mentions this run's private $TMP path, and every reset gets a fresh runtime dir (nothing shared by name).
+gone_all() { ! pgrep -f -- "$TMP/" >/dev/null 2>&1; }
+RTN=0
 reset() {
   local p; for p in ${PIDS[@]+"${PIDS[@]}"} ${STRAYS[@]+"${STRAYS[@]}"}; do kill "$p" 2>/dev/null; done; wait 2>/dev/null
-  PIDS=(); STRAYS=(); rm -rf "$TMP/rt" "$TMP"/*.pid "$TMP/go"; mkdir -p "$TMP/rel" "$TMP/work" "$TMP/rt"
+  until_ 15 gone_all || echo "NOTE: reset: processes of the last case are still alive after 15 s"
+  PIDS=(); STRAYS=(); RTN=$((RTN+1)); RT="$TMP/rt$RTN"; export KIT_RUNTIME_DIR="$RT"; ACTIVE="$RT/deploy-mode/active"
+  rm -rf "$TMP"/*.pid "$TMP/go"; mkdir -p "$TMP/rel" "$TMP/work" "$RT"
   printf '%s\n' "$TMP/rel" > "$RT/gate-priority.txt"
 }
 # a normal gate that RUNS: its payload is a sleep whose pid lands in $1.pid; sets NT (throttle pid) and NS (the sleep's pid)
@@ -128,6 +135,20 @@ reset; normal A; before="$(mask "$NS")"; prio; until_ 10 fileset "$ACTIVE"
 kill -KILL "$PT" 2>/dev/null; kill -KILL "$PS" 2>/dev/null
 until_ 20 gone "$ACTIVE" && ok || bad "the monitor did not clean up a dead owner's state"
 eq "and the mask is back" "$before" "$(mask "$NS")"
+
+# ── 6b. a dead owner's monitor never touches a SUCCESSOR's state ──
+# The monitor of a killed priority gate used to see "active names someone else", restore (deleting the successor's confined list)
+# and, its owner being dead, delete the successor's active file. Mutant: drop the "names a successor" exit in the monitor loop.
+reset; prio; until_ 10 fileset "$ACTIVE"
+sleep 120 & succ=$!; STRAYS+=("$succ")
+mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; kill -STOP "$mon"   # freeze the monitor so it cannot win the race below
+kill -KILL "$PT" 2>/dev/null; kill -KILL "$PS" 2>/dev/null     # the owner dies; its monitor wakes only after the successor wrote
+printf 'pid=%s\nlstart=%s\ncwd=%s\nmonitor=0\n' "$succ" "$(awk '{print $22}' "/proc/$succ/stat")" "$TMP/rel" > "$ACTIVE"
+printf '#mask=3\n' > "$RT/deploy-mode/confined"
+kill -CONT "$mon"; STRAYS+=("$mon"); sleep 1.5   # five monitor polls
+[ -s "$ACTIVE" ] && ok || bad "a dead owner's monitor deleted the successor's active file"
+[ -s "$RT/deploy-mode/confined" ] && ok || bad "a dead owner's monitor deleted the successor's confined list"
+eq "the successor still owns it" "$succ" "$(sed -n 's/^pid=//p' "$ACTIVE")"
 
 # ── 7. TERM and HUP to the priority throttle restore and drop the state (the EXIT trap) ──
 for sig in TERM HUP; do
