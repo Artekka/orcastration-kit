@@ -444,6 +444,11 @@ dm_pct="${GATE_DEPLOY_OTHERS_PCT:-25}"
 dm_owner=0   # 1 in the throttle that entered deploy mode
 dm_mon=""    # pid of that throttle's own monitor helper (never a gate)
 dm_told=0
+# Test seams (inert unless set): a pause INSIDE a race window, so a test can prove the window is closed, never narrowed.
+#   KIT_DM_PAUSE_ENTER   seconds dm_enter waits between writing `confined` and writing `active`
+#   KIT_DM_PAUSE_MONITOR seconds the monitor waits between its owner re-check and its restore
+#   KIT_DM_READY_FILE    the monitor creates this file when it reaches its main loop (a test waits for it before pausing the monitor)
+dm_pause() { [ -n "${1:-}" ] && sleep "$1"; return 0; }
 dm_field() { sed -n "s/^$1=//p" "$dm_active" 2>/dev/null | head -n 1; }
 # 0 = a live priority gate owns deploy mode (its pid exists and is the same process).
 dm_live() {
@@ -561,10 +566,12 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
   # header: the mask the others are confined to (a hex bitmap of CPUs 0..k-1), so a restore can tell an
   # inherited-confined process from one that merely has a custom mask
   if [ -n "$cpus" ]; then printf '#mask=%x\n' $(( (1 << (${cpus#0-} + 1)) - 1 )) > "$dm_confined"; else : > "$dm_confined"; fi
+  dm_pause "${KIT_DM_PAUSE_ENTER:-}"
   (
     exec 9>&- </dev/null >/dev/null 2>&1
     succ_owns() { local o; o="$(sed -n 's/^pid=//p' "$dm_active" 2>/dev/null)"; [ -n "$o" ] && [ "$o" != "$me" ]; }
     until [ -f "$dm_active" ]; do sleep 0.1; [ -d "/proc/$me" ] || exit 0; done
+    [ -n "${KIT_DM_READY_FILE:-}" ] && : > "$KIT_DM_READY_FILE"
     while :; do
       cur_owner="$(sed -n 's/^pid=//p' "$dm_active" 2>/dev/null)"
       # A successor owns the state now (a new priority gate wrote its own active file): this monitor's job is over, and it must
@@ -575,6 +582,7 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
         # stale (this monitor may have been paused since it): ask again right before each write, so a successor that wrote its own
         # state in between is never restored over or deleted (it flaked 2 runs in 20 on the first fix).
         succ_owns && exit 0
+        dm_pause "${KIT_DM_PAUSE_MONITOR:-}"
         dm_restore
         succ_owns && exit 0
         [ -d "/proc/$me" ] || rm -f "$dm_active"

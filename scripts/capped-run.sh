@@ -36,7 +36,8 @@ if [ "${KIT_CAPPED_NO_SYSTEMD:-}" != 1 ] && command -v systemd-run >/dev/null 2>
   wrap=(systemd-run --user --scope -q -p "TasksMax=$cap")
 fi
 
-setsid ${wrap[@]+"${wrap[@]}"} "$@" &
+# KIT_CAPPED_NO_SETSID=1 is a test seam (inert unset): run without setsid, so the own-group refusal below can be forced.
+if [ "${KIT_CAPPED_NO_SETSID:-}" = 1 ]; then ${wrap[@]+"${wrap[@]}"} "$@" & else setsid ${wrap[@]+"${wrap[@]}"} "$@" & fi
 pid=$!
 # setsid execs in place when it is not a group leader, so pid is the group id; verify, never assume.
 pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')"
