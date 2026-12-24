@@ -31,7 +31,7 @@ printf '# C-3\nGoal: g\nTests  1,204 passed SECRET-RESULT-TEXT\n' > "$B/C-3.md"
 printf '# C-4\nGoal: g\n✅ GATE GREEN at tip SECRET-RESULT-TEXT\n' > "$B/C-4.md"
 printf '# C-5\nGoal: g\nPRECHECK GATE RED (ratchet) SECRET-RESULT-TEXT\n' > "$B/C-5.md"
 printf '# C-6\nGoal: g\nVERDICT: PASS DERIVED SECRET-RESULT-TEXT\n' > "$B/C-6.md"
-printf '# C-7\nHistory: the row got READ PASS DERIVED from Vali6; its gate row names PRECHECK GREEN and GATE GREEN in a sentence.\nA RULER line is what the old briefs used.\nThe word VERDICT: inside a sentence.\n`Tests N passed` is the output spec a builder prints.\n' > "$B/C-7.md"
+printf '# C-7\nHistory: the row got READ PASS DERIVED from Vali6; its gate row names PRECHECK GREEN and GATE GREEN in a sentence.\nA RULER line is what the old briefs used.\nThe word VERDICT: inside a sentence.\n`Tests 49 passed` is the output spec a builder prints.\n' > "$B/C-7.md"
 printf '# C-8\nGoal: g\nGATE GREEN\n' > "$B/C-8.md"
 git -C "$SEAT" add -A && git -C "$SEAT" commit -qm briefs && git -C "$SEAT" push -q origin main 2>/dev/null
 git clone -q "$ORIGIN" "$READER" 2>/dev/null
@@ -63,7 +63,7 @@ run "$READER" --read C-8; has "a bare GATE GREEN line is a result line" "CONTRAC
 run "$READER" --read C-7
 hasnt "history sentences do not refuse" "CONTRACT REFUSED" "$OUT"
 has "the history contract is printed" "READ PASS DERIVED" "$OUT"
-has "the backtick-led output spec is printed" '`Tests N passed`' "$OUT"
+has "the backtick-led output spec is printed" '`Tests 49 passed`' "$OUT"
 run "$READER" --check C-7; [ "$RC" = 0 ] && ok || bad "--check on history text: exit $RC, want 0"
 
 # 3b. the 39 forms (the READ's 33 probes plus 6; GATE: and the instruction form "Gate: RED and mid-row" pass, found by the calibration): R = refused, P = passes on purpose. Each form is a one-line local brief;
@@ -77,7 +77,7 @@ forms=(
  'R|verdict: DEVIATES' 'R|Gate green' 'R|ruler ------' 'R|❌ GATE RED' 'R|gate-auto: PRECHECK GREEN (diff-scope green)'
  'R|PRECHECK GREEN abc1234 diff-scope=green' 'R|PRECHECK RED [diff-pins]' 'R|Tests: 49 passed' 'R|PRECHECK INCOMPLETE'
  'R|**GATE GREEN** `abc1234` (from the worktree)' 'R|**Verdict:** the analysis holds'
- 'P|`Tests N passed` is the output spec' 'P|The row got READ PASS DERIVED from Vali6.' 'P|Run it, then say RULER or VERDICT: in the report.'
+ 'P|`Tests 49 passed` is the output spec' 'P|The row got READ PASS DERIVED from Vali6.' 'P|Run it, then say RULER or VERDICT: in the report.'
  'P|READ: PASS (DERIVED)' 'P|GATE: GREEN' 'P|- Gate: RED and mid-row, run the touched files directly; GREEN-FINAL, one full gate' 'P|reader-contract: 68 passed, 0 failed' 'P|The gate row names PRECHECK GREEN in a sentence.'
 )
 n=0
@@ -158,9 +158,12 @@ SHA=0123456789abcdef0123456789abcdef01234567
 hrun "$PROJ" --verdict S9-1 "$SHA"; [ "$RC" = 1 ] && ok || bad "--verdict with no file: exit $RC, want 1"
 has "no verdict says where it looked" "$H/ev space/*/*/S9-1/verdict-0123456789ab.md" "$OUT"
 has "no verdict names the host" "on $(hostname)" "$OUT"
-hrun "$PROJ" --evidence-dir S9-1; W="${OUT}verdict-0123456789ab.md"; mkdir -p "$(dirname "$W")"; printf 'PASS\n' > "$W"
-hrun "$PROJ" --verdict S9-1 "$SHA"; [ "$RC" = 0 ] && ok || bad "--verdict after a write: exit $RC, want 0"
-eq "the lookup returns the path the write used" "$W" "$OUT"
+hrun "$PROJ" --evidence-dir S9-1; W="${OUT}verdict-0123456789ab.md"
+case "$OUT" in "$H"/*) mkdir -p "$(dirname "$W")"; printf 'PASS\n' > "$W"
+  hrun "$PROJ" --verdict S9-1 "$SHA"; [ "$RC" = 0 ] && ok || bad "--verdict after a write: exit $RC, want 0"
+  eq "the lookup returns the path the write used" "$W" "$OUT" ;;
+  *) bad "--evidence-dir did not print a path under HOME: $OUT" ;;   # never write outside the test's own HOME
+esac
 # 9e. a verdict written in an earlier month is found (the lookup globs the dated parts)
 mkdir -p "$H/ev space/2026/January/S9-2"; printf 'DEVIATES\n' > "$H/ev space/2026/January/S9-2/verdict-0123456789ab.md"
 hrun "$PROJ" --verdict S9-2 "$SHA"; eq "an earlier month's verdict is found" "$H/ev space/2026/January/S9-2/verdict-0123456789ab.md" "$OUT"
