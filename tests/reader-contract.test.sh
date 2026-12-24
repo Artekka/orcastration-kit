@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Tests for the reader contract (ORCA340-2414, lesson C01): a reader must never see the builder's results.
-# brief.sh --read refuses a contract that holds a result line; brief.sh --check <ROW> is the seat's hand-off check
-# (exit 0 clean, 1 a result line, 2 no brief); the builder's evidence file is never printed in any mode.
-# A result line is anchored at the START of a line in its result form only: a sentence that quotes "READ PASS DERIVED"
-# or "PRECHECK GREEN" is plain history and must not refuse.
+# Tests for the reader contract (ORCA340-2414, lesson C01 + C03): a reader must never see the builder's results.
+# brief.sh --read refuses a contract that holds a result line and prints only the file, the line number and the KIND
+# (never the line); brief.sh --check <ROW> is the seat's hand-off check (exit 0 clean, 1 a result line, 2 no brief);
+# the builder's evidence file is never printed in any mode. A result line starts a line (after optional spaces and
+# markdown marks - * > # |) with RULER, VERDICT:, GATE GREEN/RED, PRECHECK GREEN/RED/INCOMPLETE, Tests N passed or
+# Test Files N passed, in any case; a backtick-led line (a quoted output spec) and a sentence that quotes a verdict
+# pass on purpose. brief.sh --evidence-dir / --verdict are the ONE path rule for writing and finding a verdict file.
 # Run: bash tests/reader-contract.test.sh      (needs bash, git, awk; no network)
 set -u
 unset TMUX TMUX_PANE
@@ -24,12 +26,12 @@ B="$SEAT/docs/orchestration/briefs"; mkdir -p "$B"
 printf '## 🎛 ORCHESTRATOR ACTIVE — **era-1 · Seat**\n- r\n## Protocol\n' > "$SEAT/docs/orchestration/AGENT_BOARD.md"
 printf '# C-1\nGoal: the contract text\nAcceptance: 1. one\n' > "$B/C-1.md"
 printf 'builder notes\nTests 5 passed\nEVIDENCE-ONLY-MARKER\n' > "$B/C-1.evidence.md"
-printf '# C-2\nGoal: g\nRULER ------------------\nbuilder result below\n' > "$B/C-2.md"
-printf '# C-3\nGoal: g\nTests  1,204 passed\n' > "$B/C-3.md"
-printf '# C-4\nGoal: g\n✅ GATE GREEN at tip\n' > "$B/C-4.md"
-printf '# C-5\nGoal: g\nPRECHECK GATE RED (ratchet)\n' > "$B/C-5.md"
-printf '# C-6\nGoal: g\nVERDICT: PASS DERIVED\n' > "$B/C-6.md"
-printf '# C-7\nHistory: the row got READ PASS DERIVED from Vali6; its gate row names PRECHECK GREEN and GATE GREEN in a sentence.\n  Tests 5 passed (indented quote)\nA RULER line is what the old briefs used.\nThe word VERDICT: inside a sentence.\n' > "$B/C-7.md"
+printf '# C-2\nGoal: g\nRULER ------------------ SECRET-RESULT-TEXT\nbuilder result below\n' > "$B/C-2.md"
+printf '# C-3\nGoal: g\nTests  1,204 passed SECRET-RESULT-TEXT\n' > "$B/C-3.md"
+printf '# C-4\nGoal: g\n✅ GATE GREEN at tip SECRET-RESULT-TEXT\n' > "$B/C-4.md"
+printf '# C-5\nGoal: g\nPRECHECK GATE RED (ratchet) SECRET-RESULT-TEXT\n' > "$B/C-5.md"
+printf '# C-6\nGoal: g\nVERDICT: PASS DERIVED SECRET-RESULT-TEXT\n' > "$B/C-6.md"
+printf '# C-7\nHistory: the row got READ PASS DERIVED from Vali6; its gate row names PRECHECK GREEN and GATE GREEN in a sentence.\nA RULER line is what the old briefs used.\nThe word VERDICT: inside a sentence.\n`Tests N passed` is the output spec a builder prints.\n' > "$B/C-7.md"
 printf '# C-8\nGoal: g\nGATE GREEN\n' > "$B/C-8.md"
 git -C "$SEAT" add -A && git -C "$SEAT" commit -qm briefs && git -C "$SEAT" push -q origin main 2>/dev/null
 git clone -q "$ORIGIN" "$READER" 2>/dev/null
@@ -41,34 +43,73 @@ hasnt "--read clean: no refusal" "CONTRACT REFUSED" "$OUT"
 hasnt "--read clean: never the evidence file" "EVIDENCE-ONLY-MARKER" "$OUT"
 has "--read keeps the banner" "era-1 · Seat" "$OUT"
 
-# 2. --read refuses each result form, names the file and the line, and prints none of the file
-for pair in "C-2:3" "C-3:3" "C-4:3" "C-5:3" "C-6:3"; do
-  row="${pair%%:*}"; line="${pair#*:}"
+# 2. --read refuses each result form, names the file, the line and the kind, and prints NONE of the file or the line
+for pair in "C-2:ruler" "C-3:tests" "C-4:gate" "C-5:gate" "C-6:verdict"; do
+  row="${pair%%:*}"; kind="${pair#*:}"
   run "$READER" --read "$row"; [ "$RC" = 0 ] && ok || bad "--read $row: exit $RC (injected modes always exit 0)"
   has "--read $row refused" "CONTRACT REFUSED" "$OUT"
   has "--read $row names the file" "docs/orchestration/briefs/$row.md" "$OUT"
-  has "--read $row names line $line" "line $line" "$OUT"
+  has "--read $row names line 3" "line 3" "$OUT"
+  has "--read $row names the kind" "is a $kind line" "$OUT"
   has "--read $row says what to do" "send it to the seat" "$OUT"
   hasnt "--read $row prints none of the contract" "Goal: g" "$OUT"
+  hasnt "--read $row does not print the refused text" "SECRET-RESULT-TEXT" "$OUT"
+  hasnt "--read $row does not print the refused words" "PASS DERIVED" "$OUT"
   has "--read $row still prints the banner" "era-1 · Seat" "$OUT"
 done
 run "$READER" --read C-8; has "a bare GATE GREEN line is a result line" "CONTRACT REFUSED" "$OUT"
 
-# 3. false hits: history in a sentence, an indented quote, a mid-line RULER never refuse
+# 3. false hits: history in a sentence, a mid-line RULER, a backtick-led output spec never refuse
 run "$READER" --read C-7
 hasnt "history sentences do not refuse" "CONTRACT REFUSED" "$OUT"
 has "the history contract is printed" "READ PASS DERIVED" "$OUT"
+has "the backtick-led output spec is printed" '`Tests N passed`' "$OUT"
 run "$READER" --check C-7; [ "$RC" = 0 ] && ok || bad "--check on history text: exit $RC, want 0"
+
+# 3b. the 38 forms (the READ's 33 probes plus 5): R = refused, P = passes on purpose. Each form is a one-line local brief;
+#     a refused form carries a payload word that must be absent from BOTH modes' output.
+PD="$READER/docs/orchestration/briefs"; mkdir -p "$PD"
+forms=(
+ 'R|Tests 5 passed' 'R|Tests  5108 passed | 1 failed (5109)' 'R|VERDICT: PASS DERIVED' 'R|VERDICT: PASS\r' 'R|✅ GATE GREEN'
+ 'R|✅ GATE GREEN (repo, 5109 passed)' 'R|RULER' 'R|      Tests  49 passed (49)' 'R| Test Files  1 passed (1)' 'R|- Tests 49 passed'
+ 'R|**Tests 49 passed**' 'R|**VERDICT:** PASS' 'R|**VERDICT: PASS**' 'R|- VERDICT: PASS' 'R|> VERDICT: PASS'
+ 'R|## VERDICT: PASS' 'R|| VERDICT: PASS |' 'R|  VERDICT: PASS' 'R|tests 49 passed' 'R|Verdict: PASS'
+ 'R|verdict: DEVIATES' 'R|Gate green' 'R|ruler ------' 'R|❌ GATE RED' 'R|gate-auto: PRECHECK GREEN (diff-scope green)'
+ 'R|PRECHECK GREEN abc1234 diff-scope=green' 'R|PRECHECK RED [diff-pins]' 'R|GATE: GREEN' 'R|Tests: 49 passed' 'R|PRECHECK INCOMPLETE'
+ 'R|**GATE GREEN** `abc1234` (from the worktree)' 'R|**Verdict:** the analysis holds'
+ 'P|`Tests N passed` is the output spec' 'P|The row got READ PASS DERIVED from Vali6.' 'P|Run it, then say RULER or VERDICT: in the report.'
+ 'P|READ: PASS (DERIVED)' 'P|reader-contract: 68 passed, 0 failed' 'P|The gate row names PRECHECK GREEN in a sentence.'
+)
+n=0
+for f in "${forms[@]}"; do
+  n=$((n+1)); kind="${f%%|*}"; text="${f#*|}"; id="F-$n"
+  if [ "$kind" = R ]; then printf '# %s\n%b ZZPAYLOAD%d\n' "$id" "$text" "$n" > "$PD/$id.md"; else printf '# %s\n%b\n' "$id" "$text" > "$PD/$id.md"; fi
+  run "$READER" --check "$id"; crc=$RC; ckout="$OUT"
+  run "$READER" --read "$id"; rdout="$OUT"
+  if [ "$kind" = R ]; then
+    [ "$crc" = 1 ] && ok || bad "form [$text]: --check exit $crc, want 1"
+    has "form [$text]: --read refused" "CONTRACT REFUSED" "$rdout"
+    hasnt "form [$text]: --read leaks the payload" "ZZPAYLOAD$n" "$rdout"
+    hasnt "form [$text]: --check leaks the payload" "ZZPAYLOAD$n" "$ckout"
+    hasnt "form [$text]: --read does not print the contract" "# $id" "$rdout"
+  else
+    [ "$crc" = 0 ] && ok || bad "form [$text]: --check exit $crc, want 0 (passes on purpose)"
+    hasnt "form [$text]: --read does not refuse" "CONTRACT REFUSED" "$rdout"
+    has "form [$text]: --read prints the contract" "# $id" "$rdout"
+  fi
+done
+[ "$n" = 38 ] && ok || bad "the form table has $n forms, want 38"
 
 # 4. without --read the builder's start is unchanged: the whole brief, result lines included
 run "$READER" C-2; has "builder start prints the file as before" "builder result below" "$OUT"
 hasnt "builder start never refuses" "CONTRACT REFUSED" "$OUT"
 
-# 5. --check: 0 clean, 1 a result line (with line numbers), 2 no brief or a bad row
+# 5. --check: 0 clean, 1 a result line (file:line and kind only), 2 no brief or a bad row
 run "$READER" --check C-1; [ "$RC" = 0 ] && ok || bad "--check clean: exit $RC"
 has "--check clean says so" "contract clean" "$OUT"
 run "$READER" --check C-2; [ "$RC" = 1 ] && ok || bad "--check RULER: exit $RC, want 1"
-has "--check names the line" "docs/orchestration/briefs/C-2.md:3" "$OUT"
+has "--check names the line and kind" "docs/orchestration/briefs/C-2.md:3: ruler line" "$OUT"
+hasnt "--check does not print the result text" "SECRET-RESULT-TEXT" "$OUT"
 run "$READER" --check C-3; [ "$RC" = 1 ] && ok || bad "--check Tests line: exit $RC, want 1"
 run "$READER" --check C-404; [ "$RC" = 2 ] && ok || bad "--check no brief: exit $RC, want 2"
 has "--check no brief names the places searched" "origin/main" "$OUT"
@@ -77,7 +118,7 @@ run "$READER" --check; [ "$RC" = 2 ] && ok || bad "--check without a row: exit $
 
 # 6. --check never prints the evidence file; a local-only brief is judged too
 run "$READER" --check C-1; hasnt "--check never prints the evidence file" "EVIDENCE-ONLY-MARKER" "$OUT"
-mkdir -p "$READER/docs/orchestration/briefs"; printf 'RULER x\n' > "$READER/docs/orchestration/briefs/L-1.md"
+printf 'RULER x\n' > "$READER/docs/orchestration/briefs/L-1.md"
 run "$READER" --check L-1; [ "$RC" = 1 ] && ok || bad "--check local-only brief: exit $RC, want 1"
 run "$READER" --read L-1; has "--read judges a local-only brief" "CONTRACT REFUSED" "$OUT"
 
@@ -93,6 +134,50 @@ grep -qF -- 'brief.sh" --read '"'"'$0'"'"'' "$SK" && ok || bad "orient-read does
 grep -qF -- 'evidence.md' "$ROOT/templates/briefs/_TEMPLATE.md" && ok || bad "the brief template does not name the evidence file"
 grep -qF -- 'evidence.md' "$ROOT/templates/briefs/README.md" && ok || bad "the briefs README does not name the evidence file"
 grep -qF -- 'brief.sh --check' "$ROOT/skills/orchestrate/SKILL.md" && ok || bad "orchestrate does not name brief.sh --check in the hand-off check"
+
+# 9. C03: ONE path rule for writing and finding a verdict, from the project's "evidence dir:" key
+#    (orient-read step 8 writes to --evidence-dir, step 7 and the seat look with --verdict).
+YEAR="$(date +%Y)"; MONTH="$(date +%B)"; export HOME_REAL="$HOME"
+H="$TMP/home"; mkdir -p "$H"
+hrun() { local d="$1"; shift; OUT="$(cd "$d" && HOME="$H" bash "$BS" "$@" 2>&1)"; RC=$?; }
+# 9a. no ORCHESTRATION.md: the kit default, with the row once (the key already ends in <row>/)
+NOKEY="$TMP/nokey"; git init -q -b main "$NOKEY"
+hrun "$NOKEY" --evidence-dir S9-1; [ "$RC" = 0 ] && ok || bad "--evidence-dir default: exit $RC"
+eq() { [ "$2" = "$3" ] && ok || bad "$1: want [$2] got [$3]"; }
+eq "default evidence dir (the row once)" "$H/.orcastration-kit/scratch/$YEAR/$MONTH/S9-1/" "$OUT"
+# 9b. a project whose key differs from the kit default, with a space in the path and a trailing comment
+PROJ="$TMP/proj"; git init -q -b main "$PROJ"; mkdir -p "$PROJ/docs/orchestration"
+printf 'x\nevidence dir: ~/ev space/<YYYY>/<Month>/<row>/   (probe scripts, run logs)\ny\n' > "$PROJ/docs/orchestration/ORCHESTRATION.md"
+hrun "$PROJ" --evidence-dir S9-1; eq "project evidence dir (a space, a comment cut off)" "$H/ev space/$YEAR/$MONTH/S9-1/" "$OUT"
+# 9c. a key with no <row> token gets the row appended once
+printf 'evidence dir: ~/ev2/\n' > "$PROJ/docs/orchestration/ORCHESTRATION.md"
+hrun "$PROJ" --evidence-dir S9-1; eq "a key without <row>: the row is appended once" "$H/ev2/S9-1/" "$OUT"
+printf 'evidence dir: ~/ev space/<YYYY>/<Month>/<row>/   (probe scripts, run logs)\n' > "$PROJ/docs/orchestration/ORCHESTRATION.md"
+# 9d. the write path and the lookup are the same rule: a verdict written where --evidence-dir says is found
+SHA=0123456789abcdef0123456789abcdef01234567
+hrun "$PROJ" --verdict S9-1 "$SHA"; [ "$RC" = 1 ] && ok || bad "--verdict with no file: exit $RC, want 1"
+has "no verdict says where it looked" "$H/ev space/*/*/S9-1/verdict-0123456789ab.md" "$OUT"
+has "no verdict names the host" "on $(hostname)" "$OUT"
+hrun "$PROJ" --evidence-dir S9-1; W="${OUT}verdict-0123456789ab.md"; mkdir -p "$(dirname "$W")"; printf 'PASS\n' > "$W"
+hrun "$PROJ" --verdict S9-1 "$SHA"; [ "$RC" = 0 ] && ok || bad "--verdict after a write: exit $RC, want 0"
+eq "the lookup returns the path the write used" "$W" "$OUT"
+# 9e. a verdict written in an earlier month is found (the lookup globs the dated parts)
+mkdir -p "$H/ev space/2026/January/S9-2"; printf 'DEVIATES\n' > "$H/ev space/2026/January/S9-2/verdict-0123456789ab.md"
+hrun "$PROJ" --verdict S9-2 "$SHA"; eq "an earlier month's verdict is found" "$H/ev space/2026/January/S9-2/verdict-0123456789ab.md" "$OUT"
+# 9f. a verdict at ANOTHER sha is not a hit; the kit default is not searched when the project sets a key
+hrun "$PROJ" --verdict S9-1 "fedcba9876543210"; [ "$RC" = 1 ] && ok || bad "--verdict at another sha: exit $RC, want 1"
+mkdir -p "$H/.orcastration-kit/scratch/$YEAR/$MONTH/S9-3"; printf 'PASS\n' > "$H/.orcastration-kit/scratch/$YEAR/$MONTH/S9-3/verdict-0123456789ab.md"
+hrun "$PROJ" --verdict S9-3 "$SHA"; [ "$RC" = 1 ] && ok || bad "--verdict: the kit default dir is searched although the project sets a key (exit $RC)"
+hrun "$NOKEY" --verdict S9-3 "$SHA"; [ "$RC" = 0 ] && ok || bad "--verdict in a project with no key finds the kit default (exit $RC)"
+# 9g. usage errors exit 2
+hrun "$PROJ" --verdict S9-1; [ "$RC" = 2 ] && ok || bad "--verdict without a sha: exit $RC, want 2"
+hrun "$PROJ" --verdict S9-1 "zz"; [ "$RC" = 2 ] && ok || bad "--verdict with a bad sha: exit $RC, want 2"
+hrun "$PROJ" --evidence-dir "../x"; [ "$RC" = 2 ] && ok || bad "--evidence-dir with a bad row: exit $RC, want 2"
+# 9h. the skills use the helper for BOTH the write and the lookup
+grep -qF -- 'brief.sh --evidence-dir' "$SK" && ok || bad "orient-read step 8 does not write through --evidence-dir"
+grep -qF -- 'brief.sh --verdict' "$SK" && ok || bad "orient-read step 7 does not look through --verdict"
+grep -qF -- 'brief.sh --verdict' "$ROOT/skills/orchestrate/SKILL.md" && ok || bad "orchestrate does not look through --verdict"
+grep -qF -- 'scratch/*/*' "$SK" && bad "orient-read still names a fixed scratch glob" || ok
 
 echo "reader-contract: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
