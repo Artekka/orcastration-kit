@@ -147,7 +147,8 @@ sleep 0.3; eq "no sleep outlives the limit" 0 "$(left "$M8")"
 # 8b. the stop file ends a job cleanly (exit 130), also a stopped one
 newrt; M8b="$TMP/m8b"; mkdir -p "$M8b"
 setsid bash "$JR" --row r1 --stop-file "$TMP/stopme" -- bash -c "sleep 43; true # $M8b" >/dev/null 2>&1 & BG+=($!); sp=$!
-sleep 1; touch "$TMP/stopme"; wait "$sp" 2>/dev/null; eq "a stop file ends the job: exit 130" 130 "$?"
+sleep 1; pg8="$(cat "$TMP"/rt/jobs/run/*/pgid 2>/dev/null | head -n1)"; [ -n "$pg8" ] && kill -STOP -- "-$pg8" 2>/dev/null   # a STOPPED job must still end (CONT first)
+sleep 0.5; touch "$TMP/stopme"; wait "$sp" 2>/dev/null; eq "a stop file ends the job: exit 130" 130 "$?"
 sleep 0.3; eq "the stop file leaves no orphan" 0 "$(left "$M8b")"
 
 # ── 9. a PAUSED job keeps its limit: frozen time does not count (the clock pauses with the group) ──
