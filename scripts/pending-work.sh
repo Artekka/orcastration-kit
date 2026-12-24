@@ -73,7 +73,7 @@ export PENDING_ARCHIVE_PATH="${archive:-docs/orchestration/archive}"
 export PENDING_ROW_REGEX="${rowrx:-[A-Z][A-Z0-9]*\\d+-\\d+[a-z]?}"
 export PENDING_DOCS_PREFIXES="${docs:-docs( docs:}"
 exec python3 - <<'PY'
-import json, os, re, subprocess, sys, time
+import json, os, re, socket, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 now = int(os.environ.get("PENDING_NOW") or time.time())
@@ -97,7 +97,7 @@ def age(sec):
 
 rc, out = git("rev-parse", "--verify", "-q", main)
 if rc != 0:
-    print(f"pending-work: {main} not found (git fetch origin first)", file=sys.stderr)
+    print(f"pending-work: {main} not found in {os.getcwd()} on {socket.gethostname()} (git fetch origin first)", file=sys.stderr)
     sys.exit(2)
 main_tip = out.strip()
 main_ts = int(git("log", "-1", "--format=%ct", main_tip)[1])

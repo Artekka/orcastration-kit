@@ -321,3 +321,9 @@ correcting the orchestrator, or a sibling correcting itself.*
 60. **A guard that cries wolf gets deleted.** Measure a marker/heuristic set against the real
     corpus before shipping it: a first-choice marker matched three files, two of which were
     unrelated. Precision is what keeps a guard alive long enough to catch anything.
+
+61. **"Not found" is a claim about a search; say what was searched.** "No log found", "no approval"
+    and "written nowhere" were wrong because one folder or one machine was searched (9 of 24 such
+    claims in one harvest; two of two "missing" logs existed; a failed read under
+    load was counted as "not found"). Name every path and every machine in the claim, tell a failed
+    read from an empty one, and print the same in any script that says "not found".

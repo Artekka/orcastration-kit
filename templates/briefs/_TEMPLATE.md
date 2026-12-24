@@ -2,7 +2,9 @@
 
 > Copy to `docs/orchestration/briefs/<ROW>.md`, fill every section, commit + push BEFORE the assign
 > message. The builder runs `/orcastration-kit:orient-brief <ROW>`, which injects ONLY this file + the
-> board banner. Contract only: no reasoning, no history of how you got here.
+> board banner. Contract only: no reasoning, no history of how you got here, and NO results: a RULER, gate or
+> verdict line makes a reader's start refuse the file. The builder's gate lines, counts and notes go in
+> `<ROW>.evidence.md` (the evidence dir, or beside this file), which no start ever prints.
 
 | field | value |
 |---|---|

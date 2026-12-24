@@ -66,6 +66,11 @@ rm -f "$BUILDER/docs/orchestration/briefs/S3-1.md"
 run "$BUILDER" S3-404; [ "$RC" = 0 ] && ok || bad "missing brief: exit $RC"
 has "missing brief says so" "NO BRIEF for S3-404" "$OUT"; has "missing brief: banner still shown" "era-3 · Seat" "$OUT"
 
+# 3b. C07 (reader and evidence lessons): NO BRIEF names every place it looked and the host
+has "NO BRIEF names the origin path" "not on origin/main at docs/orchestration/briefs/S3-404.md" "$OUT"
+has "NO BRIEF names the checkout path" "not in this checkout at $BUILDER/docs/orchestration/briefs/S3-404.md" "$OUT"
+has "NO BRIEF names the host" "host $(hostname)" "$OUT"
+
 # 4. bad row ids never reach git, exit 0
 for r in "" "../etc/passwd" "a b" "x;id" "-rf" "'q"; do
   run "$BUILDER" "$r"; [ "$RC" = 0 ] && ok || bad "row [$r]: exit $RC"

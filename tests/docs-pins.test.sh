@@ -27,6 +27,17 @@ pin "tested Claude Code version" $G "Tested on Claude Code 2.1.322."
 for row in "recycle-sibling.sh\` exits 3" "prints \`NO BANNER\`" "Gates never start" "The hooks do nothing" "SendMessage / ListAgents is not available"; do pin "troubleshooting: $row" $G "$row"; done
 pin "kit-init platform check" skills/kit-init/SKILL.md "**Platform check"
 pin "second_host in the overlay" $T "second_host:      <ssh-target>"
+# Reader and evidence lessons (C03, C04, C07): the reader's verdict lookup, the shipped-switch test and the "not found" rule.
+R=skills/orient-read/SKILL.md
+pin "C03: orient-read looks for a verdict at the sha first" $R "brief.sh --verdict <ROW> <sha>"
+pin "C03: a verdict found = no READ" $R "a sha that passed is not read twice"
+pin "C03: every verdict is written to a file" $R "a verdict that exists only in a message is lost at the next recycle"
+pin "C03: the seat's hand-off check looks for a verdict" $O "finds no verdict at that sha"
+pin "C01: the seat's hand-off check runs brief.sh --check" $O "brief.sh --check <ROW>"
+pin "C04: falsify has the shipped-switch mutant" skills/falsify/SKILL.md "Mutate the shipped read of a feature switch"
+pin "C04: the verifier checks the shipped switch" agents/verifier.md "A feature switch needs one test that reads the shipped value."
+pin "C07: the verifier's not-found rule" agents/verifier.md "\"Not found\" names its search."
+pin "C07: the lesson" docs/LESSONS.md "\"Not found\" is a claim about a search; say what was searched."
 # One way to run the kit (0.10.0): Team is the only mode. The start question's FIRST option is the team start; the
 # practice (Solo) mode is gone and must not come back in the README, kit-init, the guide or the glossary.
 K=skills/kit-init/SKILL.md; R=README.md

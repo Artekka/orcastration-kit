@@ -92,6 +92,7 @@ A falsify that skips one of these has proved nothing, in either direction:
 | **Old-guard survival** — run the PRE-fix test against the same mutant | The only proof of a claim that "the old guard was blind" |
 | **One mutant per side and per path** — break the lower and the upper limit separately; one mutant per trigger path, per list entry, per "only when" clause and per fallback (a plant the primary path cannot handle) | An inert side or path hides behind the one you broke |
 | **Mutate the guarded value itself** — edit the constant, ruled value, list entry or recorded value the check guards, not only the code path; for a record, make a recorder write a wrong but self-consistent value for real | A test that reads its expected value from that constant, list or record moves with it and stays green; this mutant must go red |
+| **Mutate the shipped read of a feature switch** — rename the key it reads, or flip its shipped default, so the read is dead | Tests that set the switch through an override stay green with a dead read; one test must read the SHIPPED value, and this mutant must go red |
 | **Flip the policy constant once** — change the tuned value and see which pins go red | Finds pins bound to today's scenario instead of the rule |
 | **Paste the guard onto the other kind** — copy it to a different kind of object, nest it away from the use, make it a no-op (`if G: pass`), join it with `and not G` | A guard counts only where it controls the use; each of these must go red |
 

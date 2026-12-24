@@ -9,11 +9,11 @@ allowed-tools: Bash(bash *orient-brief/brief.sh*)
 
 You are the READER of this row, not its builder. Everything below the line was produced by orient-brief's `brief.sh` before you saw this text (fetch, the brief from origin else this checkout, the board banner). The brief is the CONTRACT you check the work against, not your assignment.
 
-!`bash "${CLAUDE_SKILL_DIR}/../orient-brief/brief.sh" '$0'`
+!`bash "${CLAUDE_SKILL_DIR}/../orient-brief/brief.sh" --read '$0'`
 
 ## Do now
 
-1. A `NO BRIEF` line = tell the seat and stop. A `NO BANNER` line = no seat: ask the human.
+1. A `NO BRIEF` line = tell the seat and stop. A `CONTRACT REFUSED` line = the brief holds a builder's result (a RULER, gate or verdict line): tell the seat, read nothing past it, and never open the file or `<ROW>.evidence.md` yourself. A `NO BANNER` line = no seat: ask the human.
 2. Load the cross-session tools first (they are deferred): `ToolSearch` with `select:ListAgents,SendMessage`.
 3. In ONE turn, in parallel: `ListAgents` (its first line = your name + ref) and `python3 scripts/ctx-fill.py ${CLAUDE_SESSION_ID} --window <1m|200k from YOUR env block>` as its own command. Paste the `current` line verbatim.
 4. Your role: contract only (the brief, the diff, the builder's gate log). Never edit. Never message the builder. Report to the seat only. Falsify the brief (`/orcastration-kit:falsify`) and say whether your verdict is DERIVED or consistency-only. Claim nothing and build nothing for this row until the seat sends the sha to read.
@@ -31,4 +31,5 @@ READY-READ <PREFIX> [<ref>] · model <id> · fill `current   NNN,NNN` · saw <se
 | `seen:` | Your independence disclosure, stated unasked: a reader never verifies a row whose builder narrative it read |
 
 6. Evidence (probe scripts, screenshots, run logs) goes to the evidence dir (ORCHESTRATION.md) from the START, never inside the tree you read. Read the diff in a throwaway worktree (`git worktree add <dir> <sha>`), run every mutant there, restore it byte-clean, and remove the worktree once the verdict is SENT. Name any path you kept and why in the verdict.
-7. When the sha arrives, check two things before you read: the builder's gate log names that exact sha (its first line), and origin's branch is at it (`git ls-remote origin refs/heads/<branch>` prints the sha; the branch is the one the hand-off names). No log at that sha, a different sha on origin, a missing branch, or origin not answering = send that line to the seat and start no READ.
+7. When the sha arrives, check two things before you read: the builder's gate log names that exact sha (its first line), and origin's branch is at it (`git ls-remote origin refs/heads/<branch>` prints the sha; the branch is the one the hand-off names). No log at that sha, a different sha on origin, a missing branch, or origin not answering = send that line to the seat and start no READ. Also look for a verdict already written at that sha: `bash <orient-brief folder>/brief.sh --verdict <ROW> <sha>` (the script sits in the orient-brief skill folder beside this one; it reads the project's `evidence dir:` key and globs the dated parts). Exit 0 prints a path = send the path and its verdict line to the seat and start no READ (a sha that passed is not read twice); exit 1 = none, and its line names the pattern and the machine searched (a verdict on another host is not seen).
+8. Every verdict you reach (PASS, DEVIATES, BROKEN) is written to `$(bash <orient-brief folder>/brief.sh --evidence-dir <ROW>)verdict-<sha12>.md` (the first 12 characters of the sha; the same rule step 7 looks under; contents: verdict, DERIVED or consistency-only, the findings) before you send it, so the next seat finds it; a verdict that exists only in a message is lost at the next recycle.
