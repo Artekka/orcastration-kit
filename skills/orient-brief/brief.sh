@@ -6,26 +6,63 @@
 # Accepted residual: the loader pastes the row into the injected command as text, so a row id holding a
 # single quote could break out of its quoting before this script runs. Only the seat mints row ids, and
 # the skill's `allowed-tools` makes any extra subcommand fail the permission check.
-# Usage (by the skill): bash brief.sh <ROW>     Env: BRIEF_BRANCH overrides the default branch.
+# Usage (by the skill): bash brief.sh [--read] <ROW>     Env: BRIEF_BRANCH overrides the default branch.
+#   --read   the reader's start (orient-read): the brief is the CONTRACT, so a file that holds a builder's result
+#            (a RULER line, a gate line, a verdict line) is REFUSED and none of it is printed.
+#   --check <ROW>   the seat's hand-off check before a sha goes to a reader: same rule; exit 0 clean, 1 a result
+#            line (file:line printed), 2 no brief or a bad row. The only mode that exits non-zero.
+# A result line is anchored at the START of a line, in its result form only (RESULT_RE): a sentence that quotes
+# "READ PASS DERIVED" or "PRECHECK GREEN" is plain history and never refuses. Builder evidence goes in
+# <ROW>.evidence.md, a file this script never prints.
+mode=inject
+case "${1:-}" in --read) mode=read; shift ;; --check) mode=check; shift ;; esac
 row="${1:-}"
+# 0 = the injected modes (the loader drops the skill on a non-zero exit); 2 = --check
+fail_rc=0; [ "$mode" = check ] && fail_rc=2
 if ! [[ "$row" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
   echo "NO BRIEF: bad or missing row id (usage: /orcastration-kit:orient-brief <ROW>); tell the seat and fall back to /orcastration-kit:orient"
-  exit 0
+  exit "$fail_rc"
 fi
 if ! git rev-parse --git-dir >/dev/null 2>&1; then
   echo "NO BRIEF: not inside a git repository; start the session in the project and run it again"
-  exit 0
+  exit "$fail_rc"
 fi
+RESULT_RE='^RULER|^Tests +[0-9][0-9,]* passed|^(✅ )?(PRECHECK )?GATE (GREEN|RED)|^VERDICT:'
 
 # Origin first: a plain cat of this checkout misses a brief the seat pushed after this checkout last rebased.
 git fetch -q origin 2>/dev/null || { sleep 2; git fetch -q origin 2>/dev/null; } || echo "FETCH FAILED: origin may be stale"
 branch="${BRIEF_BRANCH:-$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')}"
 branch="${branch:-main}"
 
+rel="docs/orchestration/briefs/$row.md"
+if text="$(git show "origin/$branch:$rel" 2>/dev/null)"; then src="origin/$branch"
+elif text="$(cat "$rel" 2>/dev/null)"; then src="this checkout"
+else text=""; src=""; fi
+# "Not found" names every place and the machine it looked (a search of one folder once read as "no brief").
+nobrief="NO BRIEF for $row (not on origin/$branch at $rel, not in this checkout at $PWD/$rel; host $(hostname 2>/dev/null || echo unknown)): tell the seat and fall back to /orcastration-kit:orient"
+hits=""
+[ -n "$src" ] && hits="$(printf '%s\n' "$text" | LC_ALL=C grep -nE -e "$RESULT_RE")"
+
+if [ "$mode" = check ]; then
+  [ -n "$src" ] || { echo "$nobrief"; exit 2; }
+  if [ -n "$hits" ]; then
+    while IFS= read -r h; do echo "$rel:${h%%:*}: ${h#*:}" | cut -c1-200; done <<< "$hits"
+    echo "contract REFUSED: $(printf '%s\n' "$hits" | wc -l | tr -d ' ') result line(s) in $rel (from $src); move them to ${rel%.md}.evidence.md"
+    exit 1
+  fi
+  echo "contract clean: $rel ($(printf '%s\n' "$text" | wc -l | tr -d ' ') lines, from $src, no result line)"
+  exit 0
+fi
+
 echo "=== BRIEF ($row) ==="
-git show "origin/$branch:docs/orchestration/briefs/$row.md" 2>/dev/null \
-  || cat "docs/orchestration/briefs/$row.md" 2>/dev/null \
-  || echo "NO BRIEF for $row (not on origin/$branch, not in this checkout): tell the seat and fall back to /orcastration-kit:orient"
+if [ -z "$src" ]; then
+  echo "$nobrief"
+elif [ "$mode" = read ] && [ -n "$hits" ]; then
+  first="${hits%%$'\n'*}"
+  echo "CONTRACT REFUSED: $rel (from $src) line ${first%%:*} holds a result line ($(printf '%s' "${first#*:}" | cut -c1-60)); the contract must not hold results; send it to the seat and read nothing past it"
+else
+  printf '%s\n' "$text"
+fi
 
 echo
 echo "=== BOARD BANNER ==="

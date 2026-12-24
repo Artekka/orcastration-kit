@@ -50,6 +50,7 @@ import json
 import os
 import re
 import shlex
+import socket
 import subprocess
 import sys
 import time
@@ -375,7 +376,8 @@ def check_line(text):
 
     found = find_by_prefix(prefix)
     if not found:
-        print(f"NOSESSION  no transcript with the prefix {prefix} in any account's project dirs")
+        searched = ", ".join(account_projects_dirs()) or "no account projects dir exists"
+        print(f"NOSESSION  no transcript with the prefix {prefix} in {searched} on {socket.gethostname()} (a session on another machine is not searched)")
         return 3
     if len(found) > 1:
         print(f"AMBIGUOUS  {len(found)} sessions start with {prefix}: " + ", ".join(sorted(found)))
@@ -516,7 +518,7 @@ def main():
     if "--all" in argv:
         paths = sorted(glob.glob(os.path.join(project_dir(), "*.jsonl")), key=os.path.getmtime, reverse=True)
         if not paths:
-            sys.exit(f"no transcripts under {project_dir()}")
+            sys.exit(f"no transcripts under {project_dir()} on {socket.gethostname()}")
         for p in paths:
             report(p, window)
             print()
@@ -528,7 +530,7 @@ def main():
         path, via = detect()
         print(f"(identified from {via})")
     if not path or not os.path.exists(path):
-        sys.exit(f"No such session transcript: {argv[0] if argv else '?'} (looked under {PROJECTS})")
+        sys.exit(f"No such session transcript: {argv[0] if argv else '?'} (looked under {PROJECTS} on {socket.gethostname()}; a session on another machine is not searched)")
     # No --window: the window this very session was launched with (its claude --model argv), but only when `path` IS this
     # session; any other transcript keeps the old rule (refuse to guess). An explicit --window (or CTX_WINDOW) always wins.
     if window is None:

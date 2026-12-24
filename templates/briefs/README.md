@@ -16,4 +16,5 @@ gate · model · report protocol — so a fresh builder can start from it alone.
   says so in the report.
 - **A fix round appends** a `## Fix round <n>` section to the SAME file rather than a new brief.
 - **Keep it contract-only.** A brief that narrates how the seat reasoned briefs its own verifiers.
+- **Results never go in the brief.** A line that starts with `RULER`, `Tests N passed`, `GATE GREEN` or `GATE RED` (with an optional `PRECHECK `), or `VERDICT:` is a result line: a reader's start (`brief.sh --read`) refuses the whole file, and the seat checks it first with `bash skills/orient-brief/brief.sh --check <ROW>`. The builder writes its evidence to `<ROW>.evidence.md` instead. A sentence that quotes a past verdict is fine.
 - Older files here (seam maps, artifacts a row pointed at) predate the template and stay as they are.

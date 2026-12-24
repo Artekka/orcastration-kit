@@ -2,6 +2,17 @@
 
 Newest first.
 
+## Unreleased
+
+**Reader and evidence lessons from the Bloodlines sessions** (four clusters, C01 C03 C04 C07; no key, no new setting)
+- **Added: a reader never sees a builder's results (C01).** `skills/orient-brief/brief.sh --read <ROW>` (now the injected call of `orient-read`) refuses a brief that holds a result line and prints one `CONTRACT REFUSED: <file> line N ...` line instead of the file. A result line starts a line and is in result form only: `RULER`, `Tests N passed`, `GATE GREEN` or `GATE RED` (optional `PRECHECK ` and a leading check mark), `VERDICT:`. A sentence that quotes "READ PASS DERIVED" or "PRECHECK GREEN" never refuses. The builder start (no flag) is unchanged.
+- **Added: `brief.sh --check <ROW>`**, the seat's hand-off check before a sha goes to a reader: exit 0 clean, 1 a result line (`file:line` printed), 2 no brief or a bad row. Named in the orchestrate READ hand-off check. The injected modes still always exit 0.
+- **Convention:** the contract is `docs/orchestration/briefs/<ROW>.md`; the builder's gate lines and notes go in `<ROW>.evidence.md`, which no start prints. `templates/briefs/_TEMPLATE.md` and its README say so.
+- **Added: look for a verdict before a READ (C03).** `orient-read` step 7 and the orchestrate hand-off check look for `<evidence dir>/<ROW>/verdict-<sha12>.md` at the same sha (one found = no READ), and `orient-read` step 8 writes every verdict to that file, not only to a message.
+- **Added: a feature switch needs one test that reads the shipped value (C04).** A mutant row in `skills/falsify` and a check in `agents/verifier.md`.
+- **Added: "not found" names its search (C07).** A verifier rule and lesson 61 in `docs/LESSONS.md`. `brief.sh` (NO BRIEF), `ctx-fill.py` (NOSESSION, no such transcript, no transcripts) and `pending-work.sh` (ref not found) now name the paths searched and the host.
+- Tests: new `tests/reader-contract.test.sh`; new lines in `orient-brief`, `orient-read`, `ctx-fill`, `ctx-fill-line`, `pending-work` and `docs-pins`. Each rule has a mutant that goes red.
+
 ## 0.25.1 - 2026-12-23
 
 **The disk sweep reads a project's own board and briefs** (two new keys; no key = no change; they take effect only where a project sets them)

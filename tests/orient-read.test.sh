@@ -12,7 +12,7 @@ pin() { grep -qF -- "$2" "$SK" && ok || bad "$1: '$2' not in the skill"; }
 [ -f "$SK" ] && ok || { bad "no skills/orient-read/SKILL.md"; echo "orient-read: $pass passed, $fail failed"; exit 1; }
 pin "name" "name: orient-read"
 pin "allowed-tools covers the injected call" 'allowed-tools: Bash(bash *orient-brief/brief.sh*)'
-pin "the injected call" '!`bash "${CLAUDE_SKILL_DIR}/../orient-brief/brief.sh" '"'"'$0'"'"'`'
+pin "the injected call" '!`bash "${CLAUDE_SKILL_DIR}/../orient-brief/brief.sh" --read '"'"'$0'"'"'`'
 [ -x "$ROOT/skills/orient-brief/brief.sh" ] || [ -f "$ROOT/skills/orient-brief/brief.sh" ] && ok || bad "brief.sh is missing"
 pin "reader, not builder" "You are the READER of this row, not its builder"
 pin "never edits" "Never edit. Never message the builder."
