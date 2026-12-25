@@ -208,9 +208,10 @@ $W/rows/A" "$fn"
 #    (the two hooks of piece 2 are the only callers; tests/worktree-guard-work.test.sh pins them),
 #    the evidence dir default is the old scratch root, and the helper never reads a key a project did not write.
 callers="$(cd "$ROOT" && grep -rlIE 'lib-work\.sh|(^|[^A-Za-z_])work_paths|work-path\.sh|KIT_WORK_ROOT' scripts hooks skills agents templates station extras plugins 2>/dev/null | grep -vE '^(scripts/lib-work\.sh|scripts/work-path\.sh|hooks/lib/work_paths\.py)$' | sort | tr '\n' ' ')"
+# Piece 4 adds retro-worktrees.sh (it reads the key: with it on, the retro removes nothing).
 # Piece 3 (the makers and readers; tests/work-makers.test.sh pins their behavior) added: nightly-main.sh and brief.sh source the lib, seat-merge.sh
 # sources it and names work-path.sh in a refusal, and four skills name work-path.sh in their order text. Every one reads the key first.
-eq "only the named files name the helper (pieces 2 and 3: the two hooks, nightly-main.sh, seat-merge.sh, brief.sh and the order text of four skills)" "hooks/discard-guard.py hooks/worktree-guard.sh scripts/nightly-main.sh scripts/seat-merge.sh skills/assemble-train/SKILL.md skills/audit-train/SKILL.md skills/falsify/SKILL.md skills/orient-brief/brief.sh skills/orient-read/SKILL.md " "$callers"
+eq "only the named files name the helper (pieces 2, 3 and 4: the two hooks, nightly-main.sh, retro-worktrees.sh, seat-merge.sh, brief.sh and the order text of four skills)" "hooks/discard-guard.py hooks/worktree-guard.sh scripts/nightly-main.sh scripts/retro-worktrees.sh scripts/seat-merge.sh skills/assemble-train/SKILL.md skills/audit-train/SKILL.md skills/falsify/SKILL.md skills/orient-brief/brief.sh skills/orient-read/SKILL.md " "$callers"
 grep -qF 'evidence dir:   ~/.orcastration-kit/scratch/<YYYY>/<Month>/<row>/' "$ROOT/templates/ORCHESTRATION.md" && ok || bad "the evidence dir default changed"
 grep -qF 'work_root' "$ROOT/templates/ORCHESTRATION.md" && bad "the overlay template names work_root before a project can adopt it" || ok
 
