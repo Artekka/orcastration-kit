@@ -137,6 +137,19 @@ kill -KILL "$PT" 2>/dev/null; kill -KILL "$PS" 2>/dev/null
 until_ 20 gone "$ACTIVE" && ok || bad "the monitor did not clean up a dead owner's state"
 eq "and the mask is back" "$before" "$(mask "$NS")"
 
+# ── 6a. a monitor whose state folder is GONE ends (a live owner, the folder removed under it) ──
+# The monitor used to look for the owner's state, fail to take the state lock (its folder was gone) and retry for ever, a child with
+# parent 1 that no later run could find or end; a test's cleanup removing the runtime folder before the gate had left was enough.
+# Mutant: drop the `[ -d "$dm_dir" ] || exit 0` line at the top of the monitor loop. The case waits for the EVENT (the monitor is gone).
+gone_pid() { local s; s="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')"; [ -z "$s" ] || [ "${s#Z}" != "$s" ]; }
+reset; prio; until_ 10 fileset "$ACTIVE"
+mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; STRAYS+=("$mon")
+[ -n "$mon" ] && ! gone_pid "$mon" && ok || bad "6a premise: the monitor is not running (monitor='$mon')"
+rm -rf "$RT/deploy-mode"
+until_ 30 gone_pid "$mon" && ok || bad "6a the monitor is still running after its state folder was removed"
+kill -0 "$PT" 2>/dev/null && ok || bad "6a the owner gate itself was ended (only the monitor may end)"
+kill -TERM "$PS" 2>/dev/null
+
 # ── 6b. a dead owner's monitor never touches a SUCCESSOR's state ──
 # The monitor of a killed priority gate used to see "active names someone else", restore (deleting the successor's confined list)
 # and, its owner being dead, delete the successor's active file. Mutant: drop the "names a successor" exit in the monitor loop.

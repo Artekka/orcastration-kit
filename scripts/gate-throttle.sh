@@ -619,6 +619,9 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
     until [ -f "$dm_active" ]; do sleep 0.1; [ -d "/proc/$me" ] || exit 0; done
     [ -n "${KIT_DM_READY_FILE:-}" ] && : > "$KIT_DM_READY_FILE"
     while :; do
+      # The state folder is gone (a runtime folder removed under a live owner): nothing to watch or restore from, and the lock below
+      # could never be taken again, so the retry loop would run for ever as a child with parent 1. The monitor ends.
+      [ -d "$dm_dir" ] || exit 0
       cur_owner="$(sed -n 's/^pid=//p' "$dm_active" 2>/dev/null)"
       # A successor owns the state now (a new priority gate wrote its own active file): this monitor's job is over, and it must
       # not restore (that deletes the successor's confined list) or delete the successor's active file.
