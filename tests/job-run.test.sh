@@ -364,7 +364,7 @@ sleep 1
 
 # pin: no case ends with a fixed wait after release-all (the pattern is split so this line does not match itself)
 # reads text on stdin; lines are joined, so a line break, a space before or after the semicolon, or && all count
-old_teardowns() { tr '\n' ' ' | grep -oE 'release-all"?[[:space:]]*(;|&&)?[[:space:]]*sle''ep' | wc -l; }
+old_teardowns() { tr '\n' ' ' | grep -oE 'release-all['"'"'"]?[[:space:]]*((;|&&|\|\|[[:space:]]*true[[:space:]]*;)[[:space:]]*)?sle''ep' | wc -l; }
 eq "pin sample: the plain form is found" 1 "$(printf 'touch "$TMP/release-all"; %s 0.5\n' sle''ep | old_teardowns)"
 eq "pin sample: a space before the semicolon is found" 1 "$(printf 'touch "$TMP/release-all" ; %s 0.5\n' sle''ep | old_teardowns)"
 eq "pin sample: no space after the semicolon is found" 1 "$(printf 'touch "$TMP/release-all";%s 0.5\n' sle''ep | old_teardowns)"
