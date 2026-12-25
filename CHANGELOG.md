@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Unreleased
+
+- **Fixed (test only): `tests/disk-sweep.test.sh` case r1 F2 no longer fails under load.** It bounded the whole sweep at 15 s while the sweep's own git work takes 5 s idle and 18+ s on a busy core, so a loaded machine failed it with nothing wrong in the sweep. The fake docker now logs `start`, `term` and `done`; the case asserts every started call was killed by the sweep's timeout, none ran to its end, no sleep is left behind, and the sweep still ends clean. No wall-clock number remains. Proven red by two mutants (the timeout removed; the timeout raised to 600 s), idle and on a busy core.
+
 ## 0.25.12 - 2026-12-25
 
 **The seat sees every landed work tree and removes it on purpose, R4 of the work folder row** (no new key; the retro change is under `work_layout: enforced`)
