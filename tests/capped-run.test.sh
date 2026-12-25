@@ -23,9 +23,15 @@ eq "exit code passes through" 7 "$rc"; eq "output passes through" hello "$out"
 
 # ── 2. the timeout kills the WHOLE group: no orphan is left (a parent-only kill orphans the sleeps) ──
 M2="$TMP/m2"; mkdir -p "$M2"
-t0=$SECONDS; bash "$CR" --timeout 1 -- bash -c "bash -c 'sleep 41; true # $M2' & bash -c 'sleep 42; true # $M2' & bash -c 'sleep 43; true # $M2' & wait" >/dev/null 2>&1; rc=$?
+# The proof is the ORDER of events, not a clock: one child logs "start", sleeps a finite 30 s and would log "done" only if nobody ended it, so
+# a run without the timeout ends by itself with "done" logged and the test goes red instead of hanging. --timeout 1 and exit 124 stay pinned.
+rm -f "$M2/log"
+# Exit 124 itself proves the group lived to its limit (a command that ended by itself gives its own code), so no "start" line is required
+# and a kill before the child writes one cannot redden the case. The limit value is pinned by the message: "timeout after 1s".
+bash "$CR" --timeout 1 -- bash -c "bash -c 'echo start >> $M2/log; sleep 30 && echo done >> $M2/log; true # $M2' & bash -c 'sleep 42; true # $M2' & bash -c 'sleep 43; true # $M2' & wait" >/dev/null 2>"$TMP/to2.err"; rc=$?
 eq "a timeout exits 124" 124 "$rc"
-[ $(( SECONDS - t0 )) -le 6 ] && ok || bad "the timeout took $(( SECONDS - t0 )) s (want about 1)"
+grep -q 'timeout after 1s' "$TMP/to2.err" && ok || bad "the timeout was not the given 1 s: $(head -c 200 "$TMP/to2.err")"
+eq "a timeout: no child ran to its end by itself (no done line)" 0 "$(grep -c '^done' "$M2/log" 2>/dev/null)"
 sleep 0.3; eq "no sleep outlives a timeout" 0 "$(left "$M2")"
 # and a clean exit leaves nothing behind either
 bash "$CR" -- bash -c "bash -c 'sleep 44; true # $M2' & exit 0" >/dev/null 2>&1; sleep 0.3
@@ -40,9 +46,13 @@ d="${D:-0}"; m="$1"
 if [ "$d" -ge 6 ]; then bash -c "sleep 45; true # $m"; exit 0; fi
 D=$((d+1)) bash "$0" "$m" & D=$((d+1)) bash "$0" "$m" & wait
 R
-t0=$SECONDS; KIT_CAPPED_NO_SYSTEMD=1 bash "$CR" --cap 40 --timeout 20 -- bash "$TMP/rec.sh" "$M3" >/dev/null 2>&1; rc=$?
-eq "the watchdog stops a recursive group with 125" 125 "$rc"
-[ $(( SECONDS - t0 )) -lt 15 ] && ok || bad "the cap tripped only after $(( SECONDS - t0 )) s (the timeout did the work)"
+# No clock number: the exit code says WHICH limit ended the run. 125 is the cap, 124 would be the timeout (20 s) doing the work, so a cap
+# that is removed or whose value is ignored gives 124 and goes red here (it cannot win a race against a slow machine, only against the timeout).
+# The default cap (200) also trips on this tree, so the exit code alone cannot tell the given value from the default: the watchdog's message
+# names the cap it enforced ("passed 40 tasks"), and that is pinned too.
+KIT_CAPPED_NO_SYSTEMD=1 bash "$CR" --cap 40 --timeout 60 -- bash "$TMP/rec.sh" "$M3" >/dev/null 2>"$TMP/cap3.err"; rc=$?
+eq "the watchdog stops a recursive group with 125 (not the timeout's 124)" 125 "$rc"
+grep -q 'the group passed 40 tasks' "$TMP/cap3.err" && ok || bad "the watchdog did not enforce the given cap of 40: $(head -c 200 "$TMP/cap3.err")"
 sleep 0.5; eq "no process of the recursive case is left" 0 "$(left "$M3")"
 # with the systemd scope (when it works here) the kernel cap holds and the group is still gone after the exit
 bash "$CR" --cap 40 --timeout 6 -- bash "$TMP/rec.sh" "$M3" >/dev/null 2>&1; rc=$?

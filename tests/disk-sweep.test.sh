@@ -545,7 +545,29 @@ json_ok "$out"; yes_ "the hook prints valid JSON" $?
 has "the hook keeps its orient message" "orcastration-kit:orient" "$out"; has "the hook says the sweep is on" "isk sweep" "$out"
 has "the hook names the off command" "--off" "$out"
 has "the hook launched a sweep (no stamp yet)" "$SB/work" "$(cat "$SB/launch.log" 2>/dev/null)"
-[ $((t1 - t0)) -le 3 ] && ok || bad "the hook took $((t1 - t0)) s (it must never wait)"
+# The hook never waits for the sweep. The proof is the ORDER of events, not a clock: the REAL launch path (no KIT_SWEEP_LAUNCH seam, which
+# runs its command in the foreground) detaches the sweep. The fake sweep logs "start PID", would log "done PID" only after a finite 60 s
+# sleep, and has its TERM trap on the first line. The hook has returned (this line runs) while the fake is still running: it started
+# and has not logged "done". A hook that waited for it would only return after "done", and the test goes red instead of hanging.
+FSL="$TMP/fakesweep-long"; LLOG="$TMP/long.log"; LPIDS="$TMP/long.pids"
+cat > "$FSL" <<'FAKELONG'
+#!/usr/bin/env bash
+sp=
+trap 'echo "term $$" >> "$LONG_LOG"; [ -n "$sp" ] && kill "$sp" 2>/dev/null; exit 143' TERM
+echo "start $$" >> "$LONG_LOG"
+sleep 60 & sp=$!; echo "$sp" >> "$LONG_PIDS"
+wait "$sp"; echo "done $$" >> "$LONG_LOG"
+FAKELONG
+chmod +x "$FSL"; : > "$LLOG"; : > "$LPIDS"
+sandbox; optin; out="$(hk KIT_SWEEP_LAUNCH= KIT_SWEEP_CRON_SWEEP="$FSL" LONG_LOG="$LLOG" LONG_PIDS="$LPIDS")"
+json_ok "$out"; yes_ "the hook (real launch path) prints valid JSON" $?
+nlstart=0; for _ in $(seq 1 300); do nlstart="$(grep -c '^start ' "$LLOG")"; [ "$nlstart" -ge 1 ] && break; sleep 0.1; done
+[ "$nlstart" -ge 1 ] && ok || bad "the hook never started the sweep (real launch path)"
+eq "the hook returned while the sweep was still running (no done line)" 0 "$(grep -c '^done ' "$LLOG")"
+# stop the detached fake: TERM each started pid, then wait for its term line (the trap ends its sleep too)
+while read -r w lp; do [ "$w" = start ] && kill -TERM "$lp" 2>/dev/null; done < "$LLOG"
+for _ in $(seq 1 100); do [ "$(grep -c '^term ' "$LLOG")" -ge "$(grep -c '^start ' "$LLOG")" ] && break; sleep 0.1; done
+while read -r lp; do kill "$lp" 2>/dev/null; done < "$LPIDS"
 mkdir -p "$(dirname "$(STAMP)")"; echo $(( $(date +%s) - 7200 )) > "$(STAMP)"; : > "$SB/launch.log"
 out="$(hk)"; eq "a stamp 2 hours old and room on disk: no launch" "" "$(cat "$SB/launch.log")"
 out="$(hk FAKE_FREE_GB=30)"; has "under the floor (50 GB): a launch with a stamp only 2 hours old" "$SB/work" "$(cat "$SB/launch.log")"
@@ -585,7 +607,7 @@ out="$(cd "$SB/work" && env HOME="$SB/home" KIT_DF_BIN="$FDF" KIT_SWEEP_DF="$FDF
 eq "the guard in a repo that did not opt in starts nothing" "" "$(cat "$SB/launch.log")"
 
 # ── N. docs and version pins ───────────────────────────────────────────────────────────────────────────────────────────────────
-grep -q '"version": "0.25.16"' "$ROOT/.claude-plugin/plugin.json" && ok || bad "plugin.json is not 0.25.16"
+grep -q '"version": "0.25.17"' "$ROOT/.claude-plugin/plugin.json" && ok || bad "plugin.json is not 0.25.17"
 first="$(grep -m1 -A3 '^## 0\.18\.0' "$ROOT/CHANGELOG.md")"   # the 0.18.0 entry itself, not whatever release is newest (newer releases sit above it)
 has "the CHANGELOG has a 0.18.0 entry" "0.18.0" "$first"
 has "the CHANGELOG's first line says what the kit removes by itself" "removes idle merged worktrees" "$first"

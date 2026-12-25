@@ -210,12 +210,14 @@ nm --; eq "R3 exit 1" 1 "$RC"; has "R3 NOT RUN unit" "NOT RUN unit (the install 
 has "R3 verdict counts the not-run checks" "verdict: RED (1 of 3 checks red, 2 not run)" "$REP"
 # R4: a TERM during a check: the check is stopped, the report is still written (STOPPED, what ran, what did not), exit 2
 sandbox '  check: first | * | true
-  check: hang | * | echo $$ > "$HANG_MARK.tmp"; mv "$HANG_MARK.tmp" "$HANG_MARK"; sleep 60
+  check: hang | * | echo $$ > "$HANG_MARK.tmp"; mv "$HANG_MARK.tmp" "$HANG_MARK"; sleep 60 && touch "$HANG_MARK.done"
   check: last | * | true'
 nmbg HANG_MARK="$SB/hang" --
 if waitfile "$SB/hang"; then ok; else bad "R4 the hanging check never started"; fi
-t0=$(date +%s); kill -TERM "$NMPID"; RC=0; wait "$NMPID" || RC=$?; t1=$(date +%s)
-eq "R4 a stopped run exits 2" 2 "$RC"; [ $((t1 - t0)) -lt 20 ] && ok || bad "R4 the stop took $((t1 - t0)) s"
+# No clock number: the hung check sleeps a finite 60 s and then writes "$HANG_MARK.done". A stop that waited for the check to end by itself
+# returns only after that file exists, so the test goes red (not hangs) when the stop does not end the check.
+kill -TERM "$NMPID"; RC=0; wait "$NMPID" || RC=$?
+eq "R4 a stopped run exits 2" 2 "$RC"; [ ! -e "$SB/hang.done" ] && ok || bad "R4 the stop waited for the hung check to end by itself"
 REP=$(cat "$(newest_report)"); has "R4 verdict STOPPED" "verdict: STOPPED (TERM during 'hang')" "$REP"
 has "R4 the stopped check is not run" "NOT RUN hang (stopped)" "$REP"; has "R4 the next check is not run" "NOT RUN last (stopped)" "$REP"
 hasnt "R4 the green check is not listed red" "RED first" "$REP"; eq "R4 latest.txt is the STOPPED report" "$REP" "$(cat "$SB"/nl/*/latest.txt)"

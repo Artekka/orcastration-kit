@@ -27,6 +27,7 @@ export BOTTLENECK_NIGHTLY_LATEST="$TMP/nl/latest-green" KIT_RUNTIME_DIR="$TMP/rt
 pass=0; fail=0
 ok()  { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL $*"; }
+eq()    { [ "$3" = "$2" ] && ok || bad "$1: want [$2] got [$3]"; }
 has()   { case "$3" in *"$2"*) ok ;; *) bad "$1: want '$2' in: $3" ;; esac; }
 hasnt() { case "$3" in *"$2"*) bad "$1: did not want '$2' in: $3" ;; *) ok ;; esac; }
 G() { git -c user.email=t@example.com -c user.name=T -c core.hooksPath=/dev/null "$@"; }
@@ -148,25 +149,55 @@ nom() { (cd "$1" && env BOTTLENECK_REPO="$1" BOTTLENECK_PS_FILE=/dev/null BOTTLE
 bound "no-merge clock 90" "$(nom "$(aged 5410)")" "$(nom "$(aged 5470)")" "no merge on main for 91 min, budget 90."
 
 # ---- tmux is bounded: a stopped server must not hang the poll ----
-SLOW="$TMP/slowtmux"; printf '#!/usr/bin/env bash\nsleep 30\n' > "$SLOW"; chmod +x "$SLOW"
-t0=$(date +%s)
-out="$(cd "$M" && timeout 20 env BOTTLENECK_REPO="$M" BOTTLENECK_PS_FILE=/dev/null BOTTLENECK_NO_FETCH=1 BOTTLENECK_FREE_GB=500 BUDGET_NO_MERGE=100000 BOTTLENECK_TMUX="$SLOW" BOTTLENECK_TMUX_TIMEOUT=1 RECYCLE_TMUX_SESSION=kit bash "$BW" 2>&1; echo "rc=$?")"
-el=$(( $(date +%s) - t0 ))
+# The proof is the ORDER of events, not a clock (a bound on the poll's seconds is a bound on machine speed). The fake tmux logs "start PID",
+# would log "done PID" only after a finite 30 s sleep (so a poll without the bound ends by itself and the test goes red instead of hanging),
+# and has its TERM trap on the first line, so a TERM that lands early still ends the call. A `timeout` shim first on PATH logs the seconds
+# it was given and then runs the real one: every limit must be BOTTLENECK_TMUX_TIMEOUT (1), with no clock. Counts compare with >=, never ==,
+# because a TERM can land before the fake writes "start". The outer `timeout 120` is only a backstop, never a pass criterion.
+HBIN="$TMP/hbin"; mkdir -p "$HBIN"; HLOG="$TMP/hang.log"; HTO="$TMP/hang.timeout"; HPIDS="$TMP/hang.pids"
+printf '#!/usr/bin/env bash\necho "$*" >> "$HANG_TO"\nexec "%s" "$@"\n' "$(command -v timeout)" > "$HBIN/timeout"; chmod +x "$HBIN/timeout"
+hang_proof() {  # <label> <the fake tmux> <the tmux subcommand that hangs>
+  local fake="$2" out nstart ndone nunkilled=0 orphans=0 w hp sp
+  : > "$HLOG"; : > "$HTO"; : > "$HPIDS"
+  out="$(cd "$M" && timeout 120 env PATH="$HBIN:$PATH" HANG_LOG="$HLOG" HANG_TO="$HTO" HANG_PIDS="$HPIDS" BOTTLENECK_REPO="$M" BOTTLENECK_PS_FILE=/dev/null BOTTLENECK_NO_FETCH=1 BOTTLENECK_FREE_GB=500 BUDGET_NO_MERGE=100000 BOTTLENECK_TMUX="$fake" BOTTLENECK_TMUX_TIMEOUT=1 RECYCLE_TMUX_SESSION=kit bash "$BW" 2>&1; echo "rc=$?")"
+  nstart="$(grep -c '^start ' "$HLOG")"; ndone="$(grep -c '^done ' "$HLOG")"
+  while read -r w hp; do [ "$w" = start ] && { grep -qx "term $hp" "$HLOG" || nunkilled=$((nunkilled+1)); }; done < "$HLOG"
+  # The shim logs a call BEFORE it starts tmux, so this needs no "start" line: a TERM that lands before the fake writes one cannot redden it.
+  [ "$(grep -cF " $fake $3" "$HTO")" -ge 1 ] && ok || bad "$1: the poll never called the hanging subcommand '$3' (shim lines=0)"
+  eq "$1: every hung call was killed by the poll's timeout (a term line for each start)" 0 "$nunkilled"
+  eq "$1: no hung call ran to its end" 0 "$ndone"
+  eq "$1: every tmux call got the bound BOTTLENECK_TMUX_TIMEOUT (1 s, after the -k 1 grace)" 0 "$(grep -F " $fake " "$HTO" | awk '$1 != "-k" || $2 != 1 || $3 != 1' | grep -c .)"
+  [ "$(grep -cF " $fake " "$HTO")" -ge "$nstart" ] && ok || bad "$1: fewer limits logged ($(grep -cF " $fake " "$HTO")) than calls started ($nstart)"
+  while read -r sp; do kill -0 "$sp" 2>/dev/null && orphans=$((orphans+1)); done < "$HPIDS"
+  eq "$1: a killed hung call leaves no sleep behind" 0 "$orphans"
+  HANG_OUT="$out"
+}
+SLOW="$TMP/slowtmux"
+cat > "$SLOW" <<'F'
+#!/usr/bin/env bash
+sp=
+trap 'echo "term $$" >> "$HANG_LOG"; [ -n "$sp" ] && kill "$sp" 2>/dev/null; exit 143' TERM
+echo "start $$" >> "$HANG_LOG"
+sleep 30 & sp=$!; echo "$sp" >> "$HANG_PIDS"
+wait "$sp"; echo "done $$" >> "$HANG_LOG"
+F
+chmod +x "$SLOW"
+hang_proof "a hung tmux" "$SLOW" has-session; out="$HANG_OUT"
 has "a hung tmux: one warning that names the timeout" "WARNING: tmux did not answer within 1s" "$out"; has "a hung tmux is no outlier and exit 0" "rc=0" "$out"
-[ "$el" -lt 12 ] && ok || bad "a hung tmux held the poll for ${el}s"
 # a server that answers has-session and list-panes but hangs on capture-pane (one pane stuck): the poll still ends
 HANG="$TMP/hangtmux"; cat > "$HANG" <<'F'
 #!/usr/bin/env bash
+sp=
+trap 'echo "term $$" >> "$HANG_LOG"; [ -n "$sp" ] && kill "$sp" 2>/dev/null; exit 143' TERM
 case "$1" in
   has-session) exit 0 ;;
   list-panes) printf '%%1\t@1\tSib9\n' ;;
-  capture-pane) sleep 30 ;;
+  capture-pane) echo "start $$" >> "$HANG_LOG"; sleep 30 & sp=$!; echo "$sp" >> "$HANG_PIDS"; wait "$sp"; echo "done $$" >> "$HANG_LOG" ;;
 esac
 F
-chmod +x "$HANG"; t0=$(date +%s)
-out="$(cd "$M" && timeout 20 env BOTTLENECK_REPO="$M" BOTTLENECK_PS_FILE=/dev/null BOTTLENECK_NO_FETCH=1 BOTTLENECK_FREE_GB=500 BUDGET_NO_MERGE=100000 BOTTLENECK_TMUX="$HANG" BOTTLENECK_TMUX_TIMEOUT=1 RECYCLE_TMUX_SESSION=kit bash "$BW" 2>&1; echo "rc=$?")"
-el=$(( $(date +%s) - t0 ))
-has "a hung capture-pane: the poll still finishes clean" "0 outlier(s)" "$out"; [ "$el" -lt 12 ] && ok || bad "a hung capture-pane held the poll for ${el}s"
+chmod +x "$HANG"
+hang_proof "a hung capture-pane" "$HANG" capture-pane; out="$HANG_OUT"
+has "a hung capture-pane: the poll still finishes clean" "0 outlier(s)" "$out"
 
 
 # ---- the nightly report, judged while the fast path is ON (its full checks run only at night)
