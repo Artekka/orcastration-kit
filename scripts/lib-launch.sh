@@ -562,7 +562,7 @@ launch_is_ancestor() {  # <pid>
 _launch_proc_start() {  # <pid>: the process's own start time, one value for its whole life
   # /proc/<pid>/stat field 22 (clock ticks since boot), NOT `ps -o lstart=`: ps derives lstart from the wall clock, so a clock
   # step (WSL does it) or a busy host made the SAME shell read differently between two looks and a live shell looked gone
-  # (ORCA340-2416; gate-throttle.sh proc_start has the same rule). Without /proc (macOS): lstart, or "?" (pid-only match).
+  # (gate-throttle.sh proc_start has the same rule). Without /proc (macOS): lstart, or "?" (pid-only match).
   local s
   if _launch_use_proc "$1"; then
     s="$(sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20)"
@@ -595,7 +595,7 @@ launch_live_shells() {  # <pid>...
   # look: the SAME process (pid and start time) is in both, or, when the first look missed it, /proc says it is older than the
   # gap. Claude Code runs the statusline as a short-lived `sh -c` child of claude, so one look caught an idle session's
   # statusline about 6% of the time and refused it. Work worth protecting (a gate run, a loop) lives far longer than the gap.
-  # The wait always runs: an empty first look is not "no shell", it can be a busy ps (ORCA340-2416).
+  # The wait always runs: an empty first look is not "no shell", it can be a busy ps.
   local first second c st et args age gap="${LAUNCH_LIVE_RECHECK:-1.5}"
   first="$(_launch_live_look "$@")"
   sleep "$gap"

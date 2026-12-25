@@ -104,7 +104,7 @@ wait_for "fake claude gone" bash -c "! pgrep -f '^claude --name ${n}( |\$)'"
 # S7. launch_live_shells in isolation, with a fake `ps` that serves one process table per look. Pins what S6
 #     cannot see from outside: a shell counts only if the SAME process (pid + start time) is there at both
 #     looks (the pids here are fake, so LAUNCH_NO_PROC=1 keeps /proc out of it), a shell that vanished is never printed as a bare
-#     pid, and an empty first look still waits and looks again (ORCA340-2416).
+#     pid, and an empty first look still waits and looks again.
 S7="$(mktemp -d)"; PIDS+=()
 cat > "$S7/drv.sh" <<'DRV'
 . "$LIB"
@@ -274,7 +274,7 @@ has "S16 new-tab: the re-check refused the pid" "not signalling pid $FC" "$ERR"
 alive "$FC" && ok || bad "S16 the old claude was signalled although it no longer looked like the session"
 kill -KILL "$CHILD" "$FC" 2>/dev/null   # the fresh session (a stub) is reaped by the harness cleanup
 
-# S17-S19. The live-shell look must not depend on a ps answer that can wobble (ORCA340-2416: it failed now and then on a busy PC,
+# S17-S19. The live-shell look must not depend on a ps answer that can wobble (it failed now and then on a busy PC,
 #      so a live shell was reported as none and a real run went on to recycle). Each case wraps ps with a stand-in that breaks ONE
 #      answer the way a busy or clock-stepping host does, and the dry run must still list the live shell and say a real run refuses.
 mk_ps_wobble() {  # <mode> <pid to hide>: everything is the real ps except the one answer the mode breaks
