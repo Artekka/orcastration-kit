@@ -2,6 +2,12 @@
 
 Newest first.
 
+## Unreleased
+
+**`tests/job-run.test.sh` no longer fails now and then at case 16b** (test only; no key, no script change)
+- **Fixed: a stand-in job a slow host admitted late outlived its case.** Each case ended with `touch release-all; sleep 0.5`; the next case's `clean_marks` deleted `release-all`, so a job admitted after the wait never ended and held the single slot (`JOB_SLOTS=1`) of the next case. 16b then timed out (2 or 3 of 92 on a loaded PC). `scripts/job-run.sh` was right.
+- **Added: a `drain` helper** replaces all 17 of those teardowns. It polls (30 s deadline) until none of the file's stand-ins is alive; a real leak FAILS naming each pid, age and command. Case 16c delays one stand-in 1.5 s after admission and is red without the polling. A pin fails if a release-all plus fixed sleep teardown comes back.
+
 ## 0.25.6 - 2026-12-24
 
 **The recycle live-shell check no longer misses a live shell** (no key, no new setting)
