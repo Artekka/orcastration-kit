@@ -14,7 +14,11 @@ command -v flock >/dev/null 2>&1 || { echo "gate-throttle-port: skipped (no floc
 command -v timeout >/dev/null 2>&1 || { echo "gate-throttle-port: skipped (no timeout)"; exit 0; }
 TMP="$(mktemp -d)"
 PIDS=()
-cleanup() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$TMP"; }
+HELD=()   # "pid:name" of every gate bg() started
+# A gate whose hold has logged "end <name>" is leaving by itself: wait for it (an event, with a generous safety count) before a
+# cleanup signals it, so no TERM lands inside its exit path and no state folder is removed under its deploy-mode monitor.
+settle() { local e p n i; for e in ${HELD[@]+"${HELD[@]}"}; do p=${e%%:*}; n=${e#*:}; grep -qx "end $n" "$LOG" 2>/dev/null || continue; i=0; while kill -0 "$p" 2>/dev/null && [ "$i" -lt 1200 ]; do i=$((i+1)); sleep 0.05; done; done; }
+cleanup() { settle; for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
 export KIT_RUNTIME_DIR="$TMP/rt" GATE_POLL=0.1 GATE_MAX_LOAD=1000000 LOG="$TMP/log" GATE_SLOTS=1
 unset GATE_ALLOW_SECOND_SLOT GATE_WORKERS KIT_CPUS KIT_CPUS_ALL
@@ -37,9 +41,9 @@ EOF
 release() { : > "$TMP/release-$1"; }
 waitfor() { local i=0 n=$(( ${2:-10} * 20 )); while ! grep -qx "$1" "$LOG" 2>/dev/null; do i=$((i+1)); [ "$i" -gt "$n" ] && return 1; sleep 0.05; done; }
 bg() {  # <name> [dir] — a throttled HOLD in the background; sets LAST to the throttle's pid
-  (cd "${2:-$TMP}" && exec bash "$GT" bash "$HOLD" "$1" 2>>"$TMP/err") & LAST=$!; PIDS+=($LAST)
+  (cd "${2:-$TMP}" && exec bash "$GT" bash "$HOLD" "$1" 2>>"$TMP/err") & LAST=$!; PIDS+=($LAST); HELD+=("$LAST:$1")
 }
-reset() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; PIDS=(); rm -rf "$TMP/rt" "$LOG" "$TMP"/release-* "$TMP/err"; }
+reset() { settle; for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; PIDS=(); HELD=(); rm -rf "$TMP/rt" "$LOG" "$TMP"/release-* "$TMP/err"; }
 gone() {  # <pid> [seconds] — wait for a process to be gone
   local i=0 n=$(( ${2:-5} * 20 )); while kill -0 "$1" 2>/dev/null; do i=$((i+1)); [ "$i" -gt "$n" ] && return 1; sleep 0.05; done; return 0
 }
