@@ -61,7 +61,7 @@ suite b 'echo "ran-b"; exit 0'
 # 4. the HUD suite: red when its run is red; a SKIP line (not red, not counted) without the claude CLI and under a selection
 run "$SB/l3" PATH="$SB/bin:$PATH" HUD_RC=1
 eq "4 a red HUD run: exit 1" 1 "$RC"; eq "4 a red HUD run: named" "SUITES RED 1 of 4: status-hud" "$(last)"
-NOCL="$SB/nobin"; mkdir -p "$NOCL"; for t in bash env sh dirname basename cat grep sed head tail tr sort ps date mkdir rm sleep kill cut awk wc printf seq mktemp; do p="$(command -v "$t" 2>/dev/null)" && ln -sf "$p" "$NOCL/$t"; done
+NOCL="$SB/nobin"; mkdir -p "$NOCL"; for t in bash env sh dirname basename cat grep sed head tail tr sort ps date mkdir rm sleep kill cut awk wc printf seq mktemp tee; do p="$(command -v "$t" 2>/dev/null)" && ln -sf "$p" "$NOCL/$t"; done
 OUT="$(cd "$SB" && env PATH="$NOCL" "$(command -v bash)" scripts/run-all-suites.sh "$SB/l4" 2>&1)"; RC=$?
 eq "4 no claude CLI: exit 0" 0 "$RC"; has "4 no claude CLI: a SKIP line with the reason" "SKIP status-hud" "$OUT"; eq "4 no claude CLI: n counts the suites only" "ALL SUITES GREEN 3 of 3" "$(last)"
 run "$SB/l5" PATH="$SB/bin:$PATH" KIT_TEST_ONLY="a.test.sh"; eq "4 a selection: only that suite" "ALL SUITES GREEN 1 of 1" "$(last)"; has "4 a selection skips the HUD suite, said out loud" "SKIP status-hud" "$OUT"
