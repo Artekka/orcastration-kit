@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.12 - 2026-12-25
 
 **The seat sees every landed work tree and removes it on purpose, R4 of the work folder row** (no new key; the retro change is under `work_layout: enforced`)
 - **Added: `scripts/work-trees-poll.sh`** (read-only; works with or without the key). One line per linked tree whose tip is on origin's default branch and that still stands, nested or old: `path, row, branch, CLEAN|DIRTY|GONE, LIVE|LIVE?|-, what to do`. A removable tree carries its removal command. `EMPTY-NEW` marks a builder's brand-new tree (its tip is on main, but nobody has started): never offered. A count line ends the output.
