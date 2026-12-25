@@ -95,6 +95,51 @@ long="$(printf 'a%.0s' $(seq 1 190))"
 refused "path over 200 characters" 64 "200" "$R" row "$long"
 want "a long name under the cap" "$W/rows/$(printf 'b%.0s' $(seq 1 100))" "$R" row "$(printf 'b%.0s' $(seq 1 100))"
 
+# D2. ONE name rule for both twins, with no locale dependence: a name holds printable ASCII only (bytes 0x21 to 0x7E), judged on bytes.
+#     A non-ASCII or invalid-UTF-8 name is refused with 64 and the same line by both twins, never a traceback, under both locales.
+EMSP="$(printf 'a\342\200\203b')"; NEL="$(printf 'a\302\205b')"; NBSP="$(printf 'a\302\240b')"
+BADB="$(printf 'a\377b')"; ACC="$(printf 'caf\303\251')"
+for lc in C C.UTF-8; do
+  export LC_ALL="$lc"
+  for nm in "$EMSP" "$NEL" "$NBSP" "$BADB" "$ACC"; do
+    refused "[$lc] row name with a non-ASCII byte" 64 "refused name" "$R" row "$nm"
+    refused "[$lc] session name with a non-ASCII byte" 64 "refused name" "$R" tree row ROW1-2 "$nm"
+    refused "[$lc] seat name with a non-ASCII byte" 64 "refused name" "$R" seat "$nm"
+    refused "[$lc] find file with a non-ASCII byte" 64 "refused name" "$R" --find row ROW1-2 "$nm"
+    case "$OUT" in *Traceback*) bad "[$lc] a traceback for a non-ASCII name" ;; *) ok ;; esac
+  done
+  want "[$lc] a plain ASCII name still passes" "$W/rows/Ab.9_x~" "$R" row 'Ab.9_x~'
+done
+unset LC_ALL
+refused "a DEL byte" 64 "refused name" "$R" row "$(printf 'a\177b')"
+refused "a tab" 64 "refused name" "$R" row "$(printf 'a\tb')"
+refused "a newline" 64 "refused name" "$R" row "$(printf 'a\nb')"
+# --find row X "" is refused like row X "" (the empty file was dropped before).
+refused "empty row name" 64 "empty" "$R" row ""
+refused "find with an empty file" 64 "empty" "$R" --find row ROW1-2 ""
+refused "find with an empty row" 64 "empty" "$R" --find row ""
+refused "empty seat ref (find)" 64 "empty" "$R" --find seat ""
+
+# D3. The 200-byte cap, measured from the ROOT's length (not from the mktemp path, not from the number in the message):
+#     a path of exactly 200 bytes passes, 201 is refused; the same for a --find row path with its file, and for a root with a
+#     multi-byte character (bytes count, not characters).
+fill() { printf "$1%.0s" $(seq 1 "$2"); }
+LB="$(printf '%s' "$W" | LC_ALL=C wc -c | tr -d ' ')"
+nrow=$((200 - LB - 6))     # "$W/rows/" is LB+6 bytes
+at="$(fill c $nrow)"
+want "cap: a row path of exactly 200 bytes" "$W/rows/$at" "$R" row "$at"
+refused "cap: a row path of 201 bytes" 64 "cap" "$R" row "${at}c"
+nfile=$((200 - LB - 8))    # "$W/rows/X/" is LB+8 bytes
+atf="$(fill d $nfile)"
+want "cap: a --find row file path of exactly 200 bytes" "$W/rows/X/$atf" "$R" --find row X "$atf"
+refused "cap: a --find row file path of 201 bytes" 64 "cap" "$R" --find row X "${atf}d"
+export KIT_WORK_ROOT="$TMP/$(printf '\303\251')"
+LX="$(printf '%s' "$KIT_WORK_ROOT" | LC_ALL=C wc -c | tr -d ' ')"
+nx=$((200 - LX - 6)); atx="$(fill e $nx)"
+want "cap: counts bytes of a multi-byte root (200)" "$KIT_WORK_ROOT/rows/$atx" "$R" row "$atx"
+refused "cap: counts bytes of a multi-byte root (201)" 64 "cap" "$R" row "${atx}e"
+unset KIT_WORK_ROOT
+
 # E. Not a git repository: exit 1 and one line.
 NG="$TMP/notgit"; mkdir -p "$NG"
 refused "not a repo" 1 "not inside a git" "$NG" row X
@@ -108,6 +153,17 @@ want "find: a file of the old row folder" "$OLD/ROW9-1/verdict.md" "$R" --find r
 want "find: only the old seat folder" "$H/.orcastration-kit/scratch/seat/Orca" "$R" --find seat Orca
 mkdir -p "$W/rows/ROW9-1"
 want "find: the new one wins" "$W/rows/ROW9-1" "$R" --find row ROW9-1
+mkdir -p "$W/seat/Orca"
+want "find: the new seat folder wins" "$W/seat/Orca" "$R" --find seat Orca
+# The NEWEST of two old row folders wins (by modified time, not by folder name order): one row where the first folder in name order is
+# newer, one where the last is; both twins must agree.
+OLDN="$H/.orcastration-kit/scratch/2026/November"
+mkdir -p "$OLD/ROW9-2" "$OLDN/ROW9-2" "$OLD/ROW9-3" "$OLDN/ROW9-3"
+touch -d '2026-12-20 10:00' "$OLD/ROW9-2";  touch -d '2026-11-20 10:00' "$OLDN/ROW9-2"
+touch -d '2026-12-01 10:00' "$OLD/ROW9-3";  touch -d '2026-12-22 10:00' "$OLDN/ROW9-3"
+want "find: newest of two old folders (the first by name)" "$OLD/ROW9-2" "$R" --find row ROW9-2
+want "find: newest of two old folders (the last by name)" "$OLDN/ROW9-3" "$R" --find row ROW9-3
+want "find: newest old folder with a file" "$OLDN/ROW9-3/v.txt" "$R" --find row ROW9-3 v.txt
 want "find: logs have no old home" "$W/logs" "$R" --find logs
 
 # G. A lookup creates nothing; --make creates the folder (for a tree: only the parent, git makes the tree).
@@ -124,6 +180,12 @@ git -C "$R" worktree add -q --detach "$(cd "$R" && bash "$CLI" --make tree row Z
 run "$R" --make seat Q; [ -d "$W/seat/Q" ] && ok || bad "--make seat made no folder"
 run "$R" --make logs 2026-12-24; [ -d "$W/logs/2026-12-24" ] && ok || bad "--make logs made no folder"
 run "$R" --make --find row Z; refused "make with find" 64 "usage" "$R" --make --find row Z
+# A failed --make: the same single stderr line from both twins (no tool text), exit 1.
+rm -rf "$W"; : > "$W"
+run "$R" --make row Z;           eq "make fails: row (exit)" 1 "$RC";  eq "make fails: row (stderr)" "work-path: cannot make $W/rows/Z" "$OUT"
+run "$R" --make tree row Z S;    eq "make fails: tree (exit)" 1 "$RC"; eq "make fails: tree (stderr)" "work-path: cannot make $W/trees/rows/Z" "$OUT"
+run "$R" --make row Z f.txt;     eq "make fails: row file (stderr)" "work-path: cannot make $W/rows/Z" "$OUT"
+rm -f "$W"
 
 # H. The bash functions themselves (what a script that sources the lib calls).
 fn="$(cd "$R" && HOME="$H" bash -c '. "$1" && work_root && work_path tree row A B && work_find row A' _ "$LIB" 2>&1)"
