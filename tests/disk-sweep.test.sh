@@ -304,24 +304,35 @@ there "r1 F2: daemon stopped: the dirty idle tree stays" "$a/new.txt"; eq "r1 F2
 there "r1 F2: daemon stopped: the clean merged tree stays" "$b"; has "r1 F2: the report says docker did not answer" "docker did not answer" "$out"
 # F2: a hung docker cannot hold the sweep: each call has a timeout. The proof is the ORDER of events, not a wall-clock bound
 # (the whole sweep's own git work takes 5 s idle and 18+ s on a busy core, so any bound on the sweep's total time is a bound
-# on machine speed). The fake docker logs "start" when called and "term" when the sweep's timeout kills it; it would log "done"
-# only if nobody killed it (its sleep is finite, 60 s, so a sweep without the timeout ends by itself and the test goes red
-# instead of hanging). Passing = every call that started was killed, none ran to its end, and no sleep is left behind.
-FDH="$TMP/fakedocker-hang"; HLOG="$TMP/hang.log"; HPIDS="$TMP/hang.pids"
+# on machine speed). The fake docker logs "start PID" when called and "term PID" when the sweep's timeout kills it; it would log
+# "done PID" only if nobody killed it (its sleep is finite, 60 s, so a sweep without the timeout ends by itself and the test goes
+# red instead of hanging). The TERM trap is the first line, so a TERM that arrives early still ends the call cleanly. A fake
+# `timeout` first on PATH logs the seconds it was given and then runs the real one, so the case also proves the sweep passes
+# KIT_SWEEP_DOCKER_TIMEOUT (2) to each docker call, with no clock. Passing = every call that started was killed, none ran to its
+# end, each had the 2 s limit, and no sleep is left behind.
+FDH="$TMP/fakedocker-hang"; HLOG="$TMP/hang.log"; HPIDS="$TMP/hang.pids"; TOLOG="$TMP/timeout.log"
 cat > "$FDH" <<'FAKEHANG'
 #!/usr/bin/env bash
-echo start >> "$HANG_LOG"
+sp=
+trap 'echo "term $$" >> "$HANG_LOG"; [ -n "$sp" ] && kill "$sp" 2>/dev/null; exit 143' TERM
+echo "start $$" >> "$HANG_LOG"
 sleep 60 & sp=$!; echo "$sp" >> "$HANG_PIDS"
-trap 'echo term >> "$HANG_LOG"; kill "$sp" 2>/dev/null; exit 143' TERM
-wait "$sp"; echo done >> "$HANG_LOG"
+wait "$sp"; echo "done $$" >> "$HANG_LOG"
 FAKEHANG
-chmod +x "$FDH"; : > "$HLOG"; : > "$HPIDS"
+chmod +x "$FDH"; : > "$HLOG"; : > "$HPIDS"; : > "$TOLOG"
+FTB="$TMP/fakebin-timeout"; mkdir -p "$FTB"; REALTO="$(command -v timeout)"
+printf '#!/usr/bin/env bash
+echo "$1" >> "$TIMEOUT_LOG"
+exec "%s" "$@"
+' "$REALTO" > "$FTB/timeout"; chmod +x "$FTB/timeout"
 sandbox; tree s1/a 1
-out="$(ds KIT_SWEEP_DOCKER="$FDH" HANG_LOG="$HLOG" HANG_PIDS="$HPIDS" KIT_SWEEP_DOCKER_TIMEOUT=2 -- --apply)"
-nstart="$(grep -c '^start$' "$HLOG")"; nterm="$(grep -c '^term$' "$HLOG")"; ndone="$(grep -c '^done$' "$HLOG")"
+out="$(ds PATH="$FTB:$PATH" TIMEOUT_LOG="$TOLOG" KIT_SWEEP_DOCKER="$FDH" HANG_LOG="$HLOG" HANG_PIDS="$HPIDS" KIT_SWEEP_DOCKER_TIMEOUT=2 -- --apply)"
+nstart="$(grep -c '^start ' "$HLOG")"; ndone="$(grep -c '^done ' "$HLOG")"; nunkilled=0
+while read -r w pid; do [ "$w" = start ] && { grep -qx "term $pid" "$HLOG" || nunkilled=$((nunkilled+1)); }; done < "$HLOG"
 [ "$nstart" -ge 1 ] && ok || bad "r1 F2: the sweep never called the hung docker (starts=$nstart)"
-eq "r1 F2: every hung docker call was killed by the sweep's timeout (term lines)" "$nstart" "$nterm"
+eq "r1 F2: every hung docker call was killed by the sweep's timeout (a term line for each start)" 0 "$nunkilled"
 eq "r1 F2: no hung docker call ran to its end" 0 "$ndone"
+eq "r1 F2: each docker call got KIT_SWEEP_DOCKER_TIMEOUT (2 s) as its limit" "$nstart" "$(grep -cx 2 "$TOLOG")"
 orphans=0; while read -r p; do kill -0 "$p" 2>/dev/null && orphans=$((orphans+1)); done < "$HPIDS"
 eq "r1 F2: a killed hung docker leaves no sleep behind" 0 "$orphans"
 has "r1 F2: a hung docker counts as not answering" "docker did not answer" "$out"
