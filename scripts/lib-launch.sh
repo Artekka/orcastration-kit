@@ -573,7 +573,7 @@ _launch_proc_start() {  # <pid>: the process's own start time, one value for its
 }
 _launch_live_look() {  # <pid>...
   local table p c comm st
-  table="$(ps -A -o pid=,ppid=,comm= 2>/dev/null)" || return 0
+  table="$(ps -A -o pid=,ppid=,comm= 2>/dev/null)" || return 1   # a failing ps is "could not look", never "no shell"
   for p in "$@"; do
     for c in $(printf '%s\n' "$table" | awk -v p="$p" '$2 == p { print $1 }'); do
       comm="$(printf '%s\n' "$table" | awk -v c="$c" '$1 == c { print $3 }')"; comm="${comm##*/}"; comm="${comm#-}"
@@ -596,10 +596,23 @@ launch_live_shells() {  # <pid>...
   # gap. Claude Code runs the statusline as a short-lived `sh -c` child of claude, so one look caught an idle session's
   # statusline about 6% of the time and refused it. Work worth protecting (a gate run, a loop) lives far longer than the gap.
   # The wait always runs: an empty first look is not "no shell", it can be a busy ps.
-  local first second c st et args age gap="${LAUNCH_LIVE_RECHECK:-1.5}"
-  first="$(_launch_live_look "$@")"
+  # Fail closed: a ps that fails in EITHER look cannot rule out live work, so the answer is one UNREAD line, which
+  # recycle-sibling.sh treats as a refusal (--force overrides). A shell the first look listed that the second look missed still
+  # counts when /proc shows the same process (same pid and start time) alive.
+  local first second cands c st et args age unread=0 gap="${LAUNCH_LIVE_RECHECK:-1.5}"
+  first="$(_launch_live_look "$@")" || unread=1
   sleep "$gap"
-  second="$(_launch_live_look "$@")"
+  second="$(_launch_live_look "$@")" || unread=1
+  if [ "$unread" = 1 ]; then
+    echo "UNREAD the process list could not be read (ps failed), so live shells cannot be ruled out"
+    return 0
+  fi
+  cands="$second"
+  while read -r c st; do
+    [ -n "$c" ] && [ -n "$st" ] || continue
+    printf '%s\n' "$second" | grep -qxF "$c $st" && continue
+    if _launch_use_proc "$c" && [ "$(_launch_proc_start "$c")" = "$st" ]; then cands="${cands:+$cands$'\n'}$c $st"; fi
+  done <<< "$first"
   while read -r c st; do
     [ -n "$c" ] && [ -n "$st" ] || continue
     if ! printf '%s\n' "$first" | grep -qxF "$c $st"; then
@@ -616,7 +629,7 @@ launch_live_shells() {  # <pid>...
     if _launch_use_proc "$c"; then args="$(tr '\0' ' ' < "/proc/$c/cmdline" 2>/dev/null | cut -c1-160)"
     else args="$(ps -o args= -p "$c" 2>/dev/null | cut -c1-160)"; fi
     printf '%s %s %s\n' "$c" "$et" "${args:-?}"
-  done <<< "$second"
+  done <<< "$cands"
 }
 
 # SIGTERM the named pids and nothing else. Each pid was resolved earlier (a few seconds to a minute ago: the live
