@@ -65,17 +65,21 @@ deny() {
 esc() {  # a name safe to print: control and non-ASCII bytes as \xNN (the rule of lib-work.sh's _work_esc)
   printf '%s' "$1" | LC_ALL=C od -An -v -tu1 | LC_ALL=C awk '{ for (i = 1; i <= NF; i++) { b = $i + 0; if (b >= 32 && b <= 126 && b != 92) printf "%c", b; else printf "\\x%02X", b } }'
 }
-HOOKDIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+hd="${BASH_SOURCE[0]}"; case "$hd" in */*) hd="${hd%/*}" ;; *) hd=. ;; esac     # parameter expansion, not dirname: no process start
+HOOKDIR="$(cd -- "$hd" && pwd)"
 LIBWORK="$HOOKDIR/../scripts/lib-work.sh"
-
-HELPER="$(cd -- "$HOOKDIR/.." 2>/dev/null && pwd)/scripts/work-path.sh"; HELPERQ="$(printf '%q' "$HELPER")"
+helperq() {  # the kit's own scripts/work-path.sh by absolute path, shell-quoted (a project may hold no copy)
+  printf '%q' "$(cd -- "$HOOKDIR/.." 2>/dev/null && pwd)/scripts/work-path.sh"
+}
 
 # work_layout: enforced = anything NEW directly in the parent folder of the project's main checkout (a file, or a first folder that
 # does not exist yet) is refused. Cheap first: only when the first part below $phys is new, only when the main checkout's ORCHESTRATION.md
 # (found from the session cwd) says enforced (shell builtins, no process, and no git call: the parent folder is worked out from the .git paths).
 first="${rest%%/*}"
 if [ ! -e "$phys/$first" ] && [ "${ALLOW_WORK_LAYOUT:-}" != 1 ] && [ -f "$LIBWORK" ]; then
-  lcwd="$(json_str cwd)"; [ -n "$lcwd" ] || lcwd="${CLAUDE_PROJECT_DIR:-$PWD}"
+  lcwd=""; re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'     # the session cwd without a process (json_str would start grep, head and sed)
+  [[ "$input" =~ $re ]] && lcwd="${BASH_REMATCH[1]//\\\//\/}"
+  [ -n "$lcwd" ] || lcwd="${CLAUDE_PROJECT_DIR:-$PWD}"
   lmain=""; ld="$lcwd"
   while [ -n "$ld" ]; do                 # the project's MAIN checkout from strings: a linked tree's .git file names it
     if [ -d "$ld/.git" ]; then lmain="$ld"; break; fi
@@ -90,7 +94,7 @@ if [ ! -e "$phys/$first" ] && [ "${ALLOW_WORK_LAYOUT:-}" != 1 ] && [ -f "$LIBWOR
   if [ -n "$lmain" ] && . "$LIBWORK" 2>/dev/null && work_layout_key_in "$lmain/docs/orchestration/ORCHESTRATION.md"; then
     if lmain="$(cd -- "$lmain" 2>/dev/null && pwd -P)" && [ "${lmain%/*}" = "${phys%/}" ] \
        && [ -f "$lmain/docs/orchestration/.kit-hooks" ]; then
-      deny "Blocked by orcastration-kit: this project keeps its work inside its own folder (work_layout: enforced), and $(esc "$first") would be new directly in $phys, the folder that holds every project (a new file or a new top-level folder; a file inside a folder that already exists there is fine). Make the right place with bash $HELPERQ --make row <row> (or seat <ref> or logs [date]) and write there."
+      deny "Blocked by orcastration-kit: this project keeps its work inside its own folder (work_layout: enforced), and $(esc "$first") would be new directly in $phys, the folder that holds every project (a new file or a new top-level folder; a file inside a folder that already exists there is fine). Make the right place with bash $(helperq) --make row <row> (or seat <ref> or logs [date]) and write there."
     fi
   fi
 fi
@@ -140,4 +144,4 @@ work_pass() {
 }
 work_pass && exit 0
 
-deny "Blocked by orcastration-kit: this repo enforces one git worktree per session, and $(esc "$rel") is in the MAIN checkout ($main). Create or use your own worktree, then make this edit there: git worktree add \"\$(bash $HELPERQ --make tree row <row> <session>)\" -b <branch> (or the EnterWorktree tool if available). Notes, verdicts, logs and drafts go in the project's work folder (bash $HELPERQ --make row <row>, seat <ref> or logs), which stays editable here when git ignores it. Board, log and status-doc files stay editable in place. The user can turn enforcement off by setting worktrees: advised in docs/orchestration/ORCHESTRATION.md, or by asking Claude to change it."
+deny "Blocked by orcastration-kit: this repo enforces one git worktree per session, and $(esc "$rel") is in the MAIN checkout ($main). Create or use your own worktree, then make this edit there: git worktree add \"\$(bash $(helperq) --make tree row <row> <session>)\" -b <branch> (or the EnterWorktree tool if available). Notes, verdicts, logs and drafts go in the project's work folder (bash $(helperq) --make row <row>, seat <ref> or logs), which stays editable here when git ignores it. Board, log and status-doc files stay editable in place. The user can turn enforcement off by setting worktrees: advised in docs/orchestration/ORCHESTRATION.md, or by asking Claude to change it."
