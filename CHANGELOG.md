@@ -12,6 +12,7 @@ Newest first.
 - **Changed: `seat-merge.sh` (key on) prints one hint line** when the last tree of a row is gone and the row has a folder: `row <row> has no tree left: when it is closed, bash scripts/work-archive.sh <row> ...`. It never runs it.
 - **Changed: `discard-guard.py` (key on) refuses a tree made inside `trees/` in a shape the helper does not make** (a loose tree, `rows/<row>` with no session, a tree inside a tree); the refusal names the shapes and the make command. `ALLOW_WORK_LAYOUT=1` still allows it.
 - **Changed: `bootstrap.sh` and `work-init.sh` copy `work-archive.sh`.**
+- **Changed (text): the template's escape sentence says HOW each hook takes `ALLOW_WORK_LAYOUT=1`** (`discard-guard`: a command prefix or the hook's environment; `worktree-guard`: the hook's environment only), checked against both hooks; two pins in `tests/docs-pins.test.sh`.
 - Tests: `tests/work-archive.test.sh` (new), section F of `tests/work-trees-poll.test.sh`, the O3 block of `tests/worktree-guard-work.test.sh`, T29c of `tests/seat-merge.test.sh`. `tests/work-init.test.sh` M1 (the copy-hash manifest) stays red until the release commit regenerates it.
 
 ## 0.25.15 - 2026-12-25
