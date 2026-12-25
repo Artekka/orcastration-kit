@@ -162,7 +162,7 @@ newrt; M8="$TMP/m8"; mkdir -p "$M8"
 rm -f "$M8/log"
 # Exit 124 itself proves the job lived to its limit, so no "start" line is required (a kill before the child writes one cannot redden the
 # case). The limit value is pinned by the message: "passed its 2s running-time limit".
-bash "$JR" --row r1 --timeout 2 -- bash -c "bash -c 'echo start >> $M8/log; sleep 30; echo done >> $M8/log; true # $M8' & bash -c 'sleep 41; true # $M8' & bash -c 'sleep 42; true # $M8' & wait" >/dev/null 2>"$M8/err"; rc=$?
+bash "$JR" --row r1 --timeout 2 -- bash -c "bash -c 'echo start >> $M8/log; sleep 30 && echo done >> $M8/log; true # $M8' & bash -c 'sleep 41; true # $M8' & bash -c 'sleep 42; true # $M8' & wait" >/dev/null 2>"$M8/err"; rc=$?
 eq "a running job over its limit exits 124" 124 "$rc"
 grep -q 'passed its 2s running-time limit' "$M8/err" && ok || bad "the limit was not the given 2 s: $(head -c 200 "$M8/err")"
 eq "a running job over its limit: no child ran to its end by itself (no done line)" 0 "$(grep -c '^done' "$M8/log" 2>/dev/null)"

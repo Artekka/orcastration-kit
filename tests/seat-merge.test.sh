@@ -280,8 +280,11 @@ for sg in ${SEAT_MERGE_T22_SIGNALS:-TERM:143 INT:130 HUP:129}; do
   # -15 (-2, -1). A bash subshell's $? shows 143 for both and could not tell the trap from no trap. The launcher also restores SIGINT (a
   # background job of a non-interactive shell starts with it ignored, and an ignored signal cannot be trapped) and writes the script's pid.
   rm -f "$SB/rc" "$SB/scr.pid"
+  # SEAT_MERGE_T22_PKILL_DELAY=S widens the window between the script's two kills (its direct children first, then the job) by S seconds, so
+  # a check that goes on after its sleep is ended shows at once instead of once in many runs on a busy machine.
+  if [ -n "${SEAT_MERGE_T22_PKILL_DELAY:-}" ]; then printf '#!/bin/sh\n%s "$@"; rc=$?; sleep %s; exit $rc\n' "$(command -v pkill)" "$SEAT_MERGE_T22_PKILL_DELAY" > "$SB/bin/pkill"; chmod +x "$SB/bin/pkill"; fi
   ( env HOME="$SB/home" PATH="$SB/bin:$PATH" SEAT_MERGE_REPO="$SB/merge" SEAT_MERGE_RUNTIME_DIR="$SB/rt" SEAT_MERGE_ALLOW_SHARED_CHECKOUT=1 SEAT_MERGE_FORMAT_CMD=true \
-      SEAT_MERGE_CHECKS="slow | * | echo 'FAIL-line from the check'; echo \$\$ > $SB/chk.pid; sleep 60; touch $SB/chk.done" \
+      SEAT_MERGE_CHECKS="slow | * | echo 'FAIL-line from the check'; echo \$\$ > $SB/chk.pid; sleep 60 && touch $SB/chk.done" \
       python3 -c 'import signal, subprocess, sys
 p = subprocess.Popen(["bash"] + sys.argv[3:], stdin=subprocess.DEVNULL, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
 open(sys.argv[1], "w").write(str(p.pid))
@@ -289,6 +292,9 @@ open(sys.argv[2], "w").write(str(p.wait()))' "$SB/scr.pid" "$SB/rc" "$SM" feat "
   for _ in $(seq 1 50); do [ -s "$SB/chk.pid" ] && break; sleep 0.1; done
   chkpid=$(cat "$SB/chk.pid" 2>/dev/null); scr=$(cat "$SB/scr.pid")
   [ -n "$chkpid" ] && [ -n "$scr" ] && ok || bad "T22 $name: the check or the script never wrote its pid (check='$chkpid' script='$scr'): the cases below would pass for nothing"
+  # The done file is written only when the sleep ENDS ON ITS OWN ("sleep 60 && touch"): the script ends a check by killing its direct children
+  # first (the sleep) and the job itself a moment later, and a plain "sleep 60; touch" went on to write the file in that gap (found by looping
+  # this block with SEAT_MERGE_T22_PKILL_DELAY; the file was written 56 ms after the signal, not 60 s later).
   # Markers, printed only on a red: the time the signal was sent, whether the script had the signal caught (SigCgt) and its state, and
   # (below) when the script ended and when the check wrote its done file. A done file written within a moment of the signal means the
   # check's sleep was ended by the signal and the shell went on, not that the run waited 60 s.

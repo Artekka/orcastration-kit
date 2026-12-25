@@ -28,7 +28,7 @@ M2="$TMP/m2"; mkdir -p "$M2"
 rm -f "$M2/log"
 # Exit 124 itself proves the group lived to its limit (a command that ended by itself gives its own code), so no "start" line is required
 # and a kill before the child writes one cannot redden the case. The limit value is pinned by the message: "timeout after 1s".
-bash "$CR" --timeout 1 -- bash -c "bash -c 'echo start >> $M2/log; sleep 30; echo done >> $M2/log; true # $M2' & bash -c 'sleep 42; true # $M2' & bash -c 'sleep 43; true # $M2' & wait" >/dev/null 2>"$TMP/to2.err"; rc=$?
+bash "$CR" --timeout 1 -- bash -c "bash -c 'echo start >> $M2/log; sleep 30 && echo done >> $M2/log; true # $M2' & bash -c 'sleep 42; true # $M2' & bash -c 'sleep 43; true # $M2' & wait" >/dev/null 2>"$TMP/to2.err"; rc=$?
 eq "a timeout exits 124" 124 "$rc"
 grep -q 'timeout after 1s' "$TMP/to2.err" && ok || bad "the timeout was not the given 1 s: $(head -c 200 "$TMP/to2.err")"
 eq "a timeout: no child ran to its end by itself (no done line)" 0 "$(grep -c '^done' "$M2/log" 2>/dev/null)"

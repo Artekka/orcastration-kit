@@ -210,7 +210,7 @@ nm --; eq "R3 exit 1" 1 "$RC"; has "R3 NOT RUN unit" "NOT RUN unit (the install 
 has "R3 verdict counts the not-run checks" "verdict: RED (1 of 3 checks red, 2 not run)" "$REP"
 # R4: a TERM during a check: the check is stopped, the report is still written (STOPPED, what ran, what did not), exit 2
 sandbox '  check: first | * | true
-  check: hang | * | echo $$ > "$HANG_MARK.tmp"; mv "$HANG_MARK.tmp" "$HANG_MARK"; sleep 60; touch "$HANG_MARK.done"
+  check: hang | * | echo $$ > "$HANG_MARK.tmp"; mv "$HANG_MARK.tmp" "$HANG_MARK"; sleep 60 && touch "$HANG_MARK.done"
   check: last | * | true'
 nmbg HANG_MARK="$SB/hang" --
 if waitfile "$SB/hang"; then ok; else bad "R4 the hanging check never started"; fi
