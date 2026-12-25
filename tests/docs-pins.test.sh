@@ -269,5 +269,15 @@ pin "2436 HOW-IT-WORKS: the knob names the key" HOW-IT-WORKS.md "\`work_layout\`
 pin "2436 EXAMPLE-SESSION: where the worktrees live" docs/EXAMPLE-SESSION.md "with \`work_layout: enforced\` they sit under \`.work/trees/rows/<row>/<session>\`"
 pin "2436 GLOSSARY: a Work folder entry" docs/GLOSSARY.md "| **Work folder** |"
 pin "2436 LESSONS: the lesson" docs/LESSONS.md "Give a project one folder for its own work"
+# The hook sentence, per hook, with its own keys and scope (each checked against hooks/discard-guard.py and hooks/worktree-guard.sh).
+nopin() {  # <label> <file> <fixed string that must be gone>
+  grep -qF -- "$3" "$ROOT/$2" && { fail=$((fail+1)); echo "FAIL $1: '$3' is still in $2"; } || pass=$((pass+1))
+}
+pin "2436 hooks: the tree guard needs safety_guards" $T "\`discard-guard\` also needs \`safety_guards: on\`"
+pin "2436 hooks: the file guard refuses only what is new beside the project" $T "something NEW directly in the folder that holds the project"
+pin "2436 hooks: both take the escape" $T "Both take the escape \`ALLOW_WORK_LAYOUT=1\`"
+pin "2436 hooks: README says what each hook refuses" README.md "two hooks refuse a \`git worktree add\` outside \`trees/\`"
+pin "2436 hooks: LESSONS says what each hook refuses" docs/LESSONS.md "a new file or folder directly beside the project"
+nopin "2436 hooks: the worktrees key does not gate the layout hooks" $T "With \`worktrees: enforced\` and \`safety_guards: on\` the hooks refuse"
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
