@@ -92,7 +92,8 @@ _bw_rebuildable() {
 _BW_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"   # live_session_cwds.py sits beside this file
 worktree_removal_blocker() {
   local path=$1 br=$2 exempt=${3:-} detached=${4:-} first line st dirty ign hidden ahead idle recent cwdlink target sdirs cls kind rest
-  local proc=${BW_PROC_ROOT:-/proc} sessions scwd pid k seams=""
+  local proc=${BW_PROC_ROOT:-/proc} sessions scwd pid k seams="" def
+  def=$(bw_default_ref)   # origin's default branch (origin/HEAD's target), origin/main when the clone has none
   # a test seam left set in a real merge or sweep decides removals from a fake state: say so, loudly.
   for k in BW_LIVE_SESSIONS_FILE BW_PROC_ROOT BW_CLAUDE_CONFIG_DIRS; do [ -z "${!k+x}" ] || seams+=" $k=${!k}"; done
   [ -z "$seams" ] || echo "builder-worktree: TEST SEAM SET (${seams# }): the busy check reads that, not this host's live processes and sessions" >&2
@@ -105,7 +106,7 @@ worktree_removal_blocker() {
   # ONE status call, with --untracked-files=normal given explicitly. A shared `status.showUntrackedFiles=no`
   # (or a bad value that makes git exit 128) made a plain call print nothing, which read as "clean" and let
   # `git worktree remove` delete the untracked and ignored files. Fail closed: any non-zero git exit keeps the tree.
-  if ! st=$(git -C "$path" status --porcelain --untracked-files=normal --ignored=matching 2>&1); then
+  if ! st=$(GIT_OPTIONAL_LOCKS=0 git -C "$path" status --porcelain --untracked-files=normal --ignored=matching 2>&1); then
     echo "git status failed, so the tree cannot be shown clean ($(printf '%s' "$st" | head -1))"; return 0
   fi
   dirty=$(printf '%s\n' "$st" | grep -v '^!! ' | while IFS= read -r line; do
@@ -120,7 +121,7 @@ worktree_removal_blocker() {
   done)
   if [ -n "$ign" ]; then echo "it has an ignored file that is not rebuildable output ($ign)"; return 0; fi
   # a skip-worktree (S) or assume-unchanged (lowercase) entry hides local edits from status.
-  if ! hidden=$(git -C "$path" -c core.quotePath=false ls-files -v 2>&1); then echo "git ls-files failed ($(printf '%s' "$hidden" | head -1))"; return 0; fi
+  if ! hidden=$(GIT_OPTIONAL_LOCKS=0 git -C "$path" -c core.quotePath=false ls-files -v 2>&1); then echo "git ls-files failed ($(printf '%s' "$hidden" | head -1))"; return 0; fi
   hidden=$(printf '%s\n' "$hidden" | grep -E '^[a-zS] ' || true)
   # A CONE sparse tree (a small worktree that checks out only a few folders) marks every file outside its set skip-worktree, so the
   # check above would keep all of them forever. There an `S` entry is exempt only when it lies OUTSIDE the set: its folder is neither
@@ -157,9 +158,9 @@ worktree_removal_blocker() {
   if [ -n "$hidden" ]; then echo "it has a skip-worktree or assume-unchanged file ($hidden)"; return 0; fi
   # commits on the local branch that origin/main lacks would be stranded on a branch nobody looks at.
   if [ "$detached" != detached ]; then
-    ahead=$(git rev-list --count "origin/main..refs/heads/$br" 2>/dev/null || echo "?")
+    ahead=$(git rev-list --count "$def..refs/heads/$br" 2>/dev/null || echo "?")
   else ahead=0; fi
-  if [ "$ahead" != 0 ]; then echo "branch $br has $ahead commit(s) not on origin/main"; return 0; fi
+  if [ "$ahead" != 0 ]; then echo "branch $br has $ahead commit(s) not on ${def}"; return 0; fi
   # a live session has no cwd in its worktree between two commands, so the process scan below can miss it. A file
   # changed in the last $idle minutes (default 30) means someone is working there. Dependency and build output is skipped.
   idle="${SEAT_MERGE_IDLE_MINUTES:-30}"
@@ -206,7 +207,7 @@ worktree_removal_blocker() {
 
 worktree_remove_clean() {
   local path=$1 st line links=() l
-  if ! st=$(git -C "$path" status --porcelain --untracked-files=normal 2>&1); then
+  if ! st=$(GIT_OPTIONAL_LOCKS=0 git -C "$path" status --porcelain --untracked-files=normal 2>&1); then
     echo "git status failed ($(printf '%s' "$st" | head -1))" >&2; return 1
   fi
   while IFS= read -r line; do
@@ -223,7 +224,10 @@ worktree_remove_clean() {
 # bw_default_ref: the default branch's remote ref, e.g. origin/main: origin/HEAD's target when the clone has one, else origin/main
 # (the ref worktree_removal_blocker's "commits not on origin/main" check also uses).
 bw_default_ref() {
-  local r; r=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) && [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
+  local r
+  # a script that checks many trees resolves it once and sets _BW_DEFAULT_REF
+  [ -z "${_BW_DEFAULT_REF:-}" ] || { printf '%s\n' "$_BW_DEFAULT_REF"; return 0; }
+  r=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) && [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
   printf 'origin/main\n'
 }
 # bw_tree_record <path>: "<branch or (detached)><TAB><head sha>" for a tree git has registered at <path> (compared in physical form),
@@ -271,20 +275,36 @@ bw_empty_fresh_reason() {
   [ "$age" -ge "$hours" ] && return 0
   echo "branch $br has no commit of its own and the worktree was made $age h ago (an empty tree is kept for $hours h: it waits for its builder)"
 }
+# bw_removal_log_dir: where the removal log lives, decided in ONE place for seat-merge.sh and scripts/work-tree-remove.sh alike:
+# $KIT_REMOVAL_LOG_DIR (tests), else the parent of the runtime-dir override seat-merge honors (SEAT_MERGE_RUNTIME_DIR, then
+# KIT_RUNTIME_DIR: a test or a second kit home keeps its state together), else the kit state home (kit_home). Prints nothing and returns 1
+# when none can be used.
+bw_removal_log_dir() {
+  local d=${KIT_REMOVAL_LOG_DIR:-}
+  if [ -z "$d" ]; then
+    if [ -n "${SEAT_MERGE_RUNTIME_DIR:-}" ]; then d=$(dirname "$SEAT_MERGE_RUNTIME_DIR")
+    elif [ -n "${KIT_RUNTIME_DIR:-}" ]; then d=$(dirname "$KIT_RUNTIME_DIR")
+    else
+      # shellcheck source=lib-kit-home.sh
+      . "$_BW_DIR/lib-kit-home.sh" 2>/dev/null && d=$(kit_home 2>/dev/null) || d=""
+    fi
+  fi
+  [ -n "$d" ] || return 1
+  printf '%s\n' "$d"
+}
 # bw_remove_logged <path> <branch> <who> [removal fn]: worktree_remove_clean, and ONE line in the removal log when (and only when) the
 # removal succeeded: "<UTC time><TAB><path><TAB><branch><TAB><tip sha><TAB><who>". The log is work-tree-removals.log in $KIT_REMOVAL_LOG_DIR
-# when set (tests, seat-merge's runtime override), else the kit state home (kit_home, lib-kit-home.sh). A log that cannot be written is
+# per bw_removal_log_dir (one place for every caller). A log that cannot be written is
 # one line on stderr; the removal stands. Call it after worktree_removal_blocker said "". Returns worktree_remove_clean's status.
 bw_remove_logged() {
   local path=$1 br=$2 who=$3 sha dir log rc
   sha=$(git -C "$path" rev-parse HEAD 2>/dev/null) || sha="?"
+  # Accepted gap (reader LOW-2): an IGNORED file written between the verdict above this call and `git worktree remove` is deleted with the
+  # tree (git refuses a new tracked or untracked file by itself, not an ignored one). The window is milliseconds; seat-merge has had it
+  # since before this row, and a live session in the tree is already refused by the blocker.
   worktree_remove_clean "$path"; rc=$?
   [ "$rc" -eq 0 ] || return "$rc"
-  dir=${KIT_REMOVAL_LOG_DIR:-}
-  if [ -z "$dir" ]; then
-    # shellcheck source=lib-kit-home.sh
-    . "$_BW_DIR/lib-kit-home.sh" 2>/dev/null && dir=$(kit_home 2>/dev/null) || dir=""
-  fi
+  dir=$(bw_removal_log_dir) || dir=""
   log="$dir/work-tree-removals.log"
   if [ -z "$dir" ] || ! { mkdir -p -- "$dir" && printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$path" "$br" "$sha" "$who" >> "$log"; } 2>/dev/null; then
     echo "removal log: could not write ${log:-the kit state home}; the tree is removed" >&2

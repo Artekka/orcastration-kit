@@ -13,6 +13,8 @@
 # checkout never shows. Not key-controlled (work_layout): it is useful before a project adopts the layout. It reads the local
 # origin refs; run `git fetch origin` first for a fresh answer. Exit 0; 2 on a usage error or outside a git repository.
 set -uo pipefail
+# no git read here takes an optional index.lock in a tree a session may be using (git status would rewrite its index): set before the first git call
+export GIT_OPTIONAL_LOCKS=0
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=lib-builder-worktree.sh
 . "$HERE/lib-builder-worktree.sh" || exit 2
@@ -20,6 +22,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 here=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "work-trees-poll: not inside a git repository" >&2; exit 2; }
 main=$(bw_main_tree)
 bw_load_rebuildable_dirs "$main"
+_BW_DEFAULT_REF=$(bw_default_ref)   # origin's default branch, resolved once for every tree
 # ONE read of the live sessions for every tree (blocker and LIVE column share it). A helper that fails leaves the cache unset: the LIVE
 # column says LIVE? and the blocker fails closed per tree.
 if command -v python3 >/dev/null 2>&1 && s=$(python3 -B "$HERE/live_session_cwds.py" 2>/dev/null); then _BW_SESSIONS_CACHE=$s; fi

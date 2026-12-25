@@ -546,8 +546,8 @@ cleanup_builder_worktree() {  # $1 = branch
   if [ -r "$SEAT_MERGE_LIB/lib-work.sh" ] && ( . "$SEAT_MERGE_LIB/lib-work.sh" && work_layout_enforced ) 2>/dev/null; then
     layout=1; case "$path" in */trees/rows/*/*) rowdir=$(dirname "$path") ;; esac
   fi
-  # one line in the removal log (kit state home, or the runtime override's parent) per removal; the output below is unchanged
-  if err=$(KIT_REMOVAL_LOG_DIR="${KIT_REMOVAL_LOG_DIR:-$(dirname "$RT")}" bw_remove_logged "$path" "$br" seat-merge 2>&1); then echo "seat-merge: removed builder worktree $path (clean: no tracked, untracked or non-rebuildable ignored file; no commit beyond origin/main; no file changed in $idle min; no process cwd inside)"
+  # one line in the removal log (bw_removal_log_dir: the same place work-tree-remove.sh uses) per removal; the output below is unchanged
+  if err=$(bw_remove_logged "$path" "$br" seat-merge 2>&1); then echo "seat-merge: removed builder worktree $path (clean: no tracked, untracked or non-rebuildable ignored file; no commit beyond origin/main; no file changed in $idle min; no process cwd inside)"
     [ -z "$err" ] || echo "$err" >&2
   else echo "seat-merge: kept builder worktree $path: git refused to remove it ($(printf '%s' "$err" | head -1))"; fi
   # key on: the row's other trees are named (never removed: they are other sessions'; the seat acts on the poll line) and an empty row folder goes

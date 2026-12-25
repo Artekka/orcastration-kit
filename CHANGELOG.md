@@ -11,6 +11,7 @@ Newest first.
 - **Changed (key on): `seat-merge.sh` names the row's other trees** (`other trees of this row still stand: ...`, never removed) and takes the empty row folder with the last tree. **`retro-worktrees.sh` removes nothing**: it names each tree for the seat with `landed|not landed, CLEAN|DIRTY`. Key off: both behave as before, byte for byte.
 - **Fixed (new code only): `git reflog | grep -q` under `set -o pipefail`** read grep's early exit as "no commit", so a landed tree could read EMPTY-NEW; the empty-tree rule (moved from `retro-worktrees.sh` into `lib-builder-worktree.sh`, `bw_empty_fresh_reason`) reads the reflog into a variable first.
 - **Changed: the live-session check attributes a folder to the deepest tree** (`bw_live_in`): a session in a tree nested inside the main checkout does not mark the checkout or a neighbor tree.
+- **Fixed after the READ:** the poll and the command run every git read with `GIT_OPTIONAL_LOCKS=0` (the blocker's `git status` no longer rewrites a live session's index or takes its lock); the blocker compares against origin's default branch (`origin/HEAD`'s target, `origin/main` without one), so a repo on `develop` or `master` gets a true answer; the removal log has ONE place for `seat-merge.sh` and `work-tree-remove.sh` (`bw_removal_log_dir`: the runtime-dir override's parent, else the kit home); a session-helper failure is pinned to offer nothing and refuse.
 - Tests: `tests/work-trees-poll.test.sh` (new), nested-tree pins in `tests/live-sessions.test.sh`, removal-log and key pins in `tests/seat-merge.test.sh`. The install lists (`bootstrap.sh`, kit-init) do not carry the new scripts yet: that is piece 5.
 
 ## 0.25.11 - 2026-12-25
@@ -21,7 +22,6 @@ Newest first.
 - **Changed: the order text names the helper, not a typed path.** `falsify`, `audit-train`, `assemble-train` and `orient-read` carry the same two resolver lines: `WP=` finds `work-path.sh` (a project copy, then `$CLAUDE_PLUGIN_ROOT`, then the newest cached plugin copy by version, so it runs where the variable is unset; the path is never split, a config dir with a space works) and `KEYF=` points at the MAIN checkout's `ORCHESTRATION.md` (so the key is read the same from a subfolder or a linked tree). With the key on, the block stops with a named line and makes no tree when the helper is not found (`STOP: work-path.sh not found`) or makes no path, for example an older plugin copy without the kind (`STOP: work-path.sh made no tree path`); before, an empty path reached `git worktree add` and git aborted (exit 134). Key off or absent: the old text and paths, and no helper is needed. The refusal of `scripts/seat-merge.sh` in the shared checkout names the helper beside it by absolute path.
 - **Added: `work-path.sh tree nightly`** (shell, Python twin and usage text) prints `<work root>/trees/nightly`. The path passes `worktree-guard.sh` and the `git worktree add` check of `discard-guard.py` with the key enforced (pinned).
 - **Tests:** new `tests/work-makers.test.sh`; `tests/work-paths.test.sh` pins the new kind and the list of files that name the helper.
-
 
 ## 0.25.10 - 2026-12-25
 

@@ -6,7 +6,7 @@
 # account folders are FAKE (BW_PROC_ROOT, BW_CLAUDE_CONFIG_DIRS), so no real session or process decides anything; no network, no tmux.
 # Run: bash tests/work-trees-poll.test.sh   (needs bash, git, python3)
 set -u
-unset TMUX TMUX_PANE BW_LIVE_SESSIONS_FILE BW_EXEMPT_PIDS KIT_REMOVAL_LOG_DIR RETRO_EMPTY_KEEP_HOURS SEAT_MERGE_IDLE_MINUTES
+unset TMUX TMUX_PANE GIT_OPTIONAL_LOCKS BW_LIVE_SESSIONS_FILE BW_EXEMPT_PIDS KIT_REMOVAL_LOG_DIR RETRO_EMPTY_KEEP_HOURS SEAT_MERGE_IDLE_MINUTES
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 POLL="$ROOT/scripts/work-trees-poll.sh"; RM="$ROOT/scripts/work-tree-remove.sh"; RW="$ROOT/scripts/retro-worktrees.sh"; LIB="$ROOT/scripts/lib-builder-worktree.sh"
 command -v python3 >/dev/null 2>&1 || { echo "work-trees-poll: SKIP (no python3)"; exit 0; }
@@ -202,6 +202,50 @@ eq "D7 retro-worktrees.sh no longer holds its own empty-tree rule" 0 "$(grep -c 
 eq "D7 the lib does not pipe the reflog into grep" 0 "$(grep -c 'reflog show.*| *grep' "$LIB")"
 # the sandbox of the poll test never reads a real session: every run above had the seams set
 has "D8 the seams are set for every check" "BW_PROC_ROOT=$SB/proc" "$(cd "$SB/work" && bash -c '. "$0"; worktree_removal_blocker "$1" "" "" 2>&1' "$LIB" "$SB/k1")"
+
+# ── E. the reader's fix round (LOW-1, LOW-3, LOW-4, LOW-5) ────────────────────────────────────────────────────────────────────
+# LOW-1: the session helper failing (exit 3: the registry folder cannot be listed) means NOTHING is offered and the command refuses
+if [ "$(id -u)" != 0 ]; then
+  sandbox; tree "$SB/f1" f/one 1; mkdir -p "$SB/cfg/sessions"; chmod 000 "$SB/cfg/sessions"
+  out="$(poll)"; hasnt "E1 helper failing: the poll offers nothing" "removable:" "$out"; has "E1 the LIVE column says LIVE?" "$(printf 'f/one\tCLEAN\tLIVE?')" "$out"; has "E1 and the count is 0 removable" "0 removable" "$out"
+  out="$(rmv "$SB/f1")"; has "E1 the command refuses" "rc=2" "$out"; has "E1 naming the live-session check" "the live-session check could not run" "$out"; [ -d "$SB/f1" ] && ok || bad "E1 removed"
+  eq "E1 no log line" 0 "$(nlog)"
+  chmod 700 "$SB/cfg/sessions"
+fi
+# LOW-3: every git call the poll and the command make has GIT_OPTIONAL_LOCKS=0 (a wrapper records it), and a held index.lock neither
+# fails nor stalls the poll and is left as it was; no other tree gets a lock
+sandbox; tree "$SB/g1" g/one 1; tree "$SB/g2" g/two 1; mkdir -p "$SB/bin"; REALGIT="$(command -v git)"
+printf '#!/bin/sh\necho "$*|${GIT_OPTIONAL_LOCKS-unset}" >> "%s/git-env.log"\nexec "%s" "$@"\n' "$SB" "$REALGIT" > "$SB/bin/git"; chmod +x "$SB/bin/git"
+g1gd="$(git -C "$SB/g1" rev-parse --absolute-git-dir)"; echo held > "$g1gd/index.lock"
+out="$(cd "$SB/work" && PATH="$SB/bin:$PATH" timeout 60 bash "$POLL" 2>&1; echo "rc=$?")"
+has "E2 a held index.lock does not fail the poll" "rc=0" "$out"; has "E2 both trees are still listed" "g/two" "$out"
+eq "E2 the held lock is untouched" held "$(cat "$g1gd/index.lock")"; eq "E2 no other tree got a lock" 0 "$(find "$SB/g2" "$(git -C "$SB/g2" rev-parse --absolute-git-dir)" -name index.lock 2>/dev/null | wc -l | tr -d ' ')"
+[ -s "$SB/git-env.log" ] && ok || bad "E2 the wrapper saw no git call"
+eq "E2 every git call of the poll had GIT_OPTIONAL_LOCKS=0" 0 "$(grep -vc '|0$' "$SB/git-env.log")"
+rm -f "$g1gd/index.lock" "$SB/git-env.log"; (cd "$SB/work" && PATH="$SB/bin:$PATH" bash "$RM" --dry-run "$SB/g2" >/dev/null 2>&1)
+[ -s "$SB/git-env.log" ] && ok || bad "E2 the wrapper saw no git call of the command"; eq "E2 every git call of the command had GIT_OPTIONAL_LOCKS=0" 0 "$(grep -vc '|0$' "$SB/git-env.log")"
+# the blocker's own status and ls-files reads (seat-merge and retro call it without the scripts' export) also carry it
+rm -f "$SB/git-env.log"; (cd "$SB/work" && PATH="$SB/bin:$PATH" bash -c '. "$0"; worktree_removal_blocker "$1" g/two ""' "$LIB" "$SB/g2" >/dev/null 2>&1)
+[ "$(grep -cE '^-C .* (status|-c core.quotePath=false ls-files)' "$SB/git-env.log")" -ge 2 ] && ok || bad "E2 the blocker made no status and ls-files call the wrapper saw"
+eq "E2 the blocker's status and ls-files reads carry GIT_OPTIONAL_LOCKS=0 on their own" 0 "$(grep -E '^-C .* (status|-c core.quotePath=false ls-files)' "$SB/git-env.log" | grep -vc '|0$')"
+# LOW-4: the blocker uses origin's default branch, not a typed origin/main: a clone whose default is develop gets a true answer
+sandbox; G -C "$SB/work" push -q origin main:develop; G -C "$SB/work" fetch -q origin; G -C "$SB/work" remote set-head origin develop
+mkdir -p "$SB"; G -C "$SB/work" worktree add -q -b dv/land "$SB/dl" origin/develop; echo l > "$SB/dl/l.txt"; G -C "$SB/dl" add .; G -C "$SB/dl" commit -q -m land; G -C "$SB/dl" push -q origin dv/land:develop; G -C "$SB/work" fetch -q origin
+find "$SB/dl" -type f -not -path '*/.git/*' -exec touch -d '3 hours ago' {} +; touch -d '3 hours ago' "$SB/work/.git/worktrees/dl/commondir"
+out="$(poll)"; has "E3 a tree landed on the default branch (develop) is removable" "$(printf '%s\t-\tdv/land\tCLEAN\t-\tremovable' "$SB/dl")" "$out"
+has "E3 the command would remove it" "would remove $SB/dl" "$(rmv --dry-run "$SB/dl")"
+G -C "$SB/work" worktree add -q -b dv/own "$SB/do" origin/develop; echo o > "$SB/do/o.txt"; G -C "$SB/do" add .; G -C "$SB/do" commit -q -m own; find "$SB/do" -type f -not -path '*/.git/*' -exec touch -d '3 hours ago' {} +
+has "E3 an unlanded commit is counted against origin/develop" "branch dv/own has 1 commit(s) not on origin/develop" "$(cd "$SB/work" && . "$LIB" && worktree_removal_blocker "$SB/do" dv/own "" 2>/dev/null)"
+# LOW-5: ONE removal log. Default: the kit state home for seat-merge and the command alike; with a runtime-dir override, the override's
+# parent for both (the helper is the one place that decides)
+sandbox; eq "E4 default: the log dir is the kit state home" "$SB/home/.orcastration-kit" "$(. "$LIB"; bw_removal_log_dir)"
+eq "E4 SEAT_MERGE_RUNTIME_DIR: its parent" "$SB" "$(SEAT_MERGE_RUNTIME_DIR="$SB/rt" bash -c '. "$0"; bw_removal_log_dir' "$LIB")"
+eq "E4 KIT_RUNTIME_DIR: its parent" "$SB" "$(KIT_RUNTIME_DIR="$SB/rt" bash -c '. "$0"; bw_removal_log_dir' "$LIB")"
+eq "E4 SEAT_MERGE_RUNTIME_DIR wins over KIT_RUNTIME_DIR" "$SB/a" "$(SEAT_MERGE_RUNTIME_DIR="$SB/a/rt" KIT_RUNTIME_DIR="$SB/b/rt" bash -c '. "$0"; bw_removal_log_dir' "$LIB")"
+eq "E4 KIT_REMOVAL_LOG_DIR wins over both" "$SB/z" "$(KIT_REMOVAL_LOG_DIR="$SB/z" SEAT_MERGE_RUNTIME_DIR="$SB/a/rt" bash -c '. "$0"; bw_removal_log_dir' "$LIB")"
+rm -rf "$SB/home/.orcastration-kit"; tree "$SB/h1" h/one 1; out="$(cd "$SB/work" && SEAT_MERGE_RUNTIME_DIR="$SB/rt" bash "$RM" "$SB/h1" 2>&1)"
+eq "E4 the command under an override logs where seat-merge would" 1 "$(wc -l < "$SB/work-tree-removals.log" | tr -d ' ')"; eq "E4 and not in the kit home" no "$([ -e "$SB/home/.orcastration-kit" ] && echo yes || echo no)"
+eq "E4 seat-merge.sh no longer picks its own log dir" 0 "$(grep -c 'KIT_REMOVAL_LOG_DIR' "$ROOT/scripts/seat-merge.sh")"
 
 echo "work-trees-poll: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

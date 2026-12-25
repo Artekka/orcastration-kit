@@ -9,6 +9,8 @@
 # file, an ignored file that is not a cache, a live session or process in it, a recent file, commits not on origin/main).
 # --dry-run prints "would remove <path>" or the refusal and removes nothing. Exit 0 = removed (or would be), 2 = refused or bad call.
 set -uo pipefail
+# no git read here takes an optional index.lock in a tree a session may be using (git status would rewrite its index): set before the first git call
+export GIT_OPTIONAL_LOCKS=0
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=lib-builder-worktree.sh
 . "$HERE/lib-builder-worktree.sh" || exit 2
@@ -26,6 +28,7 @@ refuse() { echo "work-tree-remove: refused $target: $1" >&2; exit 2; }
 here=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "work-tree-remove: not inside a git repository" >&2; exit 2; }
 main=$(bw_main_tree)
 bw_load_rebuildable_dirs "$main"
+_BW_DEFAULT_REF=$(bw_default_ref)   # origin's default branch, resolved once for every tree
 rec=$(bw_tree_record "$target") || refuse "git does not list it as a work tree of this project"
 br=${rec%%$'\t'*}; head=${rec#*$'\t'}
 if [ -d "$target" ]; then phys=$(cd "$target" && pwd -P); else phys=$target; fi

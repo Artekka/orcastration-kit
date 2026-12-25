@@ -52,7 +52,7 @@ handle() {  # $1 = path, $2 = branch
     # work_layout: enforced: the seat removes a tree at the merge, not the session at its retro (Art, 2026-12-24). Nothing is removed here;
     # every tree is named for the seat with its state, landed or not (bash scripts/work-trees-poll.sh lists what the seat may remove).
     local lnd="not landed" st why2
-    git merge-base --is-ancestor "refs/heads/$br" origin/main 2>/dev/null && lnd=landed
+    git merge-base --is-ancestor "refs/heads/$br" "$(bw_default_ref)" 2>/dev/null && lnd=landed
     why2=$(worktree_removal_blocker "$path" "$br" "$here")
     st=$(bw_state_of_reason "$why2")
     echo "retro-worktrees: kept $path: the seat removes it at the merge ($lnd, $st): tell the seat"; kept=$((kept + 1)); return
