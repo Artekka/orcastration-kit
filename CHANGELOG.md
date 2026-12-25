@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.16 - 2026-12-25
 
 **The work folder, piece 6 part A: detached trees leave, closed rows are archived** (all under the team key `work_layout: enforced`; key off = as before, byte for byte)
 - **Changed (key on): a detached landed tree can be removed.** `bw_tree_verdict` (the poll and `work-tree-remove.sh` share it) judges a tree with no branch: landed = its HEAD is an ancestor of origin's default ref; the commit check is replaced by that test and every other refusal stays (uncommitted, untracked or non-rebuildable ignored file, skip-worktree file, live session or process, a file changed in the last 30 min, a locked tree, the main checkout, the tree the command runs in). A detached tree made under 24 h ago is kept (EMPTY-NEW: "detached tree"). `<root>/trees/nightly` is refused by name (the nightly run owns it). Key off: "detached HEAD: no branch to check, remove it by hand if you must", as before.
