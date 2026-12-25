@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.10 - 2026-12-25
 
 **Kit main's two CI checks green again** (no key, no new setting)
 - **Fixed: the `test` job no longer runs into its 30-minute limit.** The suite is now two parallel jobs: `test` runs `tests/run.sh` with `KIT_TEST_SKIP=no-real-tmux.test.sh`, and `test-no-real-tmux` runs only that file with `KIT_TEST_ONLY=no-real-tmux.test.sh`. Measured on the runner: that one file takes about 15 min of the 30; after the split the `test` job took 23.0 min (margin about 7 min) and `test-no-real-tmux` 15.3 min. `tests/run.sh` with neither variable runs every file as before; a name that matches no test file stops the run with exit 2 (never a green empty run). `tests/run-select.test.sh` pins all of it, and that the workflow's second job runs exactly what the first skips (the whole value of each selector is compared, and neither run.sh job may carry `if:` or `continue-on-error`). A selection that would run nothing also stops with exit 2: a name with a "/" or a glob character, a lone space, or ONLY and SKIP naming the same file; a leading `./` is the same file. The HUD suite runs in no CI job (the runner has no claude CLI), as before; the `test-no-real-tmux` job now prints the same `SKIP status-hud` line instead of skipping it silently. **Known cost, a candidate for its own change:** the dynamic half of `no-real-tmux.test.sh` runs every launcher suite a second time.
