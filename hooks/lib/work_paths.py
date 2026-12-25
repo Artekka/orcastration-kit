@@ -19,6 +19,7 @@ import sys
 USAGE = ("usage: work-path.sh [--make|--find] --root | tree row <row> <session> [kind] | tree train <n> | tree cloud <row> <kind> | "
          "tree export | row <row> [file] | seat <ref> | logs [date] | archive <yyyy-mm>")
 CAP = 200
+GIT_TIMEOUT_S = 5  # a git that hangs gives "no repository" (None) instead of holding a hook
 
 
 class WorkPathError(Exception):
@@ -67,8 +68,8 @@ def check_cap(p):
 
 def _git(args, cwd=None):
     try:
-        r = subprocess.run(["git"] + args, capture_output=True, text=True, cwd=cwd)
-    except OSError:
+        r = subprocess.run(["git"] + args, capture_output=True, text=True, cwd=cwd, timeout=GIT_TIMEOUT_S)
+    except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
 

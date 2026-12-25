@@ -83,7 +83,7 @@ both REFUSE "env root: .work no longer passes" "$W/rows/ROW1/v.txt" KIT_WORK_ROO
 
 # A4. The refusal text names the helper command, never a typed path; the file name is printed escaped.
 r="$(guard "$R" "$R/src/a.ts")"
-has "text: names the tree command" "bash scripts/work-path.sh --make tree row <row> <session>" "$r"
+has "text: names the tree command" "--make tree row <row> <session>" "$r"
 lacks "text: no sibling-folder order" "git worktree add ../" "$r"
 r="$(guard "$R" "$R/src/$(printf 'a\177b\303\251').ts")"
 has "text: DEL escaped" 'x7F' "$r"; has "text: non-ASCII escaped" 'xC3' "$r"
@@ -110,7 +110,7 @@ both PASS   "key off: new file in the parent folder" "$P/new.txt"
 conf "worktrees: enforced" "work_layout: enforced"
 both REFUSE "key on: new file in the parent folder" "$P/new.txt"
 r="$(guard "$R" "$P/new.txt")"
-has "layout text: the key" "work_layout" "$r"; has "layout text: the row command" "bash scripts/work-path.sh --make row <row>" "$r"
+has "layout text: the key" "work_layout" "$r"; has "layout text: the row command" "--make row <row>" "$r"
 both PASS   "key on: an existing file there is edited" "$P/old.txt"
 both PASS   "key on: a file in a folder that is not a project" "$P/otherdir/x.txt"
 both REFUSE "key on: a NEW folder below the parent (the dumpster)" "$P/newdir/x.txt"

@@ -13,10 +13,15 @@
 #   - the file is not in the project's WORK FOLDER: <work_root>/{rows,seat,logs,archive}/... (the layout of
 #     scripts/lib-work.sh; the root is `work_root:` or .work) AND git says it is ignored. The path is resolved first: a
 #     ".." component, or a symlink that is the file itself, ends the pass (a link could leave the four folders).
-# Team key `work_layout: enforced` (default off; needs the marker, not `worktrees:`): a NEW file directly in the folder
-# that holds the project (the parent of the main checkout) is refused too, and the text names scripts/work-path.sh.
+# Team key `work_layout: enforced` (default off; needs the marker, not `worktrees:`): a Write that would create anything NEW directly in
+# the folder that holds the project (the parent of the main checkout: a new file OR a new top-level folder; a file inside a folder that
+# exists there is fine) is refused too. The texts name the kit's own scripts/work-path.sh by absolute path (a project may hold no copy).
+# Override: ALLOW_WORK_LAYOUT=1 in the hook's environment.
+# Speed: a Write that creates nothing new directly in a folder, or whose project has the key off, starts no process for the layout key
+# (the main checkout's ORCHESTRATION.md is found from the session cwd with shell builtins, a linked tree's .git file names it; the key
+# is spelled once, in scripts/lib-work.sh).
 # Anything unparseable, or outside a git repo, is allowed. Deliberately no set -e: a hook must never
-# break a tool call. No network; two git calls at most (three for the layout key or the work-folder pass).
+# break a tool call. No network; two git calls (one more for the layout key when it is on, and check-ignore for the work-folder pass).
 
 input="$(cat 2>/dev/null || true)"
 [ -n "$input" ] || exit 0
@@ -63,14 +68,31 @@ esc() {  # a name safe to print: control and non-ASCII bytes as \xNN (the rule o
 HOOKDIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 LIBWORK="$HOOKDIR/../scripts/lib-work.sh"
 
-# work_layout: enforced = a NEW file directly in the parent folder of the project's main checkout is refused.
-if [ ! -e "$full" ] && [ "${rest#*/}" = "$rest" ]; then
+HELPER="$(cd -- "$HOOKDIR/.." 2>/dev/null && pwd)/scripts/work-path.sh"; HELPERQ="$(printf '%q' "$HELPER")"
+
+# work_layout: enforced = anything NEW directly in the parent folder of the project's main checkout (a file, or a first folder that
+# does not exist yet) is refused. Cheap first: only when the first part below $phys is new, only when the main checkout's ORCHESTRATION.md
+# (found from the session cwd) says enforced (shell builtins, no process); then git decides which folder is the project's parent.
+first="${rest%%/*}"
+if [ ! -e "$phys/$first" ] && [ "${ALLOW_WORK_LAYOUT:-}" != 1 ] && [ -f "$LIBWORK" ]; then
   lcwd="$(json_str cwd)"; [ -n "$lcwd" ] || lcwd="${CLAUDE_PROJECT_DIR:-$PWD}"
-  lmain="$(git -C "$lcwd" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
-  if [ -n "$lmain" ] && lmain="$(cd -- "$lmain" 2>/dev/null && pwd -P)" && [ "$(dirname -- "$lmain")" = "$phys" ] \
-     && [ -f "$lmain/docs/orchestration/.kit-hooks" ] \
-     && grep -Eq '^[[:space:]]*work_layout:[[:space:]]*enforced([[:space:]]|#|$)' "$lmain/docs/orchestration/ORCHESTRATION.md" 2>/dev/null; then
-    deny "Blocked by orcastration-kit: this project keeps its work inside its own folder (work_layout: enforced), and $(esc "$rest") would be a new file directly in $phys, the folder that holds every project. Make the right place with bash scripts/work-path.sh --make row <row> (or seat <ref> or logs [date]) and write there."
+  lconf=""; ld="$lcwd"
+  while [ -n "$ld" ]; do                 # the project's MAIN checkout from strings: a linked tree's .git file names it
+    if [ -d "$ld/.git" ]; then lconf="$ld/docs/orchestration/ORCHESTRATION.md"; break; fi
+    if [ -f "$ld/.git" ]; then
+      lgit=""; IFS= read -r lgit < "$ld/.git" 2>/dev/null; lgit="${lgit#gitdir: }"
+      case "$lgit" in */.git/worktrees/*) lconf="${lgit%/.git/worktrees/*}/docs/orchestration/ORCHESTRATION.md" ;; *) lconf="$ld/docs/orchestration/ORCHESTRATION.md" ;; esac
+      break
+    fi
+    [ "$ld" = / ] && break
+    ld="${ld%/*}"; [ -n "$ld" ] || ld=/
+  done
+  if [ -n "$lconf" ] && . "$LIBWORK" 2>/dev/null && work_layout_key_in "$lconf"; then
+    lmain="$(git -C "$lcwd" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
+    if [ -n "$lmain" ] && lmain="$(cd -- "$lmain" 2>/dev/null && pwd -P)" && [ "$(dirname -- "$lmain")" = "$phys" ] \
+       && [ -f "$lmain/docs/orchestration/.kit-hooks" ] && work_layout_key_in "$lmain/docs/orchestration/ORCHESTRATION.md"; then
+      deny "Blocked by orcastration-kit: this project keeps its work inside its own folder (work_layout: enforced), and $(esc "$first") would be new directly in $phys, the folder that holds every project (a new file or a new top-level folder; a file inside a folder that already exists there is fine). Make the right place with bash $HELPERQ --make row <row> (or seat <ref> or logs [date]) and write there."
+    fi
   fi
 fi
 
@@ -108,7 +130,7 @@ work_pass() {
   local acc="$phys" part oldifs="$IFS"                 # a link anywhere in the part below the resolved folder (the file itself,
   IFS=/; for part in $rest; do acc="$acc/$part"; if [ -L "$acc" ]; then IFS="$oldifs"; return 1; fi; done; IFS="$oldifs"   # a dangling one): it may point anywhere
   local root rootp
-  root="$( cd -- "$main" 2>/dev/null && . "$LIBWORK" 2>/dev/null && work_root 2>/dev/null )" || return 1
+  root="$( . "$LIBWORK" 2>/dev/null && _work_root_of "$main" 2>/dev/null )" || return 1
   [ -n "$root" ] || return 1
   rootp="$(cd -- "$root" 2>/dev/null && pwd -P)" || rootp="$root"     # a work folder that is itself a link is judged by where it lives
   case "$full" in
@@ -119,4 +141,4 @@ work_pass() {
 }
 work_pass && exit 0
 
-deny "Blocked by orcastration-kit: this repo enforces one git worktree per session, and $(esc "$rel") is in the MAIN checkout ($main). Create or use your own worktree, then make this edit there: git worktree add \"\$(bash scripts/work-path.sh --make tree row <row> <session>)\" -b <branch> (or the EnterWorktree tool if available). Notes, verdicts, logs and drafts go in the project's work folder (bash scripts/work-path.sh --make row <row>, seat <ref> or logs), which stays editable here when git ignores it. Board, log and status-doc files stay editable in place. The user can turn enforcement off by setting worktrees: advised in docs/orchestration/ORCHESTRATION.md, or by asking Claude to change it."
+deny "Blocked by orcastration-kit: this repo enforces one git worktree per session, and $(esc "$rel") is in the MAIN checkout ($main). Create or use your own worktree, then make this edit there: git worktree add \"\$(bash $HELPERQ --make tree row <row> <session>)\" -b <branch> (or the EnterWorktree tool if available). Notes, verdicts, logs and drafts go in the project's work folder (bash $HELPERQ --make row <row>, seat <ref> or logs), which stays editable here when git ignores it. Board, log and status-doc files stay editable in place. The user can turn enforcement off by setting worktrees: advised in docs/orchestration/ORCHESTRATION.md, or by asking Claude to change it."

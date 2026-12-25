@@ -60,15 +60,31 @@ _work_main() {
 }
 
 # work_layout_enforced: true when the team key `work_layout: enforced` is set in the MAIN checkout's ORCHESTRATION.md (default off).
+# work_layout_key_in <file>: true when the file holds `work_layout: enforced` (a comment, `on` or `advised` is off). The ONE place that
+# spells the key in shell (work_paths.py spells it for Python; tests/worktree-guard-work.test.sh pins both and the hook). Starts no process.
+work_layout_key_in() {
+  local line re='^[[:space:]]*work_layout:[[:space:]]*enforced([[:space:]]|#|$)'
+  [ -r "$1" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" =~ $re ]] && return 0
+  done < "$1"
+  return 1
+}
 work_layout_enforced() {
   local main; main="$(_work_main)" || return 1
-  grep -Eq '^[[:space:]]*work_layout:[[:space:]]*enforced([[:space:]]|#|$)' "$main/docs/orchestration/ORCHESTRATION.md" 2>/dev/null
+  work_layout_key_in "$main/docs/orchestration/ORCHESTRATION.md"
 }
 
 # work_root: the project's work root, absolute.
 work_root() {
-  local main v
+  local main
   main="$(_work_main)" || { _work_err "not inside a git repository"; return 1; }
+  _work_root_of "$main"
+}
+
+# _work_root_of <main checkout>: the root for a main checkout the caller already knows (a hook that has resolved it).
+_work_root_of() {
+  local main="$1" v
   v="${KIT_WORK_ROOT:-}"
   if [ -z "$v" ]; then
     v="$(sed -n -E 's/^[[:space:]]*work_root:[[:space:]]*(.*[^[:space:]])[[:space:]]*$/\1/p' "$main/docs/orchestration/ORCHESTRATION.md" 2>/dev/null | head -n1)"
