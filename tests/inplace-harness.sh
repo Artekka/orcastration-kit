@@ -235,6 +235,7 @@ cleanup() {
     case "$c" in *"claude --name Zz"*|*sibling-shell.sh*) for q in $(descendants "$p"); do kill -KILL "$q" 2>/dev/null || true; done; kill -KILL "$p" 2>/dev/null || true ;; esac
   done
   for sb in ${SANDBOXES[@]+"${SANDBOXES[@]}"}; do rm -rf "$sb"; done
+  reap_stragglers   # a stand-in killed MID-test orphans its `sleep`: only the mark still finds it
   assert_no_stragglers
 }
 trap cleanup EXIT

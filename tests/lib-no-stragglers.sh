@@ -14,12 +14,15 @@ straggler_pids() {  # the live, non-zombie processes that carry the mark, minus 
     printf '%s\n' "$p"
   done <<< "$found"
 }
+reap_stragglers() {  # KILL, by pid, every process that carries the mark (exactly what this test started, however it was orphaned); for a harness that cannot know each parent
+  local q; for q in $(straggler_pids); do kill -KILL "$q" 2>/dev/null || true; done
+}
 assert_no_stragglers() {  # waits for the processes to be gone (an event, with a safety count of 10 s), then fails the test if any remain
   local left i=0 p out=""
   left="$(straggler_pids)"
   while [ -n "$left" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i+1)); left="$(straggler_pids)"; done
   [ -n "$left" ] || return 0
-  for p in $left; do out="$out [$p: $(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | cut -c1-80)]"; done
+  for p in $left; do out="$out [$p ppid=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '): $(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | cut -c1-80)]"; done
   echo "FAIL stragglers: processes this test started are still alive after its cleanup:$out"
   exit 1
 }
