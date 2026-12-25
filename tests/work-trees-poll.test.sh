@@ -139,10 +139,14 @@ sandbox; mkdir -p "$SB/plain/dir"; refused "B9 a plain folder outside the projec
 sandbox; git init -q "$SB/other"; G -C "$SB/other" commit -q --allow-empty -m s; G -C "$SB/other" worktree add -q "$SB/other-wt" -b o/x; refused "B10 a tree of another project" "$SB/other-wt"
 sandbox; before=$(nlog); out="$(rmv "$SB/nope")"; has "B11 a path that does not exist is refused" "rc=2" "$out"; eq "B11 no log line" "$before" "$(nlog)"
 sandbox; tree "$SB/x7" r/empty 0; touch "$SB/work/.git/worktrees/x7/commondir"; refused "B12 EMPTY-NEW" "$SB/x7"; has "B12 says so" "EMPTY-NEW" "$REFUSAL"
-sandbox; mkdir -p "$SB/x8"; G -C "$SB/work" worktree add -q --detach "$SB/x8" origin/main; refused "B13 a detached tree" "$SB/x8"
+sandbox; mkdir -p "$SB/x8"; G -C "$SB/work" worktree add -q --detach "$SB/x8" origin/main; refused "B13 a detached tree" "$SB/x8"; has "B13 says detached" "detached HEAD" "$REFUSAL"
 sandbox; tree "$SB/x9" r/self 1; out="$(cd "$SB/x9" && bash "$RM" "$SB/x9" 2>&1; echo "rc=$?")"; has "B14 the tree it runs in is refused" "rc=2" "$out"; [ -d "$SB/x9" ] && ok || bad "B14 removed itself"
 sandbox; tree "$SB/x10" r/locked 1; G -C "$SB/work" worktree lock "$SB/x10"; refused "B15 a locked tree (git's own guard, never --force)" "$SB/x10"
 sandbox; tree "$SB/x11" r/gone 1; rm -rf "$SB/x11"; before=$(nlog); out="$(rmv "$SB/x11")"; has "B16 a tree whose folder is gone is refused (prune is not this command)" "rc=2" "$out"; eq "B16 no log line" "$before" "$(nlog)"
+# the default branch is origin/HEAD's target, not a typed main: a tree landed on main only, in a clone whose default is develop
+sandbox; G -C "$SB/work" push -q origin main:develop; G -C "$SB/work" fetch -q origin; tree "$SB/dv" dv/one 1; G -C "$SB/work" remote set-head origin develop
+out="$(poll)"; hasnt "B22 a tip not on the clone's default branch is not listed" "dv/one" "$out"
+out="$(rmv "$SB/dv")"; has "B22 the command refuses it, naming the default branch" "its tip is not on origin/develop" "$out"; [ -d "$SB/dv" ] && ok || bad "B22 removed"
 # --dry-run, usage
 sandbox; tree "$SB/d1" r/dry 1; out="$(rmv --dry-run "$SB/d1")"; has "B17 --dry-run says would remove" "work-tree-remove: would remove $SB/d1" "$out"; [ -d "$SB/d1" ] && ok || bad "B17 dry run removed it"; eq "B17 no log line" 0 "$(nlog)"
 out="$(rmv)"; has "B18 no path: usage, exit 2" "rc=2" "$out"; out="$(rmv a b)"; has "B18 two paths: usage" "rc=2" "$out"; out="$(rmv --force "$SB/d1")"; has "B18 an unknown option is refused (there is no --force)" "rc=2" "$out"

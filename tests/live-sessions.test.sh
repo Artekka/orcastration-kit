@@ -113,6 +113,7 @@ eq "nested: and does not keep its neighbor tree B" "" "$(nblk "$NB" row/nb)"
 eq "nested: bw_live_in marks A" LIVE "$(live "$NA")"; eq "nested: bw_live_in does not mark B" "-" "$(live "$NB")"; eq "nested: bw_live_in does not mark the parent checkout" "-" "$(live "$MAINP")"
 printf '5151\t%s\n' "$MAINP" > "$L"
 eq "nested: a session in the parent checkout does not mark a tree inside it" "-" "$(live "$NA")"; eq "nested: nor keep it" "" "$(nblk "$NA" row/na)"
+printf '5151\t%sx/sub\n' "$NA" > "$L"; mkdir -p "${NA}x/sub"; eq "nested: bw_live_in: a folder whose name starts like the tree (A + x) does not mark it" "-" "$(live "$NA")"
 printf '5151\t?\n' > "$L"; eq "nested: a session that cannot be read may stand in any tree" "LIVE?" "$(live "$NA")"
 eq "nested: no cache at all is LIVE?, never a quiet -" "LIVE?" "$(cd "$SB/work" && bash -c '. "$0"; unset _BW_SESSIONS_CACHE; bw_live_in "$1"' "$LIB" "$NA")"
 
