@@ -243,7 +243,7 @@ fn liveness_running_gone_and_back() {
         LiveProc {
             pid: 2,
             name: Some("Zed".into()),
-            cwd: Some("/home/user/my-app-worktrees/v1-3".into()),
+            cwd: Some("/home/user/my-app-worktrees/feature-a".into()),
             ..Default::default()
         },
     ]));

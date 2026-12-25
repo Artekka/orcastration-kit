@@ -21,13 +21,18 @@
 //!   frame for it comes first).
 //! - `gone` means the session's process is no longer running (the app dims it; never an error).
 //! - `send_result` answers one [`Request::Send`] by its `id`: `sent` or `refused` with a reason.
+//! - `relaunch_result` answers one [`Request::Relaunch`] by its `id`: `launched` or `refused`.
 //!
 //! **The other direction:** the app writes [`Request`] lines (JSON Lines) on the bridge's
-//! stdin. There is exactly one request, `send`: type `text` into the tmux pane of the live
-//! session `session_id`, as the human's own message. Nothing else is ever accepted:
+//! stdin. `send`: type `text` into the tmux pane of the live session `session_id`, as the
+//! human's own message, with up to [`IMAGE_MAX_COUNT`] pasted PNG images (`images`, base64,
+//! optional). `relaunch`: reopen the gone session `session_id` (sent only after the human's
+//! click AND confirm; see [`crate::relaunch`]). Nothing else is ever accepted:
 //!
 //! ```json
 //! {"cmd":"send","id":7,"session_id":"…","text":"hello\nsecond line"}
+//! {"cmd":"send","id":8,"session_id":"…","text":"what is this?","images":["iVBORw0KGgo…"]}
+//! {"cmd":"relaunch","id":9,"session_id":"…"}
 //! ```
 //!
 //! Item kinds are tagged by `"kind"` (`user_text`, `slash_command`, `agent_message`, `notice`,
@@ -42,10 +47,35 @@ use crate::session::{ChatItem, LineStats, Session, SessionMeta, Status};
 /// 3: published pages (`Session.pages`, `Patch.pages`). 4: `Gallery`.
 /// 5: typing to an agent: [`Request`] on stdin, `SendResult` (sent/refused/uncertain),
 /// `Status.tmux`. 6: `Hello.seats` and `Hello.note` (the bridge config).
-pub const PROTOCOL: u32 = 6;
+/// 7: `Request::Send.images` (pasted PNG images).
+/// 8: relaunch: `Status.relaunch`, [`Request::Relaunch`], `RelaunchResult`.
+pub const PROTOCOL: u32 = 8;
 
 /// Longest text one [`Request::Send`] may carry, in bytes.
 pub const SEND_MAX_BYTES: usize = 32 * 1024;
+
+/// Most images one [`Request::Send`] may carry.
+pub const IMAGE_MAX_COUNT: usize = 4;
+
+/// Largest image one [`Request::Send`] may carry: the PNG file's bytes (before base64).
+pub const IMAGE_MAX_BYTES: usize = 5 * 1024 * 1024;
+
+/// Length of the standard (padded) base64 text of `n` bytes.
+pub const fn base64_len(n: usize) -> usize {
+    n.div_ceil(3) * 4
+}
+
+/// Longest request line the bridge reads; a longer one is dropped unread. Text part: a JSON
+/// string of [`SEND_MAX_BYTES`] can grow up to 4× when escaped, plus 1 KB for the other fields
+/// (the text-only cap since protocol 5). Image part: per image its base64 text plus its two
+/// quotes and a comma, plus the field itself (`,"images":[]`).
+pub const REQUEST_LINE_MAX: usize = 4 * SEND_MAX_BYTES
+    + 1024
+    + IMAGE_MAX_COUNT * (base64_len(IMAGE_MAX_BYTES) + 3)
+    + r#","images":[]"#.len();
+
+/// The first bytes of every PNG file.
+pub const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// At most this many gallery images go over the wire per project: the newest.
 pub const GALLERY_MAX: usize = 2_000;
@@ -100,6 +130,21 @@ pub enum Frame {
         id: u64,
         result: SendResult,
     },
+    /// The answer to the [`Request::Relaunch`] with this `id`.
+    RelaunchResult {
+        id: u64,
+        result: RelaunchResult,
+    },
+}
+
+/// What happened to one relaunch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum RelaunchResult {
+    /// tmux opened the window; `command` is what it runs (as the confirm box showed it).
+    Launched { command: String },
+    /// Nothing was started; `reason` is one plain sentence for the human.
+    Refused { reason: String },
 }
 
 /// What happened to one send.
@@ -115,16 +160,22 @@ pub enum SendResult {
     Uncertain { reason: String },
 }
 
-/// One line the app writes on the bridge's stdin. `send` is the only request there is.
+/// One line the app writes on the bridge's stdin: `send` or `relaunch`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    /// The human pressed Send: type `text` into the pane of live session `session_id`.
+    /// The human pressed Send: type `text` into the pane of live session `session_id`, after
+    /// attaching `images` (PNG files, standard base64).
     Send {
         id: u64,
         session_id: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<String>,
     },
+    /// The human clicked Relaunch on gone session `session_id` AND confirmed it: reopen it from
+    /// the bridge's record (the bridge checks everything again first).
+    Relaunch { id: u64, session_id: String },
 }
 
 impl Request {
@@ -145,6 +196,11 @@ pub fn send_text_problem(text: &str) -> Option<String> {
     if text.trim().is_empty() {
         return Some("The message is empty.".into());
     }
+    text_rule_problem(text)
+}
+
+/// The length and control-character rules of [`send_text_problem`], without the empty check.
+fn text_rule_problem(text: &str) -> Option<String> {
     if text.len() > SEND_MAX_BYTES {
         return Some(format!(
             "The message is too long ({} KB; at most {} KB).",
@@ -160,6 +216,46 @@ pub fn send_text_problem(text: &str) -> Option<String> {
             "The message holds a control character (U+{:04X}) that can't be typed safely.",
             c as u32
         ));
+    }
+    None
+}
+
+/// Why a send with `text` and `images` (PNG bytes, decoded) may not go out, or `None`. Without
+/// images this is [`send_text_problem`]. With images the text may be empty (an image alone),
+/// but a non-empty text follows the same rules; images: at most [`IMAGE_MAX_COUNT`], each a PNG
+/// (by its first bytes) of at most [`IMAGE_MAX_BYTES`].
+pub fn send_problem(text: &str, images: &[&[u8]]) -> Option<String> {
+    if images.is_empty() {
+        return send_text_problem(text);
+    }
+    if let Some(p) = text_rule_problem(text) {
+        return Some(p);
+    }
+    if images.len() > IMAGE_MAX_COUNT {
+        return Some(format!(
+            "Too many images ({}; at most {IMAGE_MAX_COUNT} per message).",
+            images.len()
+        ));
+    }
+    for (i, img) in images.iter().enumerate() {
+        if let Some(p) = image_problem(img) {
+            return Some(format!("Image {} {p}", i + 1));
+        }
+    }
+    None
+}
+
+/// Why one image (PNG file bytes) may not be sent, or `None`.
+pub fn image_problem(png: &[u8]) -> Option<String> {
+    if png.len() > IMAGE_MAX_BYTES {
+        return Some(format!(
+            "is too large ({:.1} MB; at most {} MB).",
+            png.len() as f64 / (1024.0 * 1024.0),
+            IMAGE_MAX_BYTES / (1024 * 1024)
+        ));
+    }
+    if !png.starts_with(PNG_MAGIC) {
+        return Some("is not a PNG image.".into());
     }
     None
 }

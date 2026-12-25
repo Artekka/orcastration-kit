@@ -69,7 +69,7 @@ main pane with the prompt box at the bottom. The Station maps that to:
   recap Claude writes for the user.
 - Many other record types exist (`attachment`, `custom-title`, `mode`, `permission-mode`, …).
   **Unknown types are skipped, never a crash.** The format is undocumented, so keep the parser in one
-  module with fixture tests. Fixtures are synthetic and labelled: no real log line is committed.
+  module with fixture tests. Fixtures are synthetic and labeled: no real log line is committed.
 - Running agents: the session registry `~/.claude/sessions/<pid>.json` (pid, session id, name,
   status, tmux pane), checked against `/proc`; `claude --name <Name>` in the process list as a
   fallback. `status: waiting` means a question or dialog is open: the agent shows "needs you".
@@ -79,6 +79,16 @@ main pane with the prompt box at the bottom. The Station maps that to:
 Agents that run in tmux can be typed to. The bridge finds the selected agent's pane from the process
 tree at send time, pastes the text (`load-buffer` + `paste-buffer`), then presses Enter once. It
 refuses when the target is unclear, the agent isn't in tmux, or a question is open on its screen.
+
+**Images.** Ctrl+V of an image (a screenshot on the Windows clipboard) into the message box adds it
+to the message as a thumbnail with a × to remove it. The image is taken at that moment, so a later
+clipboard change doesn't matter. Up to 4 images per message, 5 MB each as PNG; a larger or fifth
+image is refused with a note. Images go only with an explicit Send, under the same checks as text.
+The bridge saves each one as a new file in `~/.cache/observatory/paste/` (a random name, readable
+only by you), pastes the file paths as a paste of their own (Claude Code turns that into
+`[Image #N]`), checks the agent's screen shows the new image, then pastes the text and presses
+Enter. If the image doesn't show, it stops there: no text, no Enter, and the box says so and keeps
+the draft. Saved images older than 30 days are deleted when the bridge starts.
 
 ## Visuals
 

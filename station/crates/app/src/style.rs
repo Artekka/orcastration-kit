@@ -1,4 +1,4 @@
-//! Fonts, text sizes and the colour palette for both themes.
+//! Fonts, text sizes and the color palette for both themes.
 
 use std::sync::Arc;
 
@@ -9,14 +9,88 @@ pub const MONO_SIZE: f32 = 13.0;
 /// Line height as a multiple of the font size ("generous").
 pub const LINE_HEIGHT: f32 = 1.55;
 /// Widest text column, in average characters; narrower panes get a column that fills them.
-pub const COLUMN_CHARS: f32 = 100.0;
+pub const COLUMN_CHARS: f32 = 150.0;
+
+/// Icon glyphs from the bundled Phosphor icon font (MIT, license in assets/fonts). Draw them
+/// with [`icon_font`] / [`icon_text`], never in a text font.
+pub mod icons {
+    pub const ARROW_UP: &str = "\u{E08E}";
+    pub const ARROWS_OUT_SIMPLE: &str = "\u{E0A6}";
+    pub const BRAIN: &str = "\u{E74E}";
+    pub const CARET_DOWN: &str = "\u{E136}";
+    pub const CARET_RIGHT: &str = "\u{E13A}";
+    pub const CHAT_TEXT: &str = "\u{E17A}";
+    pub const FILE_TEXT: &str = "\u{E23A}";
+    pub const FOLDER_SIMPLE: &str = "\u{E25A}";
+    pub const FOLDER_OPEN: &str = "\u{E256}";
+    pub const FOLDER_SIMPLE_USER: &str = "\u{EB60}";
+    pub const GLOBE_SIMPLE: &str = "\u{E28E}";
+    pub const IMAGES: &str = "\u{E836}";
+    pub const INFO: &str = "\u{E2CE}";
+    pub const LIST_CHECKS: &str = "\u{EADC}";
+    pub const MAGNIFYING_GLASS: &str = "\u{E30C}";
+    pub const MOON: &str = "\u{E330}";
+    pub const PENCIL_SIMPLE: &str = "\u{E3B4}";
+    pub const PLUG: &str = "\u{E946}";
+    pub const PLUGS_CONNECTED: &str = "\u{EB5A}";
+    pub const PLUS: &str = "\u{E3D4}";
+    pub const ROBOT: &str = "\u{E762}";
+    pub const SIDEBAR_SIMPLE: &str = "\u{EC24}";
+    pub const SUN: &str = "\u{E472}";
+    pub const TERMINAL_WINDOW: &str = "\u{EAE8}";
+    pub const TREE_STRUCTURE: &str = "\u{E67C}";
+    pub const WARNING_CIRCLE: &str = "\u{E4E2}";
+    pub const WRENCH: &str = "\u{E5D4}";
+    pub const X: &str = "\u{E4F6}";
+}
 
 /// The semibold family, used for headings, bold text and names.
 pub fn bold_family() -> FontFamily {
     FontFamily::Name("bold".into())
 }
 
-/// Bundled open-licensed fonts (licences next to them in assets/fonts) first; egui's defaults
+/// The icon font's family (Phosphor only).
+pub fn icon_family() -> FontFamily {
+    FontFamily::Name("icons".into())
+}
+
+/// An icon glyph's font at `size`.
+pub fn icon_font(size: f32) -> FontId {
+    FontId::new(size, icon_family())
+}
+
+/// "icon  text" as one piece of text for a button: the icon in the icon font, the text in the
+/// body font, both in `color`.
+pub fn icon_text(icon: &str, text: &str, size: f32, color: Color32) -> egui::text::LayoutJob {
+    use egui::text::{LayoutJob, TextFormat};
+    let mut job = LayoutJob::default();
+    let valign = egui::Align::Center;
+    job.append(
+        icon,
+        0.0,
+        TextFormat {
+            font_id: icon_font(size + 1.5),
+            color,
+            valign,
+            ..Default::default()
+        },
+    );
+    if !text.is_empty() {
+        job.append(
+            text,
+            7.0,
+            TextFormat {
+                font_id: FontId::proportional(size),
+                color,
+                valign,
+                ..Default::default()
+            },
+        );
+    }
+    job
+}
+
+/// Bundled open-licensed fonts (licenses next to them in assets/fonts) first; egui's defaults
 /// stay as fallbacks so emoji and symbols in logs still render.
 pub fn fonts() -> FontDefinitions {
     let mut defs = FontDefinitions::default();
@@ -39,6 +113,15 @@ pub fn fonts() -> FontDefinitions {
         "JetBrainsMono",
         include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
     );
+    add(
+        &mut defs,
+        "Phosphor",
+        include_bytes!("../assets/fonts/Phosphor-Regular.ttf"),
+    );
+    // Icons get their own family: Inter has private-use glyphs at the same code points, and
+    // Phosphor maps some ASCII, so neither may stand in front of the other.
+    defs.families
+        .insert(icon_family(), vec!["Phosphor".to_string()]);
     let fallbacks = defs.families[&FontFamily::Proportional].clone();
     defs.families
         .get_mut(&FontFamily::Proportional)
@@ -70,7 +153,7 @@ pub fn install(ctx: &egui::Context) {
     });
 }
 
-/// Colours the chat needs beyond egui's own visuals.
+/// Colors the chat needs beyond egui's own visuals.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub text: Color32,
@@ -116,7 +199,7 @@ impl Palette {
     }
 }
 
-/// Status-dot colour. `Gone` is a muted grey: dimmed, never error-red.
+/// Status-dot color. `Gone` is a muted gray: dimmed, never error-red.
 pub fn status_color(status: crate::model::Status, theme: Theme) -> Color32 {
     use crate::model::Status::*;
     match (status, theme) {

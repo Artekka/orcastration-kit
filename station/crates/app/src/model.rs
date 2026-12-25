@@ -49,7 +49,7 @@ impl Role {
 pub enum ChatItem {
     /// Typed by the human. Right-aligned bubble; pasted images as thumbnails under it.
     User { text: String, images: Vec<Image> },
-    /// Sent by another agent (arrives in the log as user-role text). Left-aligned labelled card.
+    /// Sent by another agent (arrives in the log as user-role text). Left-aligned labeled card.
     AgentMessage { from: String, body: String },
     /// The agent's reply, Markdown.
     Assistant { markdown: String },
@@ -87,6 +87,8 @@ pub struct Agent {
     pub pages: Vec<crate::pages::Page>,
     /// Where the prompt box would send. A hint: the bridge re-checks at send time.
     pub target: Target,
+    /// The Relaunch row for a gone agent. A hint: the bridge re-checks at relaunch time.
+    pub relaunch: crate::relaunch::Offer,
 }
 
 /// Whether the human can type to an agent from here.
@@ -260,6 +262,7 @@ mod tests {
             items: vec![],
             pages: vec![],
             target: Target::default(),
+            relaunch: Default::default(),
         }
     }
 

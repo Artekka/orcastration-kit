@@ -42,6 +42,7 @@ fn agent(name: &str, role: Role, pages: Vec<Page>) -> Agent {
         ],
         pages,
         target: Default::default(),
+        relaunch: Default::default(),
     }
 }
 

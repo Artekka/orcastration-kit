@@ -36,6 +36,8 @@ pub struct LiveProc {
     pub tmux: Option<String>,
     /// Registry `waitingFor` (what the open question or dialog is) while `status` is `waiting`.
     pub waiting_for: Option<String>,
+    /// Its command line (`/proc/<pid>/cmdline`, read with the entry), for the relaunch record.
+    pub argv: Vec<String>,
 }
 
 impl LiveProc {
@@ -102,14 +104,19 @@ pub fn registry_files(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// `--name X` / `--name=X` from a `claude` argv (NUL-separated `/proc/<pid>/cmdline`).
-/// `None` when argv[0] is not a `claude` binary.
-pub fn claude_name(cmdline: &[u8]) -> Option<Option<String>> {
-    let args: Vec<String> = cmdline
+/// The arguments of a NUL-separated `/proc/<pid>/cmdline`.
+pub fn split_cmdline(cmdline: &[u8]) -> Vec<String> {
+    cmdline
         .split(|&b| b == 0)
         .filter(|a| !a.is_empty())
         .map(|a| String::from_utf8_lossy(a).into_owned())
-        .collect();
+        .collect()
+}
+
+/// `--name X` / `--name=X` from a `claude` argv (NUL-separated `/proc/<pid>/cmdline`).
+/// `None` when argv[0] is not a `claude` binary.
+pub fn claude_name(cmdline: &[u8]) -> Option<Option<String>> {
+    let args = split_cmdline(cmdline);
     let argv0 = args.first()?;
     if Path::new(argv0).file_name()? != "claude" {
         return None;
@@ -176,6 +183,9 @@ pub fn scan(claude_dir: &Path) -> Option<Vec<LiveProc>> {
             continue; // pid reused by another process
         }
         covered.insert(e.pid);
+        let argv = fsro::read_bytes(&proc_dir.join(e.pid.to_string()).join("cmdline"))
+            .map(|c| split_cmdline(&c))
+            .unwrap_or_default();
         out.push(LiveProc {
             pid: e.pid,
             session_id: e.session_id,
@@ -184,6 +194,7 @@ pub fn scan(claude_dir: &Path) -> Option<Vec<LiveProc>> {
             status: e.status,
             tmux: e.tmux,
             waiting_for: e.waiting_for,
+            argv,
         });
     }
     for p in fsro::list_dir(proc_dir) {
@@ -193,8 +204,10 @@ pub fn scan(claude_dir: &Path) -> Option<Vec<LiveProc>> {
         if covered.contains(&pid) {
             continue;
         }
-        let Some(Some(name)) = fsro::read_bytes(&p.join("cmdline")).and_then(|c| claude_name(&c))
-        else {
+        let Some(cmdline) = fsro::read_bytes(&p.join("cmdline")) else {
+            continue;
+        };
+        let Some(Some(name)) = claude_name(&cmdline) else {
             continue;
         };
         out.push(LiveProc {
@@ -205,6 +218,7 @@ pub fn scan(claude_dir: &Path) -> Option<Vec<LiveProc>> {
             status: None,
             tmux: None,
             waiting_for: None,
+            argv: split_cmdline(&cmdline),
         });
     }
     Some(out)

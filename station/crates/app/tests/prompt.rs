@@ -165,6 +165,7 @@ fn agent(name: &str, status: Status, target: Target) -> Agent {
         items: vec![],
         pages: vec![],
         target,
+        relaunch: Default::default(),
     }
 }
 
@@ -296,7 +297,8 @@ fn enter_sends_once_to_the_live_session_with_the_exact_text() {
         vec![Request::Send {
             id: 1,
             session_id: "sid-ada".into(),
-            text: "hello Ada".into()
+            text: "hello Ada".into(),
+            images: Vec::new()
         }]
     );
     assert_eq!(h.state().prompt.sends, 1);
@@ -324,7 +326,9 @@ fn shift_enter_is_a_new_line_and_sends_nothing() {
     h.run();
     let r = sink.requests();
     assert_eq!(r.len(), 1);
-    let Request::Send { text, .. } = &r[0];
+    let Request::Send { text, .. } = &r[0] else {
+        panic!("not a send: {:?}", r[0]);
+    };
     assert_eq!(
         text, "line one\nline two",
         "multi-line arrives as one message"
@@ -556,9 +560,9 @@ fn source_send_refuses_without_a_live_connection() {
     let src = LiveSource::idle(Launch::for_platform(None), noop());
     let sink = Sink::default();
     src.attach_input(sink.clone());
-    assert!(src.send("s", "x").is_err(), "connecting: refused");
+    assert!(src.send("s", "x", &[]).is_err(), "connecting: refused");
     feed(&src, &scenario()[..1]);
-    assert!(src.send("s", "x").is_ok());
+    assert!(src.send("s", "x", &[]).is_ok());
     assert_eq!(sink.requests().len(), 1);
 }
 
@@ -646,4 +650,190 @@ fn control_characters_are_refused_in_the_app_and_never_written() {
     h.key_press(Key::Enter);
     h.run();
     assert_eq!(sink.requests().len(), 1);
+}
+
+// ------------------------------------------------------------------ pasting (text and images)
+
+use base64::Engine as _;
+use egui::{Color32, ColorImage, Event};
+use observatory_core::wire::{IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PNG_MAGIC};
+
+fn focus_box(h: &mut Harness<'static, ObservatoryApp>) {
+    h.get_by_role(AkRole::MultilineTextInput).focus();
+    h.run();
+}
+
+fn paste_image(h: &mut Harness<'static, ObservatoryApp>, img: ColorImage) {
+    h.event(Event::PasteImage(Arc::new(img)));
+    h.run();
+}
+
+fn red(w: usize, h: usize) -> ColorImage {
+    ColorImage::filled([w, h], Color32::from_rgb(220, 30, 30))
+}
+
+fn images(h: &Harness<'static, ObservatoryApp>, agent: &str) -> usize {
+    h.state().prompt.images(PROJECT, agent).len()
+}
+
+#[test]
+fn a_text_paste_from_the_clipboard_goes_into_the_box() {
+    let (mut h, sink) = live_harness();
+    select(&mut h, "Ada");
+    focus_box(&mut h);
+    h.event(Event::Paste("pasted from Windows\nline two".into()));
+    h.run();
+    assert_eq!(draft(&h, "Ada"), "pasted from Windows\nline two");
+    assert_eq!(images(&h, "Ada"), 0);
+    assert!(sink.requests().is_empty(), "a paste sends nothing");
+}
+
+#[test]
+fn an_image_paste_adds_a_thumbnail_and_goes_with_the_send() {
+    let (mut h, sink) = live_harness();
+    select(&mut h, "Ada");
+    focus_box(&mut h);
+    paste_image(&mut h, red(40, 30));
+    assert_eq!(images(&h, "Ada"), 1);
+    assert_eq!(draft(&h, "Ada"), "", "the text is untouched");
+    h.get_by_label("Remove image 1");
+    h.get_by_label_contains("1 image · ");
+    assert!(sink.requests().is_empty(), "a paste sends nothing");
+    type_into_box(&mut h, "what is this?");
+    h.key_press(Key::Enter);
+    h.run();
+    let r = sink.requests();
+    assert_eq!(r.len(), 1);
+    let Request::Send {
+        text, images: sent, ..
+    } = &r[0]
+    else {
+        panic!("not a send: {:?}", r[0]);
+    };
+    assert_eq!(text, "what is this?");
+    assert_eq!(sent.len(), 1);
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(&sent[0])
+        .unwrap();
+    assert!(png.starts_with(PNG_MAGIC));
+    let back = observatory_app::images::decode(&png, None).unwrap();
+    assert_eq!(back.size, [40, 30]);
+    assert_eq!(back.pixels[0], Color32::from_rgb(220, 30, 30));
+    // Kept until "sent", then cleared with the text.
+    assert_eq!(images(&h, "Ada"), 1);
+    feed(src(&h), &[reply(1, SendResult::Sent)]);
+    h.run();
+    assert_eq!(images(&h, "Ada"), 0);
+    assert_eq!(draft(&h, "Ada"), "");
+}
+
+#[test]
+fn an_image_alone_can_be_sent_and_a_refusal_keeps_it() {
+    let (mut h, sink) = live_harness();
+    select(&mut h, "Ada");
+    focus_box(&mut h);
+    paste_image(&mut h, red(8, 8));
+    h.key_press(Key::Enter);
+    h.run();
+    let r = sink.requests();
+    assert_eq!(r.len(), 1, "an image with no text is a message");
+    let Request::Send {
+        text, images: sent, ..
+    } = &r[0]
+    else {
+        panic!("not a send: {:?}", r[0]);
+    };
+    assert!(text.is_empty() && sent.len() == 1);
+    feed(
+        src(&h),
+        &[reply(
+            1,
+            SendResult::Refused {
+                reason: "nope".into(),
+            },
+        )],
+    );
+    h.run();
+    assert_eq!(images(&h, "Ada"), 1, "a refusal keeps the image");
+}
+
+#[test]
+fn the_cross_removes_an_image_before_send() {
+    let (mut h, sink) = live_harness();
+    select(&mut h, "Ada");
+    focus_box(&mut h);
+    paste_image(&mut h, red(8, 8));
+    paste_image(&mut h, Color32::BLUE.into_image(9, 9));
+    assert_eq!(images(&h, "Ada"), 2);
+    h.get_by_label("Remove image 1").click();
+    h.run();
+    assert_eq!(images(&h, "Ada"), 1);
+    assert_eq!(
+        h.state().prompt.images(PROJECT, "Ada")[0].size,
+        [9, 9],
+        "the other one stays"
+    );
+    assert!(h.query_by_label("Remove image 2").is_none());
+    assert!(sink.requests().is_empty(), "removing sends nothing");
+}
+
+trait IntoImage {
+    fn into_image(self, w: usize, h: usize) -> ColorImage;
+}
+impl IntoImage for Color32 {
+    fn into_image(self, w: usize, h: usize) -> ColorImage {
+        ColorImage::filled([w, h], self)
+    }
+}
+
+#[test]
+fn image_limits_refuse_with_a_note_and_add_nothing() {
+    let (mut h, _) = live_harness();
+    select(&mut h, "Ada");
+    focus_box(&mut h);
+    for _ in 0..IMAGE_MAX_COUNT {
+        paste_image(&mut h, red(4, 4));
+    }
+    assert_eq!(images(&h, "Ada"), IMAGE_MAX_COUNT);
+    paste_image(&mut h, red(4, 4));
+    assert_eq!(images(&h, "Ada"), IMAGE_MAX_COUNT, "the fifth is refused");
+    assert_eq!(
+        h.state().prompt.note(PROJECT, "Ada"),
+        Some(format!("At most {IMAGE_MAX_COUNT} images per message.").as_str())
+    );
+    // Too large as PNG: noise does not compress.
+    let (w, hh) = (1300, 1100);
+    assert!(
+        w * hh * 4 > IMAGE_MAX_BYTES,
+        "non-vacuity: raw size over the cap"
+    );
+    let mut x: u32 = 1;
+    let noise: Vec<Color32> = (0..w * hh)
+        .map(|_| {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let b = x.to_le_bytes();
+            Color32::from_rgba_unmultiplied(b[0], b[1], b[2], b[3] | 1)
+        })
+        .collect();
+    let big = ColorImage {
+        size: [w, hh],
+        source_size: egui::vec2(w as f32, hh as f32),
+        pixels: noise,
+    };
+    let mut st = observatory_app::prompt::PromptState::default();
+    let e = st.add_image(PROJECT, "Ada", &big).unwrap_err();
+    assert!(e.contains("too large"), "{e}");
+    assert!(st.images(PROJECT, "Ada").is_empty());
+}
+
+#[test]
+fn an_image_paste_needs_the_box_focused_and_on() {
+    let (mut h, _) = live_harness();
+    select(&mut h, "Ada");
+    paste_image(&mut h, red(4, 4)); // box not focused
+    assert_eq!(images(&h, "Ada"), 0);
+    // Bob isn't in tmux: the box is off, so nothing is added there either.
+    select(&mut h, "Bob");
+    paste_image(&mut h, red(4, 4));
+    assert_eq!(images(&h, "Bob"), 0);
 }

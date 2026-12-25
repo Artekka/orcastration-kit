@@ -33,6 +33,7 @@ fn model() -> ViewModel {
                 }],
                 pages: vec![],
                 target: Default::default(),
+                relaunch: Default::default(),
             }],
             gallery: None,
         }],

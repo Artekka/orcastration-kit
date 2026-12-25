@@ -327,7 +327,7 @@ fn restart_merges_into_one_thread_with_divider() {
     let second_text = restarted("second-session");
     // Fed newest first, and the second one from a worktree slug: still one thread, time order.
     let second = Session::from_lines(
-        "-home-user-my-app-worktrees-v1-1",
+        "-home-user-my-app-worktrees-feature-b",
         "second-session",
         second_text.lines(),
     );

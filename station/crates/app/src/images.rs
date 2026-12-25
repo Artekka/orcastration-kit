@@ -58,7 +58,7 @@ pub struct Image {
     /// The full path as the agent named it (shown in the enlarged view), when it is a file.
     pub path: Option<String>,
     /// Render nothing (not even a placeholder) when it cannot be read: a file named only in a
-    /// shell command, which is often a scratch file deleted since (human ruling).
+    /// shell command, which is often a scratch file deleted since.
     pub hide_if_missing: bool,
 }
 
@@ -199,13 +199,23 @@ pub fn read_bytes(src: &ImageSrc) -> Result<Vec<u8>, String> {
 }
 
 /// Decode the base64 image at `block` (and `part`) of one log line. Anything else is an error:
-/// a line that changed since the bridge read it is never guessed at.
+/// a line that changed since the bridge read it is never guessed at. The blocks are the line's
+/// `message.content`, or, for a message the human typed while the agent was busy (an
+/// `attachment` of type `queued_command`), its `attachment.prompt`.
 pub fn embedded_bytes(line: &[u8], block: usize, part: Option<usize>) -> Result<Vec<u8>, String> {
     let v: Value = serde_json::from_slice(line)
         .map_err(|_| "the log line changed (not the line the bridge read)".to_owned())?;
+    let held_prompt = || {
+        let a = v
+            .get("attachment")
+            .filter(|_| v.get("type").and_then(Value::as_str) == Some("attachment"))?;
+        a.get("prompt")
+            .filter(|_| a.get("type").and_then(Value::as_str) == Some("queued_command"))
+    };
     let mut img = v
         .get("message")
         .and_then(|m| m.get("content"))
+        .or_else(held_prompt)
         .and_then(|c| c.get(block));
     if let Some(p) = part {
         img = img.and_then(|b| b.get("content")).and_then(|c| c.get(p));
@@ -740,9 +750,47 @@ mod tests {
         assert!(embedded_bytes(doc.as_bytes(), 0, None).is_err());
     }
 
+    /// A held message (typed while the agent was busy) keeps its pasted images in
+    /// `attachment.prompt`: the thumbnail loads from there instead of showing "unavailable".
+    #[test]
+    fn held_message_image_loads_from_the_attachment_prompt() {
+        let dir = std::env::temp_dir().join(format!("obs-held-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("s.jsonl");
+        let data = STANDARD.encode(png(3, 2));
+        let held = |kind: &str, att: &str| {
+            format!(
+                r#"{{"type":"{kind}","uuid":"h-q1","attachment":{{"type":"{att}","prompt":[{{"type":"text","text":"see"}},{{"type":"image","source":{{"type":"base64","media_type":"image/png","data":"{data}"}}}}],"origin":{{"kind":"human"}}}}}}"#
+            )
+        };
+        let load_line = |line: &str| {
+            std::fs::write(&log, format!("{line}\n")).unwrap();
+            let src = ImageSrc::Embedded {
+                log: log.to_string_lossy().into_owned(),
+                offset: 0,
+                len: line.len() as u64,
+                block: 1,
+                part: None,
+            };
+            load(&src, false)
+        };
+        let ok = load_line(&held("attachment", "queued_command"));
+        assert_eq!(
+            ok.map(|i| i.size).ok(),
+            Some([3, 2]),
+            "the held image renders"
+        );
+        assert!(embedded_bytes(held("attachment", "queued_command").as_bytes(), 0, None).is_err());
+        // Non-vacuity: only the held-message shape reaches `attachment.prompt`; the same bytes
+        // under another attachment type or record type stay unavailable.
+        assert!(load_line(&held("attachment", "command_permissions")).is_err());
+        assert!(load_line(&held("user", "queued_command")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn rewritten_log_is_unavailable_not_a_guess() {
-        let dir = std::env::temp_dir().join(format!("obs-v1-7-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("obs-images-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("s.jsonl");
         let data = STANDARD.encode(png(2, 2));
@@ -785,7 +833,7 @@ mod tests {
 
     #[test]
     fn load_downscales_thumbnails_and_keeps_full_size() {
-        let dir = std::env::temp_dir().join(format!("obs-v1-7-load-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("obs-images-load-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("big.png");
         std::fs::write(&p, png(1200, 800)).unwrap();
@@ -797,7 +845,7 @@ mod tests {
 
     #[test]
     fn cache_keeps_at_most_max_thumbs() {
-        let dir = std::env::temp_dir().join(format!("obs-v1-7-lru-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("obs-images-lru-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let ctx = egui::Context::default();
         let mut c = ImageCache::inline();
@@ -829,7 +877,7 @@ mod tests {
     }
 
     fn tmp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("obs-v1-7-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("obs-images-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -1002,7 +1050,7 @@ mod tests {
 
     #[test]
     fn background_worker_delivers() {
-        let dir = std::env::temp_dir().join(format!("obs-v1-7-bg-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("obs-images-bg-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("a.png");
         std::fs::write(&p, png(5, 5)).unwrap();

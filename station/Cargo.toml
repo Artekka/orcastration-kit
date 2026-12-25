@@ -7,7 +7,7 @@ edition = "2024"
 version = "0.0.1"
 
 [workspace.dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "links", "wayland", "x11"] }
+eframe = { version = "0.37.0", default-features = false, features = ["clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
 egui = "0.37.0"
 egui_extras = { version = "0.37.0", default-features = false }
 # Not called directly: eframe's `links` feature opens URLs through webbrowser (via egui-winit).
@@ -24,6 +24,14 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 base64 = "0.22"
 notify = { version = "8", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+# Dev/test builds: line tables only for the workspace's own crates (panics and backtraces keep file:line),
+# no debug info for third-party libraries. Smaller build dirs, less to link.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 opt-level = "s"

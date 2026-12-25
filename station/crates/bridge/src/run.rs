@@ -22,8 +22,9 @@ enum Msg {
     Request(String),
 }
 
-/// A stdin line longer than this is dropped unread (a send's text is far smaller).
-const REQUEST_LINE_MAX: usize = 4 * observatory_core::wire::SEND_MAX_BYTES + 1024;
+/// A stdin line longer than this is dropped unread: the longest valid send (its text and its
+/// images) is shorter; see [`observatory_core::wire::REQUEST_LINE_MAX`] for how it is derived.
+const REQUEST_LINE_MAX: usize = observatory_core::wire::REQUEST_LINE_MAX;
 
 /// Read request lines from stdin until it closes; each complete line becomes one message.
 fn spawn_stdin(tx: mpsc::Sender<Msg>) {
