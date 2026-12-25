@@ -1,5 +1,7 @@
-//! Hard read-only guard.
-//! 1. Source scan: only `src/fsro.rs` may name the filesystem, and it has no write-capable call.
+//! Hard read-only guard, with one pinned writer.
+//! 1. Source scan: only `src/fsro.rs` and `src/paste_store.rs` may name the filesystem. fsro has
+//!    no write-capable call; paste_store (pasted images, `~/.cache/observatory/paste` only) has
+//!    exactly its own short allow-list of calls.
 //! 2. Registry: only `*.json` is selected; a `*.key` beside it never is.
 //! 3. Live (Linux): every fd the running bridge holds under the tree is O_RDONLY, and the
 //!    tree is byte-identical before and after it runs (see `live_test.rs` for the run itself).
@@ -53,7 +55,10 @@ fn only_fsro_touches_the_filesystem() {
     let mut scanned = 0;
     for e in fs::read_dir(SRC).unwrap() {
         let p = e.unwrap().path();
-        if p.extension().is_none_or(|x| x != "rs") || p.ends_with("fsro.rs") {
+        if p.extension().is_none_or(|x| x != "rs")
+            || p.ends_with("fsro.rs")
+            || p.ends_with("paste_store.rs")
+        {
             continue;
         }
         scanned += 1;
@@ -182,6 +187,7 @@ const FSRO_BARE: &[&str] = &[
     "is_dir",
     "is_still",
     "list_dir",
+    "lstat", // a path's own metadata, links not followed (realpath)
     "match",
     "metadata",
     "modified",
@@ -237,6 +243,264 @@ fn fsro_uses_only_allow_listed_calls() {
     );
 }
 
+/// ALLOW-LIST for the one writer. Write-capable entries, each on purpose: `fs::create_dir_all`
+/// and `fs::set_permissions` (the folder, 0700); `OpenOptions` with `write`, `create_new` and
+/// `mode` (a NEW file, 0600, never a replace); `write_all` and `flush` (its bytes);
+/// `fs::remove_file` (prune and cleanup of its own `<16 hex>.png` files). Nothing renames,
+/// truncates, appends, follows a symlink to write, or names any other folder.
+const PASTE_PATHS: &[&str] = &[
+    "Duration::from_secs",
+    "OpenOptions::new",
+    "RandomState::new",
+    "fs::Permissions::from_mode",
+    "fs::create_dir_all",
+    "fs::read_dir",
+    "fs::remove_file",
+    "fs::set_permissions",
+    "fs::symlink_metadata",
+    "std::collections::hash_map::RandomState",
+    "std::fs",
+    "std::hash",
+    "std::io::ErrorKind::AlreadyExists",
+    "std::io::Write",
+    "std::os::unix::fs::OpenOptionsExt",
+    "std::os::unix::fs::PermissionsExt",
+    "std::path",
+    "std::process::id",
+    "std::time",
+];
+const PASTE_METHODS: &[&str] = &[
+    "all",
+    "and_then",
+    "as_encoded_bytes", // for_home: read the raw path text for `.` / `..` parts
+    "as_os_str",
+    "build_hasher",
+    "bytes",
+    "contains",
+    "create_new", // The file must not exist yet: never a replace
+    "display",
+    "duration_since",
+    "file_name",
+    "file_type",
+    "finish",
+    "flatten",
+    "flush", // ...and flushed
+    "into",
+    "is_ascii_digit",
+    "is_dir",
+    "is_absolute", // PasteDir::for_home refuses a relative home
+    "is_file",
+    "is_ok",
+    "is_ok_and",
+    "is_some_and",
+    "is_symlink",
+    "join",
+    "kind",
+    "len",
+    "map_err",
+    "mode", // 0600 on the new file
+    "modified",
+    "ok",
+    "open", // OpenOptions::open (write + create_new)
+    "parent",
+    "path",
+    "split",
+    "strip_suffix",
+    "then", // bool::then in PasteDir::for_home
+    "to_str",
+    "write",     // OpenOptions::write (with create_new)
+    "write_all", // The image bytes into the NEW file
+    "write_u64", // The hasher, not a file
+];
+const PASTE_BARE: &[&str] = &[
+    "Err",
+    "Ok",
+    "PasteDir", // its one constructor (checked below)
+    "Some",
+    "cfg",
+    "derive",
+    "dir_for",
+    "for_home",
+    "path", // PasteDir::path (a getter)
+    "drop", // Close the file before removing it after a failed write
+    "ensure_dir",
+    "is_saved_name",
+    "prune",
+    "random_stem",
+    "remove", // paste_store's own remove (a saved file only), not fs::remove_*
+    "save",
+];
+const PASTE_USES: &[&str] = &[
+    "use std::collections::hash_map::RandomState;",
+    "use std::fs::{self, OpenOptions};",
+    "use std::hash::{BuildHasher, Hasher};",
+    "use std::io::Write;",
+    "use std::path::{Path, PathBuf};",
+    "use std::time::{Duration, SystemTime};",
+    "use std::os::unix::fs::PermissionsExt;",
+    "use std::os::unix::fs::OpenOptionsExt;",
+    "use super::*;",
+];
+
+#[test]
+fn paste_store_uses_only_allow_listed_calls() {
+    let full = code_of(&Path::new(SRC).join("paste_store.rs"));
+    let code = full.split("#[cfg(test)]\nmod tests").next().unwrap();
+    let (paths, methods, bare) = calls(code);
+    let check = |kind: &str, got: &BTreeSet<String>, allowed: &[&str]| {
+        let extra: Vec<&String> = got
+            .iter()
+            .filter(|g| !allowed.contains(&g.as_str()))
+            .collect();
+        assert!(
+            extra.is_empty(),
+            "paste_store.rs uses {kind} not on the allow-list: {extra:?}"
+        );
+        assert!(!got.is_empty(), "non-vacuity: no {kind} found");
+    };
+    check("paths", &paths, PASTE_PATHS);
+    check("methods", &methods, PASTE_METHODS);
+    check("bare calls", &bare, PASTE_BARE);
+    for l in code.lines().map(str::trim).filter(|l| is_use_line(l)) {
+        assert!(
+            !l.starts_with("pub"),
+            "paste_store.rs re-exports something: {l}"
+        );
+        assert!(
+            PASTE_USES.contains(&l),
+            "paste_store.rs import not on the allow-list: {l}"
+        );
+    }
+    // PasteDir: a private field and ONE constructor, from an absolute home only.
+    assert!(
+        code.contains("pub struct PasteDir(PathBuf);"),
+        "the field stays private"
+    );
+    assert_eq!(
+        code.matches("PasteDir(").count(),
+        2,
+        "the struct and its one constructor"
+    );
+    assert_eq!(
+        code.matches("PasteDir(home.join(DIR_UNDER_HOME))").count(),
+        1,
+        "built only from home + the pinned folder"
+    );
+    assert!(
+        code.contains("(home.is_absolute() && plain).then("),
+        "only for an absolute home"
+    );
+    for must in ["create_new", "OpenOptions::new", "fs::remove_file"] {
+        assert!(full.contains(must), "non-vacuity: {must}");
+    }
+    // Never a replace, truncate or append; never a rename or hard link.
+    for bad in [
+        "truncate",
+        "append",
+        "rename",
+        "hard_link",
+        "fs::write",
+        "File::create",
+    ] {
+        assert!(!code.contains(bad), "paste_store.rs names `{bad}`");
+    }
+}
+
+/// `use`, `pub use`, `pub(crate) use` … lines (a re-export is an import too).
+fn is_use_line(l: &str) -> bool {
+    let rest = l
+        .strip_prefix("pub(crate) ")
+        .or_else(|| l.strip_prefix("pub(super) "))
+        .or_else(|| l.strip_prefix("pub "))
+        .unwrap_or(l);
+    rest.starts_with("use ")
+}
+
+#[test]
+fn use_scanner_sees_reexports() {
+    assert!(is_use_line("pub use std::fs as store;"));
+    assert!(is_use_line("pub(crate) use std::fs;"));
+    assert!(is_use_line("use std::fs;"));
+    assert!(!is_use_line("let user = 1;"));
+}
+
+/// Other modules may reach the writer only through its named items, by the module path.
+const PASTE_ITEMS: &[&str] = &["PasteDir", "save", "remove", "prune", "PRUNE_AGE"];
+
+#[test]
+fn paste_store_is_reached_only_by_its_named_items() {
+    let mut seen = 0;
+    for e in fs::read_dir(SRC).unwrap() {
+        let p = e.unwrap().path();
+        if p.ends_with("paste_store.rs") {
+            continue;
+        }
+        let code = code_of(&p);
+        for (i, _) in code.match_indices("paste_store::") {
+            let rest = &code[i + "paste_store::".len()..];
+            let item: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            assert!(
+                PASTE_ITEMS.contains(&item.as_str()),
+                "{} reaches paste_store::{item} (allowed: {PASTE_ITEMS:?})",
+                p.display()
+            );
+            seen += 1;
+        }
+        for bad in ["paste_store as", "paste_store::{", "paste_store::*"] {
+            assert!(!code.contains(bad), "{} uses `{bad}`", p.display());
+        }
+    }
+    assert!(seen >= 5, "non-vacuity: only {seen} uses found");
+}
+
+/// Only the binary's start-up names the paste folder (from `$HOME`); no other module can point
+/// the writer somewhere else with `PasteDir::for_home(<any path>)`.
+#[test]
+fn only_main_builds_the_paste_dir() {
+    let mut in_main = 0;
+    for e in fs::read_dir(SRC).unwrap() {
+        let p = e.unwrap().path();
+        let full = code_of(&p);
+        let code = full.split("#[cfg(test)]").next().unwrap();
+        let n = code.matches("for_home").count();
+        if p.ends_with("main.rs") {
+            in_main = n;
+        } else if p.ends_with("paste_store.rs") {
+            assert_eq!(n, 1, "paste_store.rs: only the definition");
+        } else {
+            assert_eq!(n, 0, "{} calls for_home", p.display());
+        }
+    }
+    assert_eq!(in_main, 1, "non-vacuity: main.rs builds it once");
+}
+
+/// The one folder the bridge writes in.
+#[test]
+fn paste_dir_is_pinned() {
+    use observatory_bridge::paste_store;
+    assert_eq!(paste_store::DIR_UNDER_HOME, ".cache/observatory/paste");
+    assert_eq!(
+        paste_store::dir_for(Path::new("/home/u")),
+        Path::new("/home/u/.cache/observatory/paste")
+    );
+    let main = code_of(&Path::new(SRC).join("main.rs"));
+    assert!(
+        main.contains("paste_store::PasteDir::for_home(Path::new(&home))"),
+        "the binary uses the pinned folder"
+    );
+    // The writer is reached only from these two files.
+    for e in fs::read_dir(SRC).unwrap() {
+        let p = e.unwrap().path();
+        let code = code_of(&p);
+        let named = has_word(&code, "paste_store");
+        let may = p.ends_with("bridge.rs") || p.ends_with("main.rs") || p.ends_with("lib.rs");
+        assert!(!named || may, "{} reaches paste_store", p.display());
+    }
+}
+
 #[test]
 fn allow_list_scanner_sees_writes() {
     let (p, m, b) =
@@ -260,9 +524,12 @@ fn no_process_or_unsafe_anywhere() {
             if p.ends_with("tmux.rs") && (bad == "Command" || bad == "Stdio") {
                 continue;
             }
+            if p.ends_with("paste_store.rs") && bad == "OpenOptions" {
+                continue;
+            }
             assert!(!has_word(&code, bad), "{} names `{bad}`", p.display());
         }
-        if !p.ends_with("fsro.rs") {
+        if !p.ends_with("fsro.rs") && !p.ends_with("paste_store.rs") {
             assert!(
                 !has_word(&code, "os"),
                 "{}: std::os belongs in fsro.rs",
@@ -400,6 +667,8 @@ const TMUX_LITERALS: &[&str] = &[
     "-p",
     "-r",
     "-d",
+    "-J",
+    "-e",
     "-t",
     "Enter",
     "observatory-{tag}",
@@ -440,15 +709,35 @@ fn tmux_runs_only_tmux_sends() {
     ] {
         assert!(bare.iter().any(|l| *l == sub), "non-vacuity: {sub}");
     }
+    // The subcommand list is exactly these six: capture-pane (read the screen) is the only one
+    // added for images and the input-box check, and it only ever runs as
+    // `capture-pane -p -J -t <pane>`.
+    assert_eq!(
+        observatory_bridge::tmux::SUBCOMMANDS,
+        [
+            "list-panes",
+            "load-buffer",
+            "paste-buffer",
+            "delete-buffer",
+            "send-keys",
+            "capture-pane"
+        ]
+    );
+    // capture-pane only prints the visible pane (`-p`, `-J` joins wrapped lines), never into a
+    // buffer or another pane.
+    assert!(
+        code.contains(r#"cap.args(["-p", "-J", "-t", pane]);"#),
+        "capture-pane carries only -p, -J and the pane"
+    );
+    assert!(
+        code.contains(r#"cap.args(["-p", "-J", "-e", "-t", pane]);"#),
+        "the styled capture only prints the pane too"
+    );
+    assert_eq!(code.matches("self.cmd(\"capture-pane\")").count(), 2);
     // `send-keys` only ever presses Enter: its argv is [-t, pane, Enter].
     assert!(
         code.contains(r#"enter.args(["-t", pane, "Enter"]);"#),
         "send-keys carries only Enter"
-    );
-    // capture-pane only prints the visible pane (`-p`), never into a buffer or another pane.
-    assert!(
-        code.contains(r#"capture.args(["-p", "-t", pane]);"#),
-        "capture-pane carries only -p and the pane"
     );
     // The text goes in on stdin only (load-buffer `-`), never as an argument.
     assert!(code.contains(r#"load.args(["-b", buffer, "-"]);"#));

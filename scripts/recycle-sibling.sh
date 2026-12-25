@@ -58,7 +58,8 @@
 #     Live work: the old session's live shells (background gate runs, loops) die or run on orphaned when
 #     it is SIGTERMed, so the script REFUSES (exit 3) and lists them while any are running. Wait for them,
 #     or have the session stop them; --force (alias --force-children) recycles anyway. Subagents are invisible to this check: the
-#     session's "retro complete" must say none are running. --dry-run lists the live shells too.
+#     session's "retro complete" must say none are running. --dry-run lists the live shells too. A `ps` that fails while it
+#     looks also REFUSES (exit 3: the process list could not be read; live shells cannot be ruled out); --force overrides.
 #     Unsent input: text typed in the old session's input box and not yet sent would be lost, so the script reads the
 #     box first (the old claude's tmux pane, from its own environment; scripts/input_box.py parses it) and REFUSES
 #     (exit 74, nothing killed or launched), printing the first 80 characters. --discard-input recycles anyway, for a
@@ -341,6 +342,10 @@ if [ "$DRY" -eq 1 ]; then
   exit 0
 fi
 
+if [ -n "$live" ] && [ "$FORCE" = 0 ] && [ "${live%% *}" = UNREAD ]; then
+  echo "refusing to recycle '${name}': the process list could not be read (ps failed), so live shells cannot be ruled out. Run this again. --force recycles anyway." >&2
+  exit 3
+fi
 if [ -n "$live" ] && [ "$FORCE" = 0 ]; then
   {
     echo "refusing to recycle '${name}': its session still has live shells, which a SIGTERM would kill or orphan:"

@@ -8,9 +8,14 @@ pub mod images;
 pub mod live;
 pub mod markdown;
 pub mod model;
+pub mod model3d;
 pub mod pages;
+pub mod perf;
 pub mod prompt;
+pub mod question_card;
+pub mod sent;
 pub mod style;
+pub mod update;
 pub mod view;
 
 use egui::{CentralPanel, Frame, Margin, Panel, ScrollArea, Ui};
@@ -55,6 +60,14 @@ pub struct ObservatoryApp {
     pub pages: pages::PanelState,
     /// The prompt box under the chat: drafts and the send in flight.
     pub prompt: prompt::PromptState,
+    /// Last frame's width the top bar needed to show its buttons' labels; read by the tests.
+    pub header_full_width: f32,
+    /// The question card's choices and outcomes.
+    pub questions: question_card::QuestionState,
+    /// "Restart to update": this build against the installed one.
+    pub update: update::UpdateState,
+    /// The Performance view and its samplers.
+    pub perf: perf::PerfState,
 }
 
 /// The live feed and how to map it.
@@ -78,6 +91,10 @@ impl ObservatoryApp {
             images: images::ImageCache::default(),
             pages: pages::PanelState::default(),
             prompt: prompt::PromptState::default(),
+            header_full_width: 0.0,
+            questions: question_card::QuestionState::default(),
+            update: update::UpdateState::default(),
+            perf: perf::PerfState::default(),
         }
     }
 
@@ -128,6 +145,24 @@ impl ObservatoryApp {
         });
     }
 
+    /// The agent of thread `key` (project name, agent name), if it is in the model.
+    fn agent_named(&self, key: &(String, String)) -> Option<&model::Agent> {
+        let p = self.vm.projects.iter().find(|p| p.name == key.0)?;
+        p.agents.iter().find(|a| a.name == key.1)
+    }
+
+    /// Something the human typed and has not sent, which a restart would lose: prompt text or a
+    /// pasted image, or a question's "Other" text while that question is still asked and not yet
+    /// answered from here.
+    pub fn has_unsent(&self) -> bool {
+        let asked = |k: &(String, String), fp: &str| {
+            self.agent_named(k)
+                .and_then(|a| a.question.as_ref())
+                .is_some_and(|q| q.fingerprint == fp)
+        };
+        self.prompt.has_unsent() || self.questions.has_unsent(asked)
+    }
+
     /// The live connection's banner text and whether it offers Retry.
     pub fn banner(&self) -> Option<(String, bool)> {
         let live = self.live.as_ref()?;
@@ -159,6 +194,19 @@ impl ObservatoryApp {
         let now = self.clock.now();
         self.sync(now);
         self.images.begin_frame(ui.ctx());
+        self.update.poll(std::time::Instant::now());
+        let refused = self
+            .live
+            .as_ref()
+            .is_some_and(|l| l.source.refused().is_some());
+        if self.update.outdated() || refused {
+            let unsent = self.has_unsent();
+            Panel::top("update-notice")
+                .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(14, 0)))
+                .show(ui, |ui| {
+                    update::notice(ui, &mut self.update, refused, unsent, pal)
+                });
+        }
         if let Some((text, retry)) = self.banner() {
             let mut clicked = false;
             Panel::top("bridge-banner")
@@ -180,19 +228,47 @@ impl ObservatoryApp {
             self.visuals = None;
         }
 
+        let (conn, is_live) = match self.live.as_ref().map(|l| l.source.conn()) {
+            None => ("Demo data", false),
+            Some(Conn::Live) => ("Live", true),
+            Some(Conn::Connecting) => ("Connecting…", false),
+            Some(Conn::Failed(_)) => ("No live data", false),
+        };
         Panel::left("sidebar")
-            .resizable(false)
-            .exact_size(250.0)
-            .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(10, 6)))
+            .resizable(true)
+            .default_size(view::SIDEBAR_DEFAULT)
+            .size_range(view::SIDEBAR_MIN..=view::SIDEBAR_MAX)
+            .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(8, 6)))
             .show(ui, |ui| {
+                Panel::bottom("sidebar-footer")
+                    .frame(Frame::NONE)
+                    .show(ui, |ui| view::sidebar_footer(ui, conn, is_live, pal));
                 ScrollArea::vertical().show(ui, |ui| {
                     let sel = view::Selection {
                         agent: &mut self.selected,
                         visuals: &mut self.visuals,
+                        panel: &mut self.pages,
+                        performance: &mut self.perf.open,
                     };
                     view::sidebar(ui, &self.vm, sel, now, pal);
                 });
             });
+
+        // Samplers run only while the view is open; closing it stops both.
+        self.perf
+            .sync(ui.ctx(), self.live.as_ref().map(|l| &l.source));
+        if self.perf.open {
+            let rows = self.live.as_ref().and_then(|l| l.source.perf_rows());
+            CentralPanel::default()
+                .frame(Frame::central_panel(ui.style()).inner_margin(Margin::symmetric(18, 0)))
+                .show(ui, |ui| {
+                    ScrollArea::vertical()
+                        .auto_shrink(false)
+                        .show(ui, |ui| perf::view(ui, &self.perf, rows.as_deref(), pal));
+                });
+            ui.ctx().request_repaint_after(perf::SAMPLE_EVERY / 2);
+            return;
+        }
 
         if let Some(pi) = self.visuals {
             let project = &self.vm.projects[pi];
@@ -227,26 +303,57 @@ impl ObservatoryApp {
             return;
         };
         let (project, agent) = self.vm.get(sel).expect("selected was validated above");
-        pages::panel(ui, project, agent, &mut self.pages, now, pal);
+        // The chat plus the side panel share what the sidebar leaves.
+        let panel_room = pages::panel_range(ui.available_width()).is_some();
+        Panel::top("header")
+            .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(18, 0)))
+            .show(ui, |ui| {
+                view::header(
+                    ui,
+                    project,
+                    agent,
+                    view::HeaderState {
+                        show_thinking: &mut self.show_thinking,
+                        panel: &mut self.pages,
+                        panel_room,
+                        full_width: &mut self.header_full_width,
+                    },
+                    pal,
+                );
+            });
+        if pages::panel(
+            ui,
+            project,
+            agent,
+            &mut self.pages,
+            now,
+            &mut self.images,
+            pal,
+        ) {
+            // Full size: the gallery fills the main pane (an agent row returns to the chat).
+            self.visuals = Some(sel.project);
+        }
 
         CentralPanel::default()
             .frame(Frame::central_panel(ui.style()).inner_margin(Margin::symmetric(18, 0)))
             .show(ui, |ui| {
-                Panel::top("header").show(ui, |ui| {
-                    view::header(
+                // The most the footer may take: the question card sizes its picture row by it.
+                let footer_max = ui.available_height();
+                Panel::bottom("footer").frame(Frame::NONE).show(ui, |ui| {
+                    let live = self.live.as_ref().map(|l| &l.source);
+                    // A question in the agent's terminal takes the prompt box's place.
+                    if !question_card::card(
                         ui,
                         project,
                         agent,
-                        view::HeaderState {
-                            show_thinking: &mut self.show_thinking,
-                        },
+                        &mut self.questions,
+                        live,
+                        footer_max,
+                        &mut self.images,
                         pal,
-                    );
-                });
-                Panel::bottom("footer").frame(Frame::NONE).show(ui, |ui| {
-                    pages::chip(ui, agent, &mut self.pages, pal);
-                    let live = self.live.as_ref().map(|l| &l.source);
-                    prompt::prompt_box(ui, project, agent, &mut self.prompt, live, pal);
+                    ) {
+                        prompt::prompt_box(ui, project, agent, &mut self.prompt, live, pal);
+                    }
                 });
                 CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
                     let out = ScrollArea::vertical()

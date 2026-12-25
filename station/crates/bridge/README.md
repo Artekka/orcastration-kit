@@ -2,7 +2,8 @@
 
 Runs inside WSL. Follows the Claude Code session logs of the configured projects and writes
 `observatory_core::wire::Frame` JSON lines on stdout for the Windows app
-(`wsl.exe … observatory-bridge`). Diagnostics go to stderr. It only reads files.
+(`wsl.exe … observatory-bridge`). Diagnostics go to stderr. It reads the logs; its one write is
+images the human pastes into the message box, into its own cache folder `~/.cache/observatory/paste`.
 
 ```
 observatory-bridge [--once] [--config <path>] [--claude-dir <dir>] [--cutoff-days <n>]
@@ -79,11 +80,18 @@ an error, so a typo shows up as a warning instead of being silently ignored. The
 
 Changes are picked up by inotify (the `notify` crate), not by polling. Liveness (Running/Gone) comes
 from `<claude>/sessions/<pid>.json` (only `*.json` files are read, never `*.key`), checked against
-`/proc`, with a `claude --name` + cwd fallback (`src/liveness.rs`). `NeedsYou` while the registry says `waiting` (a question or dialog is open; sends are refused then).
+`/proc`, with a `claude --name` + cwd fallback (`src/liveness.rs`) that marks the agent's most recently
+active session, or exactly the session its `--resume <id>` names, never one a registry entry marks. `NeedsYou` while the registry says `waiting` (a question or dialog is open; sends are refused then).
 
-## Read-only
+## Read-only, with one writer
 
-All filesystem access is in `src/fsro.rs`. `tests/read_only.rs` checks that no other module touches
-the filesystem and that fsro has no call that can write. `tests/live_test.rs` checks that every file
+All reading is in `src/fsro.rs`; the only writer is `src/paste_store.rs`. `tests/read_only.rs`
+checks that no other module touches the filesystem, that fsro has no call that can write, and that
+paste_store uses only its own short list of calls: create `~/.cache/observatory/paste` (`0700`,
+never through a symlink), create a NEW file there (`create_new`, `0600`, named `<16 hex>.png`), and
+remove its own `<16 hex>.png` files (a send refused after the save, and at startup, files older than
+30 days; a symlink or any other name is never touched). A send's images are checked first (base64,
+PNG by its first bytes, at most 4, at most 5 MB each) and a refused send leaves no file.
+`tests/live_test.rs` checks that every file
 descriptor a running bridge holds is `O_RDONLY`, and that the tree is byte-identical before and after
 a run.

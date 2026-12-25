@@ -218,5 +218,30 @@ pin "lesson 63: rows share the slots" docs/LESSONS.md 'rows share the slots'
 [ -x "$ROOT/scripts/job-run.sh" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL scripts/job-run.sh does not ship (executable)"; }
 pin "orient-brief: READY marks come from the project's context_marks" skills/orient-brief/SKILL.md "the project's marks (\`context_marks\`, as the ctx guard reads them)"
 grep -F '`fill` / `marks`' "$ROOT/skills/orient-brief/SKILL.md" | grep -q '350K\|120K' && { fail=$((fail+1)); echo "FAIL orient-brief READY table prints a fixed mark again"; } || pass=$((pass+1))
+# 0.25.5 triage delta 4 (C06, C02, C08, C17, C16): each pin holds the rule's operative words, so a softened line turns it red.
+pinabsent() {  # <label> <file> <fixed string that must NOT be there>
+  grep -qF -- "$3" "$ROOT/$2" && { fail=$((fail+1)); echo "FAIL $1: '$3' is still in $2"; } || pass=$((pass+1))
+}
+BT2=templates/briefs/_TEMPLATE.md; V=skills/verify-feature/SKILL.md; VA=agents/verifier.md; AT=skills/assemble-train/SKILL.md; RD=skills/orient-read/SKILL.md; FA=skills/falsify/SKILL.md
+for f in $V $VA $RD $BT2; do pin "C06: a cover-all word names its count or its source in $f" "$f" 'names its count or its source'; done
+pin "C06: not shown names the error, the window and the sample size" $VA '"not shown" with the error, the window and the sample size'
+for f in $V $VA $RD $BT2; do pin "C06: not shown is never written as no in $f" "$f" 'is never written as "no"'; pin "C06: a builder's count or cause is quoted as the builder's in $f" "$f" "is quoted as the builder's"; done
+pin "C02: the pre-landing probe is required for every train" $AT 'Pre-landing probe** (REQUIRED; no train lands without it)'
+pinabsent "C02: the pre-landing probe is not optional" $AT 'Pre-landing probe** (optional'
+pin "C02: the probe also re-runs every test with recorded expected values" $AT 'The probe also: re-runs every test with RECORDED expected values after a clean merge'
+pin "C02: the probe also shows a rider with its own new value failing beside its sibling" $AT 'shows a rider with its own new value FAILING beside the sibling rider it was built without'
+pinabsent "C02: the two checks are not conditions of the only-proof list" $AT 'a test with RECORDED expected values is run again'
+pin "C08: the replay runs the old guard and the new guard" $FA 'run the old guard and the new guard'
+pin "C17: orient-read waits for the sha or the page pin (READY step)" $RD "message with the sha or the page pin arrives"
+pin "C17: orient-read checks the sha or the page pin when it arrives" $RD "When the sha or the page pin arrives"
+pin "C08: a changed guard replays old and new over the recorded calls in both directions" $FA 'over the recorded real calls, in both directions'
+pin "C08: each new refusal and each new miss is named" $FA 'names each new refusal and each new miss'
+pin "C08: a replay with no new refusal measures false alarms only" $FA 'measures false alarms only'
+pin "C17: a live-page row has a page pin as its GO" $RD 'has no sha, so the GO is a page pin written in the brief (bytes, sha256, time)'
+pin "C17: probe files go in a local commit on the detached HEAD" $RD 'local commit on your detached HEAD, never loose in the tree'
+pin "C17: mutants are handed over as texts" $RD 'mutants are handed over as texts'
+pin "C16: a closed builder folder closes the raw data" $BT2 'a closed builder folder also closes the raw data'
+pin "C16: a row that records data is read by open question cards" $BT2 '"needs no answer" is wrong for a row that records data'
+pin "C16: size the row again after the first count" $BT2 'size the row again after the first count'
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

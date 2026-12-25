@@ -2,6 +2,21 @@
 
 Newest first.
 
+## 0.25.6 - 2026-12-24
+
+**The recycle live-shell check no longer misses a live shell** (no key, no new setting)
+- **Fixed: `launch_live_shells` (`scripts/lib-launch.sh`) could report a live shell as none,** so `recycle-sibling.sh` went past its refusal and `tests/recycle-safety.test.sh` failed now and then (S1, S2). The causes below are inferred and each was forced with a fake `ps`; no natural miss was captured. (1) The shell's identity was `ps -o lstart=`, which follows the wall clock and reads differently after a clock step: now `/proc/<pid>/stat` field 22 (`lstart` only without /proc). (2) An empty first look returned at once: now the wait and the second look always run, and a shell the first look missed counts if /proc says it is older than the gap. (3) A missing `ps` etime dropped the shell: with /proc it no longer does. (4) A shell the first look listed that the second look missed counts while /proc shows the same process (same start time) alive. (5) A `ps` that FAILS in either look fails closed: `recycle-sibling.sh` refuses (exit 3, "the process list could not be read") unless `--force`. Pinned by new cases S17 to S22.
+
+## 0.25.5 - 2026-12-24
+
+**Five skill and template lines from lessons triage delta 4** (C06, C02, C08, C17, C16; no key, no script)
+- **Skill text (C06):** `verify-feature`, `agents/verifier.md`, `orient-read` and the brief template: every all/none/never/only/every/always names its count or its source; "not shown" is never written as "no"; a builder's count or cause is quoted as the builder's.
+- **Skill text (C02):** `assemble-train`: the pre-landing probe is REQUIRED (it said optional); a test with recorded expected values is run again after a clean merge; a rider with its own new value is shown to fail beside its sibling rider.
+- **Skill text (C08):** `falsify`: a changed guard replays the old and the new guard over the recorded real calls in both directions; each new refusal and miss is named.
+- **Skill text (C17):** `orient-read`: a live-page row has a page pin as its GO; probe files go in a local commit on the reader's detached HEAD; mutants are handed over as texts.
+- **Brief template (C16):** a "Data and size" section (raw data readers, open question cards, size the row again after the first count).
+- **Check:** `tests/docs-pins.test.sh` pins each new line by its operative words (and the absence of "optional" on the probe).
+
 ## 0.25.4 - 2026-12-24
 
 **One runner for long proofs and sims** (C14 + C34; optional team keys `job_slots`, `job_hold_files`, `job_admit_cmd`)

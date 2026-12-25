@@ -32,15 +32,29 @@ Two programs:
 
 What you get:
 
-- One sidebar group per project. Seats come first, then siblings, each with a status dot
-  (working / idle / needs you / gone) and the time since its last activity.
-- The selected agent's chat. Your messages show as bubbles, the agent's replies as Markdown, each tool
+- One sidebar group per project, in a sidebar you can resize. Seats come first, then siblings, each
+  on one line with a status dot (working / idle / background task / needs you / gone) and the time since its last
+  activity. A top bar over the chat shows the selected agent and the Thinking, theme, Pages and
+  Visuals toggles; pages and visuals open in a resizable side panel.
+- The selected agent's chat. Your messages show as bubbles (also the ones you typed while the agent
+  was busy, which Claude Code logs differently), the agent's replies as Markdown, each tool
   call folded into one line you can expand, and thinking hidden behind a toggle. When an agent restarts
   under the same name, its new session continues the same thread after a divider.
-- Images the agents save or open appear as thumbnails in the chat. Each project can also have a
-  **Visuals** view: a live gallery of image folders you list in the config.
+- Images the agents save or open appear as thumbnails in the chat, and so do the files an agent sends
+  you (with its caption) and the pictures a reply names by full path. A **Sent** tab in the side panel
+  lists every picture an agent gave you, newest first and the newest large; a click opens it full size.
+  A `.glb` 3D model sent or named the same way shows as a "3D model" tile and opens in a built-in
+  viewer (drag to orbit, wheel to zoom), drawn on the CPU on its own thread.
+  Pictures and models behind a Linux symlink show too: the bridge sends the real path beside the
+  written one, since Windows cannot follow a Linux symlink through `\\wsl.localhost`.
+  Each project can also have a **Visuals** view: a live gallery of image folders you list in the config.
 - A list of the claude.ai pages the agents published. A click opens each one in your normal browser.
-- Typing to an agent that runs in tmux (see below).
+- A **Performance** view under the project list: the whole machine (CPU, memory, each disk, network,
+  GPU; a 60-second graph and the current value) and each running agent's CPU and memory, its child
+  processes included, grouped by project. Numbers are sampled only while the view is open.
+- Typing to an agent that runs in tmux, with images pasted into the message box (see below).
+- Answering an agent's question (Claude Code's question picker, also a set of several questions)
+  from a card in the chat (see below). The pictures the question is about show on the card.
 
 Out of scope on purpose: approve/deny buttons, reviewing diffs, editing code, and starting or stopping
 sessions. The kit's own scripts keep doing that.
@@ -120,8 +134,22 @@ bash scripts/deploy.sh --install-root /mnt/<drive>/Apps/OrcastrationStation
 `deploy.sh` has no default install folder: pass `--install-root`, set `OBSERVATORY_INSTALL_ROOT`, put
 `install_root=<dir>` in `~/.config/observatory/deploy.conf`, or let it ask in a terminal. It refuses a dirty `station/` folder (the rest of the repository is not checked), a commit whose `station/` folder isn't
 on `origin/main` (`--allow-unlanded` overrides), and any gate run whose last line isn't
-`GATE PASS (<N> tests)`. It runs the gate through the kit's `scripts/gate-throttle.sh` when it finds one,
-either in this folder or at the repository root.
+`GATE PASS (<N> tests)`.
+
+`deploy.sh` also works with the Station open. Windows will not replace a running `observatory.exe`, so
+it moves the running one aside (`observatory.old-<build>-<n>.exe`) and installs the new one next to it.
+The open app then shows a "restart to update" notice, with a **Restart now** button when nothing you
+typed is still unsent. The next deploy or launch deletes leftover aside files. The prebuilt releases
+carry no commit, so they never show this update notice. Any build shows a "different versions" notice,
+with the same button, when the bridge speaks another protocol.
+
+Builds are bounded for a machine several sessions share. `gate.sh` and `scripts/cargo-q.sh <cargo
+args>` (one cargo command) wait for a host-wide slot of the kit's `gate-throttle.sh` (`$OBS_THROTTLE`,
+this folder's `scripts/`, or the repository root's `scripts/`; with none they run unthrottled and say
+so). Each cargo run uses at most 6 parallel jobs (`OBSERVATORY_BUILD_JOBS`; a `CARGO_BUILD_JOBS` you
+set wins). If sccache is installed under the Rust dir
+(`cargo install sccache --locked --no-default-features --root $OBSERVATORY_RUST_DIR/sccache`), trees
+share compiled third-party crates; `OBSERVATORY_SCCACHE=0` turns it off.
 
 App options: `observatory [--demo] [--bridge <path>] [--seats <A,B,…>]`. `OBSERVATORY_SEATS` does the same
 as `--seats`.
@@ -176,7 +204,8 @@ A leading `~/` means `$HOME`. The app reads this config once at startup, so rest
 
 ## Typing to an agent: the safety rules
 
-Typing is the only thing the Station does besides reading, so it is narrow on purpose:
+Typing is the only thing the Station does besides reading (plus saving the images you paste, and
+answering a question, both below), so it is narrow on purpose:
 
 - **Only on an explicit Send.** Nothing is typed until you click Send or press Enter (Shift+Enter is a
   new line). Nothing sends on startup, reconnect or focus, and a draft is never resent on its own.
@@ -197,6 +226,36 @@ Typing is the only thing the Station does besides reading, so it is narrow on pu
   inside the message), the pane is checked again, then Enter is pressed once. If a re-check finds that
   something changed after the paste began, the app says the result is uncertain and keeps your draft.
   A change in the moment between the last check and the Enter isn't detected (see Known limits).
+- **Pasted images go under the same checks.** Ctrl+V of an image into the message box adds it as a
+  thumbnail (up to 4 per message, 5 MB each, PNG). On Send, the bridge saves each one as a new file in
+  `~/.cache/observatory/paste/` (random name, readable only by you), checks the pane as above, pastes
+  the file paths, and waits until Claude Code shows one more `[Image #N]` per image and none of the
+  paths is left as text. Only then does it check the pane again and paste the text and press Enter.
+  If the images don't attach, it stops: no text, no Enter, and the app keeps your draft. Saved images
+  older than 30 days are deleted when the bridge starts.
+
+## Answering a question: the safety rules
+
+When an agent's terminal shows a question picker, the chat's message box is replaced by a card with
+the question, its options and their descriptions, and "Type something" when the picker offers it. The
+card is read from the agent's screen (`tmux capture-pane`, read only); it never presses a key to read.
+
+- **Nothing is pressed until Submit.** Picking, typing or switching agents sends nothing. Submit is on
+  only when the answer is complete, the bridge is connected, the agent runs in tmux and no answer is
+  in flight. To leave a question unanswered, just leave the card: the Station never presses Cancel,
+  Esc or the tab keys.
+- **Only the question the card shows.** At Submit the bridge finds the pane as for a send (the agent
+  must still be waiting on a question), reads the screen and checks that it is the same question
+  and that it takes this answer.
+- **Checked before every key.** Before each key: the same pane and process, the agent still waiting
+  on the same question, and a fresh screen that plans the same next key. After each key the screen
+  must show exactly the expected change (cursor moved, option marked, text typed). Any difference
+  stops the answer; nothing more is pressed and nothing is retried.
+- **A set, one tab at a time.** "Next" answers the tab on screen and stops once the terminal moves on;
+  the review screen's answers are shown on the card and only "Submit answers" sends them.
+- **The result is shown.** After the last key the bridge waits for the agent's log to record the
+  answer: the card then says answered, refused (nothing was pressed) or uncertain (with what the
+  terminal showed).
 
 ## Privacy checks in the gate
 
@@ -204,9 +263,15 @@ Typing is the only thing the Station does besides reading, so it is narrow on pu
 
 - `scripts/clean-tree.py`: no term from a private denylist (`~/.config/observatory/denylist.txt`, one term
   per line: your name, email, machine and project names). The denylist itself is never committed.
+  Matching ignores case and the joiners `_ - . / \ : = @` (so `Some_Name` and `some-name` match the
+  same term, also split across two lines); a term written `=term` matches only as a whole word. Hits
+  print as the term's line number, never the term. It also always fails on internal tracking-id
+  shapes (a `V` or `O` in either case and a digit 1-9, or `DOC` in upper case only; then a dash, an
+  optional `R` in either case, a number and at most one letter, as in `V<d>-<n>`, `V<d>-R<n>`,
+  `V<d>-<n>b` and `DOC-<n>`), with or without a denylist.
 - `scripts/real-data-check.py`: no fixture or source file carries a value copied from your real Claude
   logs (session ids, message ids, timestamps) or a real commit id. Test fixtures are synthetic and
-  labelled as such.
+  labeled as such.
 
 Each check skips when its input is missing. Create `~/.config/observatory/strict-checks` (or set
 `OBSERVATORY_STRICT_CHECKS=1`) to make a missing denylist or log folder fail instead.
@@ -228,6 +293,9 @@ Each check skips when its input is missing. Create `~/.config/observatory/strict
   check is updated: an unknown screen refuses, it never sends. The refusal tests for the question
   menu and the permission dialog use shapes derived from Claude Code's code, not captured from a
   live dialog.
+- **The question card depends on how Claude Code draws its picker.** The tests use screens captured
+  from Claude Code 2.1.334, 2.1.337 and 2.1.354. A picker drawn differently is not read: no card
+  appears and nothing is pressed.
 - **What `shell` means is inferred, not documented.** Claude Code's registry reports `shell` for some
   live sessions. On one machine with ten live sessions (each registry file checked against its
   process's start time in `/proc`), every `shell` entry had a running shell child process and no idle
@@ -236,8 +304,8 @@ Each check skips when its input is missing. Create `~/.config/observatory/strict
   status the bridge doesn't know is refused.
 - **The privacy checks are heuristics.** `real-data-check.py` doesn't yet catch timestamps rounded to the
   second or with zeroed milliseconds, epoch-millisecond numbers, or ids with changed case or dashes.
-  `clean-tree.py` doesn't catch a term split across lines, a term inside base64 / `%xx` / HTML entities, or
-  a term spelled only with hex letters inside a long hex run.
+  `clean-tree.py` doesn't catch a term inside base64 / `%xx` / HTML entities, or a term spelled only
+  with hex letters inside a long hex run.
 - **The log format is undocumented.** The parser follows Claude Code's local files as they are today and
   skips unknown record types. A new Claude Code version can still change what shows.
 - Windows + WSL only. The app expects the bridge at `~/.local/share/observatory/bin/observatory-bridge`

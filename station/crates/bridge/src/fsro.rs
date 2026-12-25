@@ -75,6 +75,11 @@ pub fn modified(path: &Path) -> Option<SystemTime> {
     metadata(path).and_then(|m| m.modified().ok())
 }
 
+/// Metadata of `path` itself: a symlink is reported as a symlink, not followed (`lstat`).
+pub fn lstat(path: &Path) -> Option<Metadata> {
+    fs::symlink_metadata(path).ok()
+}
+
 /// Target of a symlink such as `/proc/<pid>/cwd`.
 pub fn read_link(path: &Path) -> Option<PathBuf> {
     fs::read_link(path).ok()

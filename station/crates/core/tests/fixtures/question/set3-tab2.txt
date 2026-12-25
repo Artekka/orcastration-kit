@@ -1,0 +1,20 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Pet  ☐ Snacks  ☐ Time  ✔ Submit  →
+
+Which snacks?                                                                                                                                                   
+
+❯ 1. [ ] Apple
+         sweet
+  2. [ ] Nuts
+         salty
+  3. [ ] Cheese
+         soft                                                                                                                                                 
+  4. [ ] Type something                                                                                                                                         
+     Next                                                                                                                                                     
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this                                                                                                  
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

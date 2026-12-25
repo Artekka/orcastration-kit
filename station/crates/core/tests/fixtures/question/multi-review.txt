@@ -1,0 +1,20 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Colors  ✔ Submit  →
+
+Review your answers
+            
+ ● Which colors should the new dashboard theme use for its charts?
+   → Red, teal
+                                                                                                                                         
+❯ 1. Submit answers
+  2. Cancel  
+                                                                                                                                                              
+
+
+                                                                                                                                                                
+
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── demo-picker-sample ─

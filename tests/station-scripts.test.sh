@@ -20,7 +20,7 @@ GIT="git -c user.name=t -c user.email=t@example.com"
 git init -q --bare -b main "$SB/origin.git"
 git clone -q "$SB/origin.git" "$SB/main" 2>/dev/null
 mkdir -p "$SB/main/station/scripts"
-cp "$ROOT/station/scripts/deploy.sh" "$ROOT/station/scripts/env.sh" "$ROOT/station/scripts/lib-shortcut.sh" "$ROOT/station/scripts/lib-install.sh" "$SB/main/station/scripts/"
+cp "$ROOT/station/scripts/deploy.sh" "$ROOT/station/scripts/env.sh" "$ROOT/station/scripts/cargo-q.sh" "$ROOT/station/scripts/lib-shortcut.sh" "$ROOT/station/scripts/lib-install.sh" "$SB/main/station/scripts/"
 printf '[workspace.package]\nversion = "9.9.9"\n' > "$SB/main/station/Cargo.toml"
 echo kit > "$SB/main/README.md"
 ( cd "$SB/main" && git add -A && $GIT commit -qm init && git push -q origin HEAD:main && git fetch -q origin ) 2>/dev/null
@@ -121,7 +121,7 @@ real 'touch new-file.txt; echo "GATE PASS (3 tests)"'
 echo "$OUT" | grep -q 'the Station folder became dirty during the gate' && ok || bad "9 the refusal does not name the Station folder: $OUT"
 real 'echo "GATE PASS (3 tests)"'
 grep -c -- 'cargo build --release --locked' "$STAND_LOG" | grep -qx 1 && ok || bad "9 the app build did not pass --locked: $(cat "$STAND_LOG")"
-[ "$(grep -c 'cargo build.*--locked' "$ROOT/station/scripts/deploy.sh")" -eq 2 ] && ok || bad "9 deploy.sh does not pass --locked on both cargo build lines"
+[ "$(grep -c 'cargo-q.sh build.*--locked' "$ROOT/station/scripts/deploy.sh")" -eq 2 ] && ok || bad "9 deploy.sh does not pass --locked on both cargo build lines"
 
 # 11. the workflow pins what must not float: the Rust version, and the cargo-audit install that survives a cache hit
 W="$ROOT/.github/workflows/test.yml"
@@ -139,6 +139,66 @@ OUT="$(cd "$SB/main/station" && printf '%s\n' "$HOME/asked" | OBSERVATORY_PROMPT
 [ "$RC" -eq 0 ] && echo "$OUT" | grep -q "install root: $HOME/asked (from prompt)" && ok || bad "12 the prompted folder was not used (rc=$RC): $OUT"
 OUT="$(cd "$SB/main/station" && printf 'rel/dir\n' | OBSERVATORY_PROMPT_NO_TTY_OK=1 bash scripts/deploy.sh --dry-run --no-shortcut --bridge-dir "$HOME/bin" 2>&1)"; RC=$?
 [ "$RC" -ne 0 ] && echo "$OUT" | grep -q 'no install root' && ok || bad "12 a relative answer was accepted (rc=$RC): $OUT"
+
+# 13. the Station open: Windows will not replace a running observatory.exe, but renames it. deploy.sh, sourced, only
+#     defines its functions; install_one runs here with a stand-in `mv` that refuses to move ONTO a locked path that
+#     exists (the running exe), as Windows does.
+inst() {  # <locked paths, space-separated> <args to install_one...>: one install in a subshell; sets OUT and RC
+  local locked="$1"; shift
+  OUT="$( (
+    . "$ROOT/station/scripts/deploy.sh" || exit 90
+    mv() {  # last arg = destination
+      local dest="${!#}" l
+      for l in $locked; do [ "$dest" = "$l" ] && [ -e "$l" ] && { echo "mv: Permission denied" >&2; return 1; }; done
+      command mv "$@"
+    }
+    install_one "$@"
+  ) 2>&1)"; RC=$?
+}
+D="$HOME/exe-dir"; mkdir -p "$D"; echo new > "$SB/new.exe"
+setup() { rm -rf "$D"; mkdir -p "$D"; echo old > "$D/observatory.exe"; printf 'Orcastration Station 9.9.9 (abc1234)\ndeployed x\n' > "$D/VERSION.txt"; }
+setup; inst "" "$SB/new.exe" "$D" observatory.exe aside
+[ "$RC" -eq 0 ] && [ "$(cat "$D/observatory.exe")" = new ] && ok || bad "13 a plain replace failed (rc=$RC): $OUT"
+echo "$OUT" | grep -q 'RESTART TO UPDATE' && bad "13 a plain replace said RESTART TO UPDATE" || ok
+setup; echo stale > "$D/observatory.old-0000000-1.exe"
+inst "$D/observatory.exe" "$SB/new.exe" "$D" observatory.exe aside
+[ "$RC" -eq 0 ] && [ "$(cat "$D/observatory.exe")" = new ] && ok || bad "13 the running exe was not replaced through an aside move (rc=$RC): $OUT"
+[ "$(cat "$D/observatory.old-abc1234-1.exe" 2>/dev/null)" = old ] && ok || bad "13 the old build is not at observatory.old-abc1234-1.exe: $(ls "$D")"
+echo "$OUT" | grep -q 'RESTART TO UPDATE: the open app keeps the old build until it restarts' && ok || bad "13 no RESTART TO UPDATE line: $OUT"
+[ ! -e "$D/observatory.old-0000000-1.exe" ] && echo "$OUT" | grep -q 'leftover aside files: 1 deleted, 0 still in use' && ok || bad "13 a leftover aside file was not deleted: $OUT"
+[ ! -e "$D/observatory.exe.new" ] && ok || bad "13 observatory.exe.new left behind"
+setup; cp "$D/observatory.exe" "$D/observatory-bridge.exe"; inst "$D/observatory-bridge.exe" "$SB/new.exe" "$D" observatory-bridge.exe
+[ "$RC" -ne 0 ] && echo "$OUT" | grep -q 'could not replace .* The old copy is untouched' && [ "$(cat "$D/observatory-bridge.exe")" = old ] && ok || bad "13 a locked file without 'aside' was not refused cleanly (rc=$RC): $OUT"
+# the new one cannot go in even after the aside move: the old one is put back and the deploy refused. The stand-in
+# refuses every move onto observatory.exe except the <k>th (a file counts them: `err=$(mv …)` runs in a subshell).
+onto() {  # <k: the move onto observatory.exe that succeeds, 0 = none>; sets OUT and RC
+  local k="$1"; rm -f "$SB/mvcount"
+  OUT="$( (
+    . "$ROOT/station/scripts/deploy.sh" || exit 90
+    mv() {
+      local dest="${!#}" n
+      if [ "$dest" = "$D/observatory.exe" ]; then
+        n=$(( $(cat "$SB/mvcount" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$SB/mvcount"
+        [ "$n" -eq "$k" ] || { echo "mv: Permission denied" >&2; return 1; }
+      fi
+      command mv "$@"
+    }
+    install_one "$SB/new.exe" "$D" observatory.exe aside
+  ) 2>&1)"; RC=$?
+}
+setup; onto 3   # 1: new onto the running exe, 2: new again after the aside move, 3: the old one back
+[ "$RC" -ne 0 ] && [ "$(cat "$D/observatory.exe")" = old ] && ok || bad "13 the old build was not put back when the new one could not go in (rc=$RC): $OUT"
+echo "$OUT" | grep -q 'putting the old one back' && echo "$OUT" | grep -q 'The old copy is untouched' && ok || bad "13 the put-back refusal is not said: $OUT"
+[ -z "$(ls "$D" | grep -E '\.new$|\.old-')" ] && ok || bad "13 files left after the put-back: $(ls "$D")"
+setup; onto 0   # not even the old one goes back: both files are kept and the refusal names them
+[ "$RC" -ne 0 ] && [ "$(cat "$D/observatory.old-abc1234-1.exe")" = old ] && [ "$(cat "$D/observatory.exe.new")" = new ] && ok || bad "13 both builds were not kept (rc=$RC): $(ls "$D")"
+echo "$OUT" | grep -q "there is NO $D/observatory.exe now. The old build is at $D/observatory.old-abc1234-1.exe and the new build (sha256 checked) at $D/observatory.exe.new" && ok || bad "13 the refusal does not name both files: $OUT"
+# a dry run says what it would do and touches nothing
+setup; OUT="$( ( . "$ROOT/station/scripts/deploy.sh"; DRY=1; install_one "$SB/new.exe" "$D" observatory.exe aside ) 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && echo "$OUT" | grep -q 'if that fails (the Station is open): mv .* aside' && [ "$(cat "$D/observatory.exe")" = old ] && ok || bad "13 the dry run (rc=$RC): $OUT"
+# --help prints the whole header, from any folder
+OUT="$(cd "$SB" && bash "$ROOT/station/scripts/deploy.sh" --help 2>&1)"
+echo "$OUT" | head -1 | grep -q '^# Orcastration Station deploy' && echo "$OUT" | tail -1 | grep -q 'not its real default' && ok || bad "13 --help does not print the whole header: $OUT"
 
 echo "station-scripts: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

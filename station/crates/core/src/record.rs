@@ -7,8 +7,9 @@
 //!
 //! Record types that matter for chat (measured 2026-11-23, see `tests/fixtures/README.md`):
 //! `user`, `assistant`, `system`, and the identity records `agent-name`, `permission-mode`,
-//! `mode`, `custom-title` (re-emitted every turn; the latest wins). Everything else
-//! (`api-request*`, `attachment`, `data-flow-records`, `queue-operation`, …) is `Other`.
+//! `mode`, `custom-title` (re-emitted every turn; the latest wins), and the one `attachment` shape
+//! that carries the human's own words (a held message, see [`held_human`]). Everything else
+//! (`api-request*`, other `attachment`s, `data-flow-records`, `queue-operation`, …) is `Other`.
 //! `api-request-blob` carries message blocks too, but it is a replay of the API request, not chat.
 
 use serde_json::Value;
@@ -131,6 +132,7 @@ pub fn parse_line(line: &str) -> Parsed {
         "mode" => s(&v, "mode").map_or(RecordKind::Other, RecordKind::Mode),
         "custom-title" => s(&v, "customTitle").map_or(RecordKind::Other, RecordKind::CustomTitle),
         "user" => RecordKind::User(user(&v)),
+        "attachment" => held_human(&v).map_or(RecordKind::Other, RecordKind::User),
         "assistant" => RecordKind::Assistant(assistant(&v)),
         "system" => RecordKind::System(SystemRecord {
             subtype: s(&v, "subtype"),
@@ -150,7 +152,12 @@ pub fn parse_line(line: &str) -> Parsed {
 }
 
 fn content_blocks(msg: Option<&Value>) -> (Vec<Block>, bool) {
-    match msg.and_then(|m| m.get("content")) {
+    blocks_of(msg.and_then(|m| m.get("content")))
+}
+
+/// A content value (a string, or an array of blocks) as blocks, plus "was it a string".
+fn blocks_of(content: Option<&Value>) -> (Vec<Block>, bool) {
+    match content {
         Some(Value::String(t)) => (vec![Block::Text(t.clone())], true),
         Some(Value::Array(a)) => (a.iter().map(block).collect(), false),
         _ => (Vec::new(), false),
@@ -169,6 +176,33 @@ fn user(v: &Value) -> UserRecord {
         origin_name: origin.and_then(|o| s(o, "name")),
         origin_body: origin.and_then(|o| s(o, "body")),
     }
+}
+
+/// A message the human typed while the agent was busy and that the agent took in the middle of a
+/// turn: logged ONLY as an `attachment` of type `queued_command`, never as a `user` record. Becomes
+/// a `user` record when, and only when, `attachment.origin.kind` is `"human"`. Cross-session
+/// messages, subagent hand-backs, task notifications and coordinator text arrive the same way with
+/// another origin; those, and any held item with no or an unknown origin, stay `Other` (hidden).
+/// The prompt is a string or a block list (pasted images: their block index points into
+/// `attachment.prompt`).
+fn held_human(v: &Value) -> Option<UserRecord> {
+    let a = v.get("attachment")?;
+    if s(a, "type").as_deref() != Some("queued_command") {
+        return None;
+    }
+    if a.get("origin").and_then(|o| s(o, "kind")).as_deref() != Some("human") {
+        return None;
+    }
+    let (blocks, content_was_string) = blocks_of(a.get("prompt"));
+    Some(UserRecord {
+        blocks,
+        content_was_string,
+        is_meta: flag(a, "isMeta"),
+        is_compact_summary: false,
+        origin_kind: Some("human".into()),
+        origin_name: None,
+        origin_body: None,
+    })
 }
 
 fn assistant(v: &Value) -> AssistantRecord {

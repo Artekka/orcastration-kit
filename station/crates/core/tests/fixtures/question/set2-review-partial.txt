@@ -1,0 +1,16 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Color  ☐ Size  ✔ Submit  →
+
+Review your answers
+
+⚠ Some questions are unanswered   
+                                                                                                                                                                
+ ● Which color?                                         
+   → Red            
+
+❯ 1. Submit answers                                                                                                   
+  2. Cancel
+
