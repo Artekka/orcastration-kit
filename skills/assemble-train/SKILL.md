@@ -66,8 +66,8 @@ B=<base>      C=<commit> bash "$H/cptrial.sh"    # a CHERRY-PICK-ONLY rider: one
 - the train carries a test file the rider's base lacks and the rider changes what it measures;
 - a rider's base predates the previous train and touches a module that train's tests drive;
 - **merging MAIN into a train:** a clean auto-merge can duplicate an import both sides added (typecheck-only red: grep merged import lists for repeats); main's new tests can be calibrated to a constant the train changed (premise reds: route to a builder as a test-only fix, land as KNOWN-RED on the seat's ruling); a generated file both sides regenerated can auto-merge stale (rerun its generator's check).
-- a test with RECORDED expected values is run again after a clean merge (a clean merge can turn it red with no text conflict);
-- a rider that brings its own new value is shown to fail beside the sibling rider it was built without (a merge keeps both values in silence).
+
+The probe also: re-runs every test with RECORDED expected values after a clean merge (a clean merge can turn it red with no text conflict); shows a rider with its own new value FAILING beside the sibling rider it was built without (a merge keeps both values in silence).
 
 ## 3. Per rider (strictly one at a time)
 ```bash
