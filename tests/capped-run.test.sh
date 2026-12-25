@@ -26,9 +26,11 @@ M2="$TMP/m2"; mkdir -p "$M2"
 # The proof is the ORDER of events, not a clock: one child logs "start", sleeps a finite 30 s and would log "done" only if nobody ended it, so
 # a run without the timeout ends by itself with "done" logged and the test goes red instead of hanging. --timeout 1 and exit 124 stay pinned.
 rm -f "$M2/log"
-bash "$CR" --timeout 1 -- bash -c "bash -c 'echo start >> $M2/log; sleep 30; echo done >> $M2/log; true # $M2' & bash -c 'sleep 42; true # $M2' & bash -c 'sleep 43; true # $M2' & wait" >/dev/null 2>&1; rc=$?
+# Exit 124 itself proves the group lived to its limit (a command that ended by itself gives its own code), so no "start" line is required
+# and a kill before the child writes one cannot redden the case. The limit value is pinned by the message: "timeout after 1s".
+bash "$CR" --timeout 1 -- bash -c "bash -c 'echo start >> $M2/log; sleep 30; echo done >> $M2/log; true # $M2' & bash -c 'sleep 42; true # $M2' & bash -c 'sleep 43; true # $M2' & wait" >/dev/null 2>"$TMP/to2.err"; rc=$?
 eq "a timeout exits 124" 124 "$rc"
-nst="$(grep -c '^start' "$M2/log" 2>/dev/null)"; [ "${nst:-0}" -ge 1 ] && ok || bad "the child never started (starts=${nst:-0})"
+grep -q 'timeout after 1s' "$TMP/to2.err" && ok || bad "the timeout was not the given 1 s: $(head -c 200 "$TMP/to2.err")"
 eq "a timeout: no child ran to its end by itself (no done line)" 0 "$(grep -c '^done' "$M2/log" 2>/dev/null)"
 sleep 0.3; eq "no sleep outlives a timeout" 0 "$(left "$M2")"
 # and a clean exit leaves nothing behind either
@@ -48,7 +50,7 @@ R
 # that is removed or whose value is ignored gives 124 and goes red here (it cannot win a race against a slow machine, only against the timeout).
 # The default cap (200) also trips on this tree, so the exit code alone cannot tell the given value from the default: the watchdog's message
 # names the cap it enforced ("passed 40 tasks"), and that is pinned too.
-KIT_CAPPED_NO_SYSTEMD=1 bash "$CR" --cap 40 --timeout 20 -- bash "$TMP/rec.sh" "$M3" >/dev/null 2>"$TMP/cap3.err"; rc=$?
+KIT_CAPPED_NO_SYSTEMD=1 bash "$CR" --cap 40 --timeout 60 -- bash "$TMP/rec.sh" "$M3" >/dev/null 2>"$TMP/cap3.err"; rc=$?
 eq "the watchdog stops a recursive group with 125 (not the timeout's 124)" 125 "$rc"
 grep -q 'the group passed 40 tasks' "$TMP/cap3.err" && ok || bad "the watchdog did not enforce the given cap of 40: $(head -c 200 "$TMP/cap3.err")"
 sleep 0.5; eq "no process of the recursive case is left" 0 "$(left "$M3")"

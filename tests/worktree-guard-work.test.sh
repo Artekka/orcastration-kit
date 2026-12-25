@@ -311,8 +311,12 @@ conf "worktrees: enforced"
 # The proof is the ORDER of events, not a clock (a bound on the call's seconds is a bound on machine speed). The fake git logs "start PID" and
 # would log "done PID" only after a finite 30 s sleep, so a call without the timeout returns only after "done" and the test goes red instead
 # of hanging. subprocess.run kills its child with SIGKILL (no trap can catch it), so there is no "term" line: the proof is that the call has
-# returned (this line runs) with no "done" logged, and that every fake git that started is dead. The limit is pinned: GIT_TIMEOUT_S=0.3.
-mkdir -p "$TMP/slowbin"; SLOG="$TMP/slowgit.log"; SPIDS="$TMP/slowgit.pids"; : > "$SLOG"; : > "$SPIDS"
+# returned (this line runs) with no "done" logged, and that every fake git that started is dead. The VALUE is pinned without a clock too: the
+# snippet wraps subprocess.run and logs the timeout keyword it receives BEFORE it starts the child, so every call must have got
+# GIT_TIMEOUT_S (2) and a _git that ignores the override and uses its own default goes red. The limit is 2 s so that a kill before the fake
+# writes "start" is very unlikely; and an early kill cannot make the case red anyway: it needs a logged timeout (written before the child
+# starts), not a "start" line, and the dead-child and no-done checks hold for a child killed at any moment.
+mkdir -p "$TMP/slowbin"; SLOG="$TMP/slowgit.log"; SPIDS="$TMP/slowgit.pids"; STO="$TMP/slowgit.timeouts"; : > "$SLOG"; : > "$SPIDS"; : > "$STO"
 cat > "$TMP/slowbin/git" <<'SLOWGIT'
 #!/bin/sh
 echo "start $$" >> "$SLOW_LOG"
@@ -321,9 +325,16 @@ wait
 echo "done $$" >> "$SLOW_LOG"
 SLOWGIT
 chmod +x "$TMP/slowbin/git"
-res="$(cd "$R" && SLOW_LOG="$SLOG" SLOW_PIDS="$SPIDS" PATH="$TMP/slowbin:$PATH" python3 -I -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("w",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.GIT_TIMEOUT_S=0.3; print(m.main_checkout())' "$PYL" 2>&1)"
+res="$(cd "$R" && SLOW_LOG="$SLOG" SLOW_PIDS="$SPIDS" SLOW_TO="$STO" PATH="$TMP/slowbin:$PATH" python3 -I -c 'import importlib.util,os,subprocess,sys
+real = subprocess.run
+def rec(*a, **k):
+    open(os.environ["SLOW_TO"], "a").write(repr(k.get("timeout")) + "\n")
+    return real(*a, **k)
+subprocess.run = rec
+s=importlib.util.spec_from_file_location("w",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.GIT_TIMEOUT_S=2; print(m.main_checkout())' "$PYL" 2>&1)"
 eq "a hanging git: no repository, no traceback" "None" "$res"
-nstart="$(grep -c '^start ' "$SLOG")"; [ "$nstart" -ge 1 ] && ok || bad "the hook never called the hanging git (starts=$nstart)"
+nto="$(grep -c . "$STO")"; [ "$nto" -ge 1 ] && ok || bad "the hook never ran a git (timeouts logged=$nto)"
+eq "a hanging git: every git call got the configured timeout (2.0 s as set, not a default)" 0 "$(grep -vcx 2 "$STO")"
 eq "a hanging git: the call returned before any git ended by itself (no done line)" 0 "$(grep -c '^done ' "$SLOG")"
 alive=0; while read -r w gp; do [ "$w" = start ] && kill -0 "$gp" 2>/dev/null && alive=$((alive+1)); done < "$SLOG"
 eq "a hanging git: every git that started was killed by the timeout" 0 "$alive"

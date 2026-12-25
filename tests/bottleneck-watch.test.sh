@@ -162,7 +162,8 @@ hang_proof() {  # <label> <the fake tmux> <what a hung call is called>
   out="$(cd "$M" && timeout 120 env PATH="$HBIN:$PATH" HANG_LOG="$HLOG" HANG_TO="$HTO" HANG_PIDS="$HPIDS" BOTTLENECK_REPO="$M" BOTTLENECK_PS_FILE=/dev/null BOTTLENECK_NO_FETCH=1 BOTTLENECK_FREE_GB=500 BUDGET_NO_MERGE=100000 BOTTLENECK_TMUX="$fake" BOTTLENECK_TMUX_TIMEOUT=1 RECYCLE_TMUX_SESSION=kit bash "$BW" 2>&1; echo "rc=$?")"
   nstart="$(grep -c '^start ' "$HLOG")"; ndone="$(grep -c '^done ' "$HLOG")"
   while read -r w hp; do [ "$w" = start ] && { grep -qx "term $hp" "$HLOG" || nunkilled=$((nunkilled+1)); }; done < "$HLOG"
-  [ "$nstart" -ge 1 ] && ok || bad "$1: the poll never called the hung tmux (starts=$nstart)"
+  # The shim logs a call BEFORE it starts tmux, so this needs no "start" line: a TERM that lands before the fake writes one cannot redden it.
+  [ "$(grep -cF " $fake " "$HTO")" -ge 1 ] && ok || bad "$1: the poll never called the hung tmux (shim lines=0)"
   eq "$1: every hung call was killed by the poll's timeout (a term line for each start)" 0 "$nunkilled"
   eq "$1: no hung call ran to its end" 0 "$ndone"
   eq "$1: every tmux call got the bound BOTTLENECK_TMUX_TIMEOUT (1 s, after the -k 1 grace)" 0 "$(grep -F " $fake " "$HTO" | awk '$1 != "-k" || $2 != 1 || $3 != 1' | grep -c .)"

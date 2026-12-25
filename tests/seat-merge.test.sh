@@ -285,6 +285,7 @@ open(sys.argv[1], "w").write(str(p.pid))
 open(sys.argv[2], "w").write(str(p.wait()))' "$SB/scr.pid" "$SB/rc" "$SM" feat "$BSHA" "m" >"$SB/out" 2>"$SB/err" ) & smpid=$!; PIDS+=("$smpid")
   for _ in $(seq 1 50); do [ -s "$SB/chk.pid" ] && break; sleep 0.1; done
   chkpid=$(cat "$SB/chk.pid" 2>/dev/null); scr=$(cat "$SB/scr.pid")
+  [ -n "$chkpid" ] && [ -n "$scr" ] && ok || bad "T22 $name: the check or the script never wrote its pid (check='$chkpid' script='$scr'): the cases below would pass for nothing"
   kill -s "$name" "$scr"; wait "$smpid" 2>/dev/null
   eq "T22 $name exits $want by the trap (a death by the signal would read -$((want - 128)))" "$want" "$(cat "$SB/rc")"; [ ! -e "$SB/chk.done" ] && ok || bad "T22 $name: the run waited for the check to end by itself"
   sleep 0.3; eq "T22 $name: the check is gone" no "$(kill -0 "$chkpid" 2>/dev/null && echo yes || echo no)"
