@@ -271,7 +271,7 @@ sm -- feat "$BSHA" "m"; eq "T21 a branch cannot exempt its own markers" 1 "$RC";
 
 # 22. TERM, INT and HUP end the run at once as 128+n, end the running check, and keep the check log
 # SEAT_MERGE_T22_REPEAT=N repeats this block N times and SEAT_MERGE_T22_SIGNALS="HUP:129" narrows it, SEAT_MERGE_T22_ONLY=1 ends the suite after it:
-# knobs for looping the block under load (ORCA340-2437); every default leaves the suite as it was.
+# knobs for looping the block under load; every default leaves the suite as it was.
 for _rep in $(seq 1 "${SEAT_MERGE_T22_REPEAT:-1}"); do
 for sg in ${SEAT_MERGE_T22_SIGNALS:-TERM:143 INT:130 HUP:129}; do
   name=${sg%%:*}; want=${sg##*:}
