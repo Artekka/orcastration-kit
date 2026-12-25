@@ -85,7 +85,14 @@ if [ ! -e "$phys/$first" ] && [ "${ALLOW_WORK_LAYOUT:-}" != 1 ] && [ -f "$LIBWOR
     if [ -d "$ld/.git" ]; then lmain="$ld"; break; fi
     if [ -f "$ld/.git" ]; then
       lgit=""; IFS= read -r lgit < "$ld/.git" 2>/dev/null; lgit="${lgit#gitdir: }"
-      case "$lgit" in */.git/worktrees/*) lmain="${lgit%/.git/worktrees/*}" ;; *) lmain="$ld" ;; esac
+      case "$lgit" in
+        */.git/worktrees/*)
+          lmain="${lgit%/.git/worktrees/*}"
+          case "$lmain" in /*) ;; *) lmain="$ld/$lmain" ;; esac      # a RELATIVE gitdir (git --relative-paths) is relative to the folder of the .git file
+          # not a usable main checkout (no .git folder there): ask git, never pass on a guess
+          [ -d "$lmain/.git" ] || lmain="$(git -C "$lcwd" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')" ;;
+        *) lmain="$ld" ;;
+      esac
       break
     fi
     [ "$ld" = / ] && break

@@ -135,6 +135,7 @@ both REFUSE "key on, worktrees advised: parent folder still refused" "$P/new2.tx
 rm -f "$R/docs/orchestration/.kit-hooks"; both PASS "key on, no marker" "$P/new3.txt"; : > "$R/docs/orchestration/.kit-hooks"
 conf "worktrees: enforced"
 
+REALGIT="$(command -v git)"
 # B2. A tree whose .git file holds a RELATIVE gitdir (git 2.48+ with --relative-paths writes it): resolved against the folder of the .git
 #     file, never against the hook's own working folder; from the tree root and from a subfolder, the parent-folder refusal still holds.
 git -C "$R" worktree add -q --detach "$W/trees/rows/ROW1/Rel" >/dev/null 2>&1
@@ -150,6 +151,10 @@ for c in "$TR" "$TR/sub" "$TR/sub/deeper"; do
   r="$(guard "$c" "$P/otherdir/x.txt")"; case "$r" in PASS*) ok ;; *) bad "relative .git, cwd ${c#"$TR"}: a file in an existing folder must pass: ${r:0:100}" ;; esac
 done
 r="$(guard "$TR/sub" "$P/old.txt")"; eq "relative .git: an existing file in the parent passes" PASS "${r%% *}"
+# When the resolved path is not a usable main checkout the hook asks git (never passes on a guess): a stub git answers the worktree list.
+mkdir -p "$TMP/fakecwd" "$TMP/fakegit"; printf 'gitdir: ../nowhere/.git/worktrees/Z\n' > "$TMP/fakecwd/.git"
+printf '#!/bin/sh\ncase "$*" in *"worktree list"*) echo "worktree %s"; exit 0 ;; esac\nexec "%s" "$@"\n' "$R" "$REALGIT" > "$TMP/fakegit/git"; chmod +x "$TMP/fakegit/git"
+r="$(guard "$TMP/fakecwd" "$P/fallback.txt" PATH="$TMP/fakegit:$PATH")"; case "$r" in REFUSE*) ok ;; *) bad "an unusable main checkout path must fall back to git, not pass: ${r:0:100}" ;; esac
 conf "worktrees: enforced"
 for c in "$TR" "$TR/sub"; do r="$(guard "$c" "$P/relnew2.txt")"; eq "relative .git, key off: unchanged (passes)" PASS "${r%% *}"; done
 conf "worktrees: enforced" "work_layout: enforced"
