@@ -47,7 +47,7 @@ runjob() {  # runjob <name> <row> [extra job-run args]: background, own group
 clean_marks() { rm -f "$TMP"/*.start "$TMP"/*.end "$TMP"/release-* "$TMP"/*.out; }
 
 # Every case ends by draining: release all stand-in jobs, then WAIT until none of this file's stand-ins is alive. A fixed sleep let a
-# job that a slow host admitted late outlive release-all (clean_marks deletes it) and hold the single slot of the NEXT case (ORCA340-2424).
+# job that a slow host admitted late outlive release-all (clean_marks deletes it) and hold the single slot of the NEXT case.
 standins() { pgrep -f -- "touch $TMP/[a-z0-9]*\\.start"; }
 drain() {
   touch "$TMP/release-all"; local i=0 p
@@ -292,7 +292,7 @@ no "16b: C1 behind B1" "$TMP/ic1.start"
 touch "$TMP/release-ib1"; waitfor "$TMP/ic1.start" 5 && ok || bad "16b: C1 never started"
 drain; export JOB_SLOTS=2
 
-# ── 16c. ORCA340-2424: a stand-in a slow host admits LATE must not outlive its case. The job below starts 1.5 s after it is admitted,
+# ── 16c. a stand-in a slow host admits LATE must not outlive its case. The job below starts 1.5 s after it is admitted,
 # which is later than the old fixed 0.5 s wait: the old teardown deleted release-all under it and the job held the next case's slot ──
 newrt; clean_marks; export JOB_SLOTS=1
 runjob za1 rowA; waitfor "$TMP/za1.start" 5
@@ -349,7 +349,7 @@ memparity "memory high, a job running" "$TMP/mem-high"; eq "parity: enough memor
 memparity "memory low, a job running" "$TMP/mem-low"; eq "parity: low memory queues the second" queue "$(cat "$TMP/last-parity")"
 sleep 1
 
-# ORCA340-2424 pin: no case ends with a fixed wait after release-all (the pattern is split so this line does not match itself)
+# pin: no case ends with a fixed wait after release-all (the pattern is split so this line does not match itself)
 eq "no teardown is a release-all plus a fixed sleep" 0 "$(grep -c 'release-all"; sle''ep' "$ROOT/tests/job-run.test.sh")"
 
 echo "job-run: $pass passed, $fail failed"
