@@ -289,6 +289,10 @@ case "\$mode:\$a" in
     out="\$("\$real" "\$@")"; if [ \$(( \$(bump lstart) % 2 )) = 0 ]; then printf '%s +1s\\n' "\$out"; else printf '%s\\n' "\$out"; fi; exit 0 ;;
   hide-first:"-A -o pid=,ppid=,comm="*)  # the first process table misses the shell
     if [ "\$(bump table)" = 1 ]; then "\$real" "\$@" | grep -v "^ *\$(cat "\$d/pid") "; exit 0; fi ;;
+  hide-second:"-A -o pid=,ppid=,comm="*)  # the SECOND process table misses the shell
+    if [ "\$(bump table)" = 2 ]; then "\$real" "\$@" | grep -v "^ *\$(cat "\$d/pid") "; exit 0; fi ;;
+  fail-second:"-A -o pid=,ppid=,comm="*) [ "\$(bump table)" = 2 ] && exit 1 ;;  # the second ps fails outright
+  fail-first:"-A -o pid=,ppid=,comm="*) [ "\$(bump table)" = 1 ] && exit 1 ;;   # the first ps fails outright
   no-etime:*"-o etime= -p"*) exit 1 ;;  # a busy host: no elapsed time for the pid
 esac
 exec "\$real" "\$@"
@@ -315,5 +319,30 @@ wobble_case() {  # <tag> <mode> <what the broken answer is>
 wobble_case S17 clock "the ps start time of the same shell differs between the two looks"
 wobble_case S18 hide-first "the first process table misses it"
 wobble_case S19 no-etime "ps has no elapsed time for it"
+wobble_case S20 hide-second "the second process table misses it (/proc still shows it with the same start time)"
+# S21/S22. A ps that FAILS in either look cannot rule out live work: fail closed. The dry run says so, a real run refuses (exit 3)
+#      with one line that names the cause, and --force still recycles.
+unread_case() {  # <tag> <mode>
+  sandbox; n=$(nameFor "$1")
+  fake_claude "$n" shell
+  wait_for "the shell to be older than the look gap" bash -c "[ \"\$(ps -o etimes= -p $CHILD | tr -d ' ')\" -ge 3 ]"
+  mk_ps_wobble "$2" "$CHILD"
+  recycle "${FORBID[@]}" "PATH=$SB/psbin:$SB/bin:$PATH" -- --dry-run "$n"
+  rematch "$1 dry run says the process list was not read" "^live work +UNREAD " "$OUT"
+  has "$1 dry run says a real run refuses" "refuses (exit 3) without --force" "$OUT"
+  rm -f "$SB"/pswob/n.*
+  recycle "${FORBID[@]}" "PATH=$SB/psbin:$SB/bin:$PATH" -- "$n"
+  eq "$1 real run exits 3" 3 "$RC"
+  has "$1 names the cause" "the process list could not be read" "$ERR"
+  hasnt "$1 does not blame a live shell" "still has live shells" "$ERR"
+  alive "$FC" && ok || bad "$1 the old claude was killed"
+  rm -f "$SB"/pswob/n.*
+  recycle "${FORBID[@]}" "PATH=$SB/psbin:$SB/bin:$PATH" -- --force "$n"
+  ne "$1 --force does not refuse" 3 "$RC"
+  hasnt "$1 --force: no refusal text" "could not be read" "$ERR"
+  stop_fake "$n"
+}
+unread_case S21 fail-second
+unread_case S22 fail-first
 
 finish
