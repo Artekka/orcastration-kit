@@ -130,6 +130,9 @@ for badclaim in "fill about 200K" "~200K" "current   263,053" \
 done
 out="$(check "$(line 263,053 22:20:30 1,000,000 350,000/400,000 OK deadbeef)" 22:30:00)"
 has "NOSESSION" "NOSESSION" "$out"; has "NOSESSION exit 3" "rc=3" "$out"
+# C07 (reader and evidence lessons): a "no transcript" answer names every account dir it searched and the host it searched on.
+has "NOSESSION names the account dir searched" "$TMP/home/.claude/projects" "$out"
+has "NOSESSION names the host" "on $(hostname)" "$out"
 out="$(check "$(line 263,053 22:20:30 1,000,000 350,000/400,000 OK bbbb0002)" 22:30:00)"
 has "AMBIGUOUS (one per account)" "AMBIGUOUS" "$out"; has "AMBIGUOUS exit 3" "rc=3" "$out"
 

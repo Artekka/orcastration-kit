@@ -90,6 +90,7 @@ The seat chooses a session's model at launch; a recycled session **never inherit
 - **A long background job the seat starts runs detached:** `setsid nohup <command> > <log> 2>&1 < /dev/null &` (a nightly run, a sweep, a report job). A plain `&` child dies with the seat's shell at its next recycle. Read its log at the poll.
 - A correction that changes a builder's next hour goes in a **top-of-board banner**, not only a message.
 - **A knob beats etiquette** (LESSON 54). Before telling siblings "don't run X", check whether the toolchain runs X for them; if so the rule is unachievable — ship an env knob and announce it. "I didn't run X" ≠ "X didn't run".
+- **A machine hold (a game-mode flag, `runtime/hold`, a memory floor) stops YOUR OWN running jobs first, then you answer** (C34, LESSON 63). Run `bash scripts/job-run.sh --pause` (prints each frozen job's limit and the running time it has used; the clock pauses with the job, so a pause never costs a job its limit), or `--stop` to end them, then answer with the count it prints. Split a read into "needs no play" and "needs a play" and send the interim at once. Long proofs, sims and probes start through `bash scripts/job-run.sh --row <ROW> -- <command>`, never bare.
 - **Keep a builder's hedges when you summarize** (LESSON 52). "A small piece of evidence" stays exactly that on the board.
 
 ## 5 · Hand-off verify gate — a SIBLING SESSION verifies
@@ -111,7 +112,7 @@ Every hand-off edge (downstream consumes upstream output) and every high-risk cl
 
 **The contract also carries** (each omission has produced a wrong verdict): authorized exceptions you approved (fence extensions, bundled work) · "rebuild any enumeration from scratch, don't check the builder's" · for "output unchanged" claims, "compile/build base + head and compare" · the environment's false-signal shapes (killed background run = NON-result; crash after passing summaries ≠ red; pass summary + non-zero exit = REAL failure; never pipe the gate) · reference gate counts for main and the branch's base.
 
-**READ hand-off check (before the sha goes to a reader):** the builder's gate log names that exact sha, and origin's branch is at it: `git ls-remote origin refs/heads/<branch>` prints the sha. A different sha or no branch = the builder pushes first; origin not answering = wait and ask again. A reader handed an unpushed or ungated sha reads a tree no one else can see.
+**READ hand-off check (before the sha goes to a reader):** the builder's gate log names that exact sha, and origin's branch is at it: `git ls-remote origin refs/heads/<branch>` prints the sha. A different sha or no branch = the builder pushes first; origin not answering = wait and ask again. A reader handed an unpushed or ungated sha reads a tree no one else can see. Then two more checks: `bash skills/orient-brief/brief.sh --check <ROW>` exits 0 (the contract file holds no RULER, gate or verdict line; a builder's results live in `<ROW>.evidence.md`, never in the brief; exit 1 = move them before the sha goes out), and `brief.sh --verdict <ROW> <sha>` finds no verdict at that sha (exit 0 and a path = no READ; exit 1 names the pattern and the machine searched; the verdict is written and found under the project's `evidence dir:` key). Every PASS leaves that file, not only a message.
 
 Verdicts: **PASS** → reconcile. **DEVIATES/BROKEN** → findings to the SAME builder (fix-roundtrip) → scoped delta re-read; downstream blocked until PASS (LESSON 18). The subagent `verifier` (`/orcastration-kit:verify-feature`) remains the fallback when no independent sibling is free — say so on the row. **Context independence first, then model:** launch the verifier session on its lane's model (§3a — top tier for the high-risk classes) with `--model`; never trade a fresh context for a model match.
 
@@ -137,6 +138,7 @@ git push origin main                                # never HEAD:main
 ## 7 · Wave-train deploys
 
 - **Couple rows into one train when the INTERMEDIATE state is worse than either endpoint** (LESSON 55), not merely because they are related.
+- **A train merge takes the priority slot:** `bash scripts/gate-priority.sh set <train worktree>` before the first merge, `drop` after the last (also on a stop or a red); a gate line in a brief for a row that runs during a train says it waits on that train (brief template: `Waits on:`).
 - Deploy after each reconcile wave (1–3 rows finishing together); a hotfix or human-awaited fix ships immediately. Main never sits ahead of live past a working day.
 - Claim DEPLOY slot (written + pushed BEFORE running) → announce the window → run **ORCHESTRATION.md → Deploy `vehicle`** → verify with its `post-deploy` check (a marker from this train in the live artifact + the version string) → release the slot with the verified version.
 - Siblings never deploy while the banner stands; they hand SHAs to the seat.

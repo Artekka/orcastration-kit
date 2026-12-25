@@ -2,7 +2,9 @@
 
 > Copy to `docs/orchestration/briefs/<ROW>.md`, fill every section, commit + push BEFORE the assign
 > message. The builder runs `/orcastration-kit:orient-brief <ROW>`, which injects ONLY this file + the
-> board banner. Contract only: no reasoning, no history of how you got here.
+> board banner. Contract only: no reasoning, no history of how you got here, and NO results: a RULER, gate or
+> verdict line makes a reader's start refuse the file. The builder's gate lines, counts and notes go in
+> `<ROW>.evidence.md` (the evidence dir, or beside this file), which no start ever prints.
 
 | field | value |
 |---|---|
@@ -37,6 +39,8 @@ Files the row may touch (globs ok). Everything else is out of fence: stop and me
 
 The class and command from `ORCHESTRATION.md` → Gate, run from INSIDE the worktree. Expected delta:
 `<stage> +N tests`. Name any extra suites the change needs.
+A proof, sim or probe that runs longer than a minute is not a gate: start it as `bash scripts/job-run.sh --row <ROW> -- <command>` (job slots, load, memory and hold checks, a running-time limit).
+Waits on: <a train | a slot | nothing>   (every "run the gate" line says what it waits on: a train landing, a gate slot, or nothing)
 
 ## Report protocol
 

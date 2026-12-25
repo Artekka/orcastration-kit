@@ -321,3 +321,33 @@ correcting the orchestrator, or a sibling correcting itself.*
 60. **A guard that cries wolf gets deleted.** Measure a marker/heuristic set against the real
     corpus before shipping it: a first-choice marker matched three files, two of which were
     unrelated. Precision is what keeps a guard alive long enough to catch anything.
+
+61. **"Not found" is a claim about a search; say what was searched.** "No log found", "no approval"
+    and "written nowhere" were wrong because one folder or one machine was searched (9 of 24 such
+    claims in one harvest; two of two "missing" logs existed; a failed read under
+    load was counted as "not found"). Name every path and every machine in the claim, tell a failed
+    read from an empty one, and print the same in any script that says "not found".
+
+62. **A probe that EXECUTES generated shell can fork-bomb the host.** A reader's fuzz case recursed
+    without end: about 8,300 orphaned bash processes, roughly 30 GB, killed by hand. Three false
+    guards: a plain `timeout` kills only the parent and orphans every child it forked;
+    `ulimit -u` counts EVERY process of the user, not the group, so on a busy host a cap of 200
+    makes every fork of an innocent case fail and the case reads as a false red; and a cap with no
+    sweep leaves survivors. Run each case in its own process group (setsid) with a per-GROUP task cap (a systemd
+    scope with TasksMax, else a watchdog that counts the group's members and kills the group) and a
+    timeout that kills the whole group (`kill -- -pgid`), then sweep the group after the exit.
+    `scripts/capped-run.sh` is that, as one command. Its limit:
+    a case that starts its own session escapes the group sweep (setsid, set -m), and the watchdog
+    cannot count it; scope mode stops the scope by its unit name, which kills by cgroup, so use
+    scope mode for such a case.
+
+63. **A printed CPU reading before a start guards nothing, and a wall-clock limit punishes a pause.** Sessions printed the load
+    (98 percent) and started two sim runs in the same command; long proofs had no limit of their own; one host was lost to a
+    fork bomb and seven recycles took a server off ssh for 12 minutes. A `timeout` also keeps counting while its job is frozen
+    by a hold, so a paused job died for time it never ran. Start every proof, sim or probe over a minute through
+    `scripts/job-run.sh`: its own job slots, the throttle's load and memory rule, the hold files read before EACH start (it
+    queues, never fails), jobs of one row start in order and rows share the slots (the row with the fewest jobs running goes
+    first, a tie goes to the row whose last start is oldest, then arrival), a limit that counts RUNNING time only (the clock pauses with a stopped group: a zombie in the
+    group is not a live member; a hung running job still dies), a stop file, the capped-run.sh process cap. A job that stops
+    ITSELF (or is stopped by hand) is never ended, by design: its clock pauses and `--status` names it "stopped, not by a
+    pause". On a machine hold, stop your own running jobs first (`job-run.sh --pause`), then answer with the count.

@@ -92,6 +92,7 @@ A falsify that skips one of these has proved nothing, in either direction:
 | **Old-guard survival** — run the PRE-fix test against the same mutant | The only proof of a claim that "the old guard was blind" |
 | **One mutant per side and per path** — break the lower and the upper limit separately; one mutant per trigger path, per list entry, per "only when" clause and per fallback (a plant the primary path cannot handle) | An inert side or path hides behind the one you broke |
 | **Mutate the guarded value itself** — edit the constant, ruled value, list entry or recorded value the check guards, not only the code path; for a record, make a recorder write a wrong but self-consistent value for real | A test that reads its expected value from that constant, list or record moves with it and stays green; this mutant must go red |
+| **Mutate the shipped read of a feature switch** — rename the key it reads, or flip its shipped default, so the read is dead | Tests that set the switch through an override stay green with a dead read; one test must read the SHIPPED value, and this mutant must go red |
 | **Flip the policy constant once** — change the tuned value and see which pins go red | Finds pins bound to today's scenario instead of the rule |
 | **Paste the guard onto the other kind** — copy it to a different kind of object, nest it away from the use, make it a no-op (`if G: pass`), join it with `and not G` | A guard counts only where it controls the use; each of these must go red |
 
@@ -99,6 +100,8 @@ A falsify that skips one of these has proved nothing, in either direction:
 
 - **Anchor by line or a unique block, never first grep match.** A wrong anchor gives a false survivor; an escaped char gives an unapplied mutant. Print the resolved line.
 - **Probe the fixtures before predicting.** On the unmutated tree, count how many runs reach the mutated line with a non-trivial input; zero reach ⇒ predict SURVIVOR. Keep probes out of the tree (the evidence dir from ORCHESTRATION.md, never `/tmp`) so they can't inflate counts and survive a reboot.
+- **A probe that EXECUTES generated shell never runs bare.** Run each case as `bash scripts/capped-run.sh [--cap N] [--timeout S] -- <command>`: its own process group, a per-group task cap, a timeout that kills the whole group (LESSON 62). A plain `timeout` orphans the children; `ulimit -u` counts the whole user and false-reds.
+- **A probe, sim or mutant battery over a minute starts through `bash scripts/job-run.sh --row <ROW> [--timeout S] -- <command>`** (LESSON 63): it queues on the load, the memory floor and the hold files (a printed CPU reading before a start guards nothing), its time limit counts running time only, and it runs under `capped-run.sh`.
 - **Re-run the battery after adding any default/fallback.** A fixture whose value equals the fallback makes forwarding and defaulting indistinguishable.
 - **Measure the noise before setting a tolerance.** Run the unchanged tree several times first; a gap under twice the run-to-run noise cannot be enforced.
 - **A scan for undefined VALUES can't see ABSENT keys.** State the guard as an obligation: what each variant owes, asserted present, tied to the live registry.

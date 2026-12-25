@@ -22,6 +22,47 @@
 #   refuses as untracked files. Only a symlink whose name is exactly node_modules goes, and `rm` on a link never touches its target.
 #   Any other uncommitted or untracked entry: nothing is unlinked, one line on stderr, return 1. Call it after the blocker said "".
 
+# ── rebuildable_dirs: a project's own rebuildable cache folders ───────────────────────────────────────────────────────────────
+# bw_load_rebuildable_dirs <main checkout> reads the team block's optional `rebuildable_dirs: <folder>, <folder>` key (the main
+# checkout's docs/orchestration/ORCHESTRATION.md) into _BW_RBD, one folder name a line. _bw_rebuildable then counts an ignored path
+# under such a folder as rebuildable output, like node_modules: a Godot project lists `.godot, .import`, so a merged, clean, idle
+# tree that holds only that cache is removed instead of kept for ever. No key (or an empty one) = an empty list, so a project that
+# does not set it sees no change. A name is one folder, never a path: letters, digits, `.`, `_`, `-`; not starting with `-`; no
+# `..`; never `.git`. A bad key is not guessed at: the WHOLE key is ignored (nothing extra is rebuildable, so a tree is kept, the
+# safe side) and ONE warning line goes to stderr. It loads once per main checkout in one shell: call it from the script's main shell
+# before the loop, or each $( ... ) call of the blocker reads the file again and repeats the warning.
+_BW_RBD=""; _BW_RBD_FOR=""
+bw_main_tree() { git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p'; }   # run inside the repo
+bw_load_rebuildable_dirs() {
+  local main=${1:-} conf raw part name list="" why="" parts=()
+  [ -n "$main" ] || return 0
+  [ "${_BW_RBD_FOR-}" = "$main" ] && return 0
+  _BW_RBD_FOR=$main; _BW_RBD=""
+  conf="$main/docs/orchestration/ORCHESTRATION.md"
+  [ -f "$conf" ] || return 0
+  # the first uncommented line wins (a `# rebuildable_dirs:` line is no key); a trailing `# comment` and a CR end are cut
+  raw=$(sed -n 's/^[[:space:]]*rebuildable_dirs:[[:space:]]*\([^#]*\).*$/\1/p' "$conf" 2>/dev/null | head -n1 | tr -d '\r')
+  raw=${raw%"${raw##*[![:space:]]}"}
+  [ -n "$raw" ] || return 0
+  case "$raw" in *,) why="a trailing comma" ;; esac
+  if [ -z "$why" ]; then
+    IFS=, read -ra parts <<< "$raw"
+    for part in "${parts[@]}"; do
+      name=${part#"${part%%[![:space:]]*}"}; name=${name%"${name##*[![:space:]]}"}
+      if [ -z "$name" ]; then why="an empty entry"; break; fi
+      if ! [[ "$name" =~ ^[A-Za-z0-9_.][A-Za-z0-9_.-]*$ ]] || [[ "$name" == *..* ]] || [ "$name" = . ] || [ "$name" = .git ]; then
+        why="'$name' is not a plain folder name (letters, digits, . _ -; no slash, glob, space or ..; not .git)"; break
+      fi
+      list+="$name"$'\n'
+    done
+  fi
+  if [ -n "$why" ]; then
+    echo "rebuildable_dirs: $why (value '$raw'); the key is ignored, so no folder counts as rebuildable output" >&2
+    return 0
+  fi
+  _BW_RBD=${list%$'\n'}
+}
+
 # An untracked node_modules SYMLINK: .gitignore's `node_modules/` matches a directory only, so git lists a link as "?? node_modules".
 # It is rebuildable (a link to an install), so neither the blocker nor worktree_remove_clean counts it as work. A regular file or a
 # directory of that name, and any quoted path, do not match.
@@ -31,12 +72,21 @@ _bw_nm_link() {  # $1 = tree path, $2 = one porcelain line
   [ -L "$1/$e" ]
 }
 # _bw_rebuildable <ignored entry as `status --ignored=matching` prints it>: true for output a command regenerates, never hand-written:
-# node_modules (an install), dist (a build), *.tsbuildinfo (tsc), .turbo and coverage (caches), __pycache__ (python bytecode).
+# node_modules (an install), dist (a build), *.tsbuildinfo (tsc), .turbo and coverage (caches), __pycache__ (python bytecode),
+# and every folder the project lists in `rebuildable_dirs:` (bw_load_rebuildable_dirs above; empty unless the project sets it).
 # Shared by the blocker below and scripts/disk-sweep.sh, which saves every OTHER ignored entry before it removes a dirty tree.
 _bw_rebuildable() {
+  local n
   case "$1" in
     node_modules/ | */node_modules/ | dist/ | */dist/ | *.tsbuildinfo | .turbo/ | */.turbo/ | coverage/ | */coverage/ | __pycache__/ | */__pycache__/) return 0 ;;
+    \"*) return 1 ;;   # a quoted path (odd characters) is never matched against the project's list: fail closed
   esac
+  # the project's own folders (rebuildable_dirs): the folder itself or anything under it, at any depth. A plain FILE of that name
+  # (no slash after it) and a longer or suffixed name (.godotx, my.godot) do not match.
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    case "$1" in "$n"/* | */"$n"/*) return 0 ;; esac
+  done <<< "${_BW_RBD-}"
   return 1
 }
 _BW_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"   # live_session_cwds.py sits beside this file
@@ -47,6 +97,7 @@ worktree_removal_blocker() {
   for k in BW_LIVE_SESSIONS_FILE BW_PROC_ROOT BW_CLAUDE_CONFIG_DIRS; do [ -z "${!k+x}" ] || seams+=" $k=${!k}"; done
   [ -z "$seams" ] || echo "builder-worktree: TEST SEAM SET (${seams# }): the busy check reads that, not this host's live processes and sessions" >&2
   first=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+  bw_load_rebuildable_dirs "$first"   # a no-op when the caller's main shell loaded it already (the warning must not repeat per tree)
   if [ ! -d "$path" ]; then echo "its directory is gone (git worktree prune removes the entry)"; return 0; fi
   path=$(cd "$path" && pwd -P)
   if [ -n "$exempt" ] && [ -d "$exempt" ] && [ "$path" = "$(cd "$exempt" && pwd -P)" ]; then echo "it is the merge worktree this ran in"; return 0; fi

@@ -27,6 +27,17 @@ pin "tested Claude Code version" $G "Tested on Claude Code 2.1.322."
 for row in "recycle-sibling.sh\` exits 3" "prints \`NO BANNER\`" "Gates never start" "The hooks do nothing" "SendMessage / ListAgents is not available"; do pin "troubleshooting: $row" $G "$row"; done
 pin "kit-init platform check" skills/kit-init/SKILL.md "**Platform check"
 pin "second_host in the overlay" $T "second_host:      <ssh-target>"
+# Reader and evidence lessons (C03, C04, C07): the reader's verdict lookup, the shipped-switch test and the "not found" rule.
+R=skills/orient-read/SKILL.md
+pin "C03: orient-read looks for a verdict at the sha first" $R "brief.sh --verdict <ROW> <sha>"
+pin "C03: a verdict found = no READ" $R "a sha that passed is not read twice"
+pin "C03: every verdict is written to a file" $R "a verdict that exists only in a message is lost at the next recycle"
+pin "C03: the seat's hand-off check looks for a verdict" $O "finds no verdict at that sha"
+pin "C01: the seat's hand-off check runs brief.sh --check" $O "brief.sh --check <ROW>"
+pin "C04: falsify has the shipped-switch mutant" skills/falsify/SKILL.md "Mutate the shipped read of a feature switch"
+pin "C04: the verifier checks the shipped switch" agents/verifier.md "A feature switch needs one test that reads the shipped value."
+pin "C07: the verifier's not-found rule" agents/verifier.md "\"Not found\" names its search."
+pin "C07: the lesson" docs/LESSONS.md "\"Not found\" is a claim about a search; say what was searched."
 # One way to run the kit (0.10.0): Team is the only mode. The start question's FIRST option is the team start; the
 # practice (Solo) mode is gone and must not come back in the README, kit-init, the guide or the glossary.
 K=skills/kit-init/SKILL.md; R=README.md
@@ -182,5 +193,30 @@ pin "orient-read: the reader checks origin's branch" skills/orient-read/SKILL.md
 pin "orchestrate: an answer is not applied until a row builds it" $O "An answer is not applied until a row builds it."
 pin "orchestrate: long background jobs run detached" $O "setsid nohup <command> > <log> 2>&1 < /dev/null &"
 pin "orchestrate: where-to-run names the machine" $O "bash scripts/where-to-run.sh session"
+# Kit lessons: a train merge takes the priority slot; a brief's gate line names its wait; fuzz runs go through capped-run.sh;
+# the orient-brief READY table reads the project's marks, never a number.
+AT=skills/assemble-train/SKILL.md; BT=templates/briefs/_TEMPLATE.md
+pin "assemble-train: the train worktree takes the priority slot" $AT 'bash scripts/gate-priority.sh set <train worktree>'
+pin "assemble-train: the slot is dropped at the end, also on a stop or a red" $AT 'bash scripts/gate-priority.sh drop <train worktree>'
+pin "assemble-train: a long train renews the line before its 2 h limit" $AT "renew the line before 2 h"
+pin "assemble-train: no train-started knob, the priority slot IS the hold" $AT "never a new hold knob in gate-throttle.sh"
+pin "orchestrate: the train step names the priority slot" $O 'gate-priority.sh set <train worktree>'
+pin "brief template: a gate line names its wait" $BT 'Waits on: <a train | a slot | nothing>'
+pin "briefs README: a gate line names its wait" templates/briefs/README.md '`Waits on:`'
+pin "falsify: a probe that executes generated shell goes through capped-run.sh" $F 'bash scripts/capped-run.sh [--cap N] [--timeout S] -- <command>'
+pin "verifier: a probe that executes generated shell goes through capped-run.sh" agents/verifier.md 'scripts/capped-run.sh'
+pin "lesson: a plain timeout orphans the children, ulimit -u counts the whole user" docs/LESSONS.md 'ulimit -u` counts EVERY process of the user'
+pin "lesson: a case that starts its own session escapes the group sweep" docs/LESSONS.md "a case that starts its own session escapes the group sweep"
+[ -x "$ROOT/scripts/capped-run.sh" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL scripts/capped-run.sh does not ship (executable)"; }
+pin "falsify: a probe over a minute goes through job-run.sh" $F 'bash scripts/job-run.sh --row <ROW>'
+pin "orchestrate: a machine hold stops your own jobs first" $O 'stops YOUR OWN running jobs first, then you answer'
+pin "orient-read: a machine hold stops your own jobs first" skills/orient-read/SKILL.md 'stop them FIRST'
+pin "brief template: a minute-long proof starts through job-run.sh" $BT 'bash scripts/job-run.sh --row <ROW>'
+pin "lesson 63: a limit that counts running time only" docs/LESSONS.md 'a limit that counts RUNNING time'
+pin "lesson 63: a job that stops itself is named, never ended" docs/LESSONS.md 'ITSELF (or is stopped by hand) is never ended'
+pin "lesson 63: rows share the slots" docs/LESSONS.md 'rows share the slots'
+[ -x "$ROOT/scripts/job-run.sh" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL scripts/job-run.sh does not ship (executable)"; }
+pin "orient-brief: READY marks come from the project's context_marks" skills/orient-brief/SKILL.md "the project's marks (\`context_marks\`, as the ctx guard reads them)"
+grep -F '`fill` / `marks`' "$ROOT/skills/orient-brief/SKILL.md" | grep -q '350K\|120K' && { fail=$((fail+1)); echo "FAIL orient-brief READY table prints a fixed mark again"; } || pass=$((pass+1))
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
