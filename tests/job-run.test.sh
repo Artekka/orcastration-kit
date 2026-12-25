@@ -41,10 +41,21 @@ W="$TMP/work"; mkdir -p "$W"; cd "$W" || exit 1
 newrt() { rm -rf "$TMP/rt"; mkdir -p "$TMP/rt"; }
 runjob() {  # runjob <name> <row> [extra job-run args]: background, own group
   local n="$1" r="$2"; shift 2
-  setsid bash "$JR" --row "$r" "$@" -- bash -c "touch $TMP/$n.start; while [ ! -e $TMP/release-$n ] && [ ! -e $TMP/release-all ]; do sleep 0.05; done; touch $TMP/$n.end" > "$TMP/$n.out" 2>&1 &
+  setsid bash "$JR" --row "$r" "$@" -- bash -c "${STAND_IN_DELAY:+sleep $STAND_IN_DELAY; }touch $TMP/$n.start; while [ ! -e $TMP/release-$n ] && [ ! -e $TMP/release-all ]; do sleep 0.05; done; touch $TMP/$n.end" > "$TMP/$n.out" 2>&1 &
   BG+=($!)
 }
 clean_marks() { rm -f "$TMP"/*.start "$TMP"/*.end "$TMP"/release-* "$TMP"/*.out; }
+
+# Every case ends by draining: release all stand-in jobs, then WAIT until none of this file's stand-ins is alive. A fixed sleep let a
+# job that a slow host admitted late outlive release-all (clean_marks deletes it) and hold the single slot of the NEXT case.
+standins() { pgrep -f -- "touch $TMP/[a-z0-9]*\\.start"; }
+drain() {
+  touch "$TMP/release-all"; local i=0 p
+  # poll the state, not the clock: the deadline (30 s) only bounds a real leak, which then FAILS below naming the pids (never killed here)
+  while [ "$i" -lt 600 ] && [ -n "$(standins)" ]; do sleep 0.05; i=$((i+1)); done
+  p="$(standins | tr '\n' ' ')"; p="${p% }"
+  [ -z "$p" ] && ok || bad "drain: runners left alive: $p$(ps -o pid=,etime=,args= -p ${p// /,} 2>/dev/null | cut -c1-150 | sed 's/^/\n   /')"
+}
 
 # ── 1. a plain command: output and exit code pass through; JOB_RESULTS_FILE and JOB_PROGRESS_FILE are set ──
 newrt
@@ -72,37 +83,37 @@ newrt; clean_marks
 runjob c1 rowx; runjob c2 rowx
 waitfor "$TMP/c1.start" 5 && waitfor "$TMP/c2.start" 5 && ok || bad "two jobs of one row did not run at once"
 no "both running, neither ended" "$TMP/c1.end"
-touch "$TMP/release-all"; sleep 0.5
+drain
 # ... and start order inside a row: with one slot the queue is first come, first served
 newrt; clean_marks; export JOB_SLOTS=1
 runjob o1 rowy; waitfor "$TMP/o1.start" 5; runjob o2 rowy; sleep 0.4; runjob o3 rowy; sleep 0.4
 touch "$TMP/release-o1"; waitfor "$TMP/o2.start" 5 && ok || bad "o2 did not start next"
 no "o3 is behind o2" "$TMP/o3.start"
 touch "$TMP/release-o2"; waitfor "$TMP/o3.start" 5 && ok || bad "o3 did not start after o2"
-touch "$TMP/release-all"; sleep 0.5; export JOB_SLOTS=2
+drain; export JOB_SLOTS=2
 # jobs of different rows share the slots
 newrt; clean_marks
 runjob d1 rowa; runjob d2 rowb
 waitfor "$TMP/d1.start" 5 && waitfor "$TMP/d2.start" 5 && ok || bad "two rows did not share the two slots"
-touch "$TMP/release-all"; sleep 0.5
+drain
 
 # ── 5. load and memory admission, the throttle's own rule ──
 newrt; clean_marks
 echo "9.00 9.00 9.00 1/100 1" > "$TMP/loadavg"
 KIT_LOADAVG_FILE="$TMP/loadavg" GATE_MAX_LOAD=4 runjob l1 r1; sleep 1; no "load 9 over max 4: queued" "$TMP/l1.start"
 echo "1.00 1.00 1.00 1/100 1" > "$TMP/loadavg"; waitfor "$TMP/l1.start" 5 && ok || bad "load fell below max and the job did not start"
-touch "$TMP/release-all"; sleep 0.5
+drain
 # D-state sleepers do not count (loadavg minus the tasks still in D)
 newrt; clean_marks
 echo "9.00 9.00 9.00 1/100 1" > "$TMP/loadavg"; echo 8 > "$TMP/d8"
 KIT_LOADAVG_FILE="$TMP/loadavg" KIT_DSTATE_COUNT_FILE="$TMP/d8" GATE_MAX_LOAD=4 runjob l2 r1
 waitfor "$TMP/l2.start" 5 && ok || bad "load 9 minus 8 in D state is 1: the job should start"
-touch "$TMP/release-all"; sleep 0.5
+drain
 # memory: the FIRST job always starts; a second job needs the floor
 newrt; clean_marks; echo "MemAvailable:   1048576 kB" > "$TMP/mem-low"
 KIT_MEMINFO_FILE="$TMP/mem-low" runjob m1 r1; waitfor "$TMP/m1.start" 5 && ok || bad "5b: the first job starts under low memory"
 KIT_MEMINFO_FILE="$TMP/mem-low" runjob m2 r2; sleep 1; no "5b: a second job waits under low memory" "$TMP/m2.start"
-touch "$TMP/release-all"; sleep 0.5
+drain
 
 # ── 5c. parity: the job rule and the throttle's rule admit or queue the same load/D-state fixtures ──
 parity() {  # parity <label> <loadavg> <dcount> : each admits or not within 2 s
@@ -125,22 +136,22 @@ touch "$TMP/rt/hold"
 touch "$TMP/release-h1"; sleep 1; no "a hold set during the wait blocks the start" "$TMP/h2.start"
 case "$(cat "$TMP/h2.out" 2>/dev/null)" in *hold*) ok ;; *) bad "the queued job should say a hold is on: $(cat "$TMP/h2.out" 2>/dev/null)" ;; esac
 rm -f "$TMP/rt/hold"; waitfor "$TMP/h2.start" 5 && ok || bad "the hold went and h2 did not start"
-touch "$TMP/release-all"; sleep 0.5
+drain
 # a configured hold path (one with a space in it) and the env list
 newrt; clean_marks; mkdir -p "$TMP/with space"
 KIT_JOB_HOLD_FILES="$TMP/with space/flag" runjob h3 r1 ; sleep 0.0
 waitfor "$TMP/h3.start" 5 && ok || bad "no hold file present: the job starts"
-touch "$TMP/release-all"; sleep 0.5; clean_marks
+drain; clean_marks
 touch "$TMP/with space/flag"
 KIT_JOB_HOLD_FILES="$TMP/nothing:$TMP/with space/flag" runjob h4 r1; sleep 1; no "a configured hold path (with a space) holds the job" "$TMP/h4.start"
 rm -f "$TMP/with space/flag"; waitfor "$TMP/h4.start" 5 && ok || bad "configured hold removed: h4 should start"
-touch "$TMP/release-all"; sleep 0.5; export JOB_SLOTS=2
+drain; export JOB_SLOTS=2
 
 # ── 7. the admit command: non-zero queues the job ──
 newrt; clean_marks
 KIT_JOB_ADMIT_CMD="test -f $TMP/admit-ok" runjob q1 r1; sleep 1; no "admit command non-zero: queued" "$TMP/q1.start"
 touch "$TMP/admit-ok"; waitfor "$TMP/q1.start" 5 && ok || bad "admit command exits 0: the job should start"
-touch "$TMP/release-all"; sleep 0.5; rm -f "$TMP/admit-ok"
+drain; rm -f "$TMP/admit-ok"
 
 # ── 8. the time limit counts RUNNING time: a hung running job dies at its limit, the whole group ──
 newrt; M8="$TMP/m8"; mkdir -p "$M8"
@@ -245,7 +256,7 @@ no "15: the stopped waiter has not started" "$TMP/w1.start"
 touch "$TMP/release-w2"; sleep 0.5
 kill -CONT "$w1pid" 2>/dev/null
 waitfor "$TMP/w1.start" 5 && ok || bad "15: a continued waiter never took its turn"
-touch "$TMP/release-all"; sleep 0.5; export JOB_SLOTS=2
+drain; export JOB_SLOTS=2
 
 # ── 16. MEDIUM-4: rows share the slots: a row with nothing running goes before a second job of a row that already runs ──
 newrt; clean_marks
@@ -254,14 +265,14 @@ runjob fa3 rowA; sleep 0.4; runjob fb1 rowB; sleep 0.4
 touch "$TMP/release-fa1"
 waitfor "$TMP/fb1.start" 5 && ok || bad "16: B1 did not start at the first free slot"
 no "16: the older A3 waits behind B1 (rowA already runs one)" "$TMP/fa3.start"
-touch "$TMP/release-all"; sleep 0.5
+drain
 waitfor "$TMP/fa3.start" 5 && ok || bad "16: A3 never started"
 # arrival order still decides between rows that run the same number of jobs
 newrt; clean_marks; export JOB_SLOTS=1
 runjob ga1 rowA; waitfor "$TMP/ga1.start" 5; runjob gb1 rowB; sleep 0.4; runjob gc1 rowC; sleep 0.4
 touch "$TMP/release-ga1"; waitfor "$TMP/gb1.start" 5 && ok || bad "16: ties go by arrival: B1 first"
 no "16: C1 behind B1" "$TMP/gc1.start"
-touch "$TMP/release-all"; sleep 0.5; export JOB_SLOTS=2
+drain; export JOB_SLOTS=2
 
 # ── 16b. the tie-break is the row whose last START is oldest (Vali6's shape at JOB_SLOTS=1): with one slot the busy row has 0 running
 # at every decision, so the heads tie on running jobs; arrival order alone would be FIFO again and B1 would wait behind every A job ──
@@ -272,23 +283,32 @@ touch "$TMP/release-ha1"
 waitfor "$TMP/hb1.start" 5 && ok || bad "16b: B1 did not start at the next free slot after it arrived (arrival order alone is FIFO)"
 no "16b: the older A2 waits behind B1 (rowA started last)" "$TMP/ha2.start"
 touch "$TMP/release-hb1"; waitfor "$TMP/ha2.start" 5 && ok || bad "16b: A2 never started after B1"
-touch "$TMP/release-all"; sleep 0.5; export JOB_SLOTS=2
+drain; export JOB_SLOTS=2
 # a row that never started a job counts as oldest, and rows that started equally long ago go by arrival
 newrt; clean_marks; export JOB_SLOTS=1
 runjob ia1 rowA; waitfor "$TMP/ia1.start" 5; runjob ib1 rowB; sleep 0.3; runjob ic1 rowC; sleep 0.3
 touch "$TMP/release-ia1"; waitfor "$TMP/ib1.start" 5 && ok || bad "16b: two rows that never started: arrival order, B1 first"
 no "16b: C1 behind B1" "$TMP/ic1.start"
 touch "$TMP/release-ib1"; waitfor "$TMP/ic1.start" 5 && ok || bad "16b: C1 never started"
-touch "$TMP/release-all"; sleep 0.5; export JOB_SLOTS=2
+drain; export JOB_SLOTS=2
+
+# ── 16c. a stand-in a slow host admits LATE must not outlive its case. The job below starts 1.5 s after it is admitted,
+# which is later than the old fixed 0.5 s wait: the old teardown deleted release-all under it and the job held the next case's slot ──
+newrt; clean_marks; export JOB_SLOTS=1
+runjob za1 rowA; waitfor "$TMP/za1.start" 5
+STAND_IN_DELAY=1.5 runjob za2 rowA; sleep 0.3
+touch "$TMP/release-za1"
+drain
+export JOB_SLOTS=2
 
 # ── 17. MEDIUM-5: an admit command that cannot run (127 not found, 126 not executable) fails open with a note ──
 newrt; clean_marks
 KIT_JOB_ADMIT_CMD="$TMP/no-such-admit-cmd" runjob ad1 r17; waitfor "$TMP/ad1.start" 5 && ok || bad "17: an admit command that does not exist queued the job forever"
 case "$(cat "$TMP/ad1.out" 2>/dev/null)" in *"admit command"*) ok ;; *) bad "17: no note that the admit command could not run: $(cat "$TMP/ad1.out" 2>/dev/null)" ;; esac
-touch "$TMP/release-all"; sleep 0.5
+drain
 newrt; clean_marks; : > "$TMP/admit-noexec"
 KIT_JOB_ADMIT_CMD="$TMP/admit-noexec" runjob ad2 r17; waitfor "$TMP/ad2.start" 5 && ok || bad "17: a non-executable admit command (126) queued the job forever"
-touch "$TMP/release-all"; sleep 0.5
+drain
 
 # ── 18. LOW-6: parity with the throttle on the default max, the D-state scan, an unreadable load, and the memory rule ──
 cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
@@ -328,6 +348,9 @@ memparity() {  # memparity <label> <meminfo-file>
 memparity "memory high, a job running" "$TMP/mem-high"; eq "parity: enough memory admits the second" admit "$(cat "$TMP/last-parity")"
 memparity "memory low, a job running" "$TMP/mem-low"; eq "parity: low memory queues the second" queue "$(cat "$TMP/last-parity")"
 sleep 1
+
+# pin: no case ends with a fixed wait after release-all (the pattern is split so this line does not match itself)
+eq "no teardown is a release-all plus a fixed sleep" 0 "$(grep -c 'release-all"; sle''ep' "$ROOT/tests/job-run.test.sh")"
 
 echo "job-run: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
