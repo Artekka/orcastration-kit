@@ -52,8 +52,8 @@ standins() { pgrep -f -- "touch $TMP/[a-z0-9]*\\.start"; }
 drain() {
   touch "$TMP/release-all"; local i=0 p
   sleep 0.5   # RED: the old fixed wait
-  p="$(standins | tr '\n' ' ')"
-  [ -z "$p" ] && ok || bad "drain: runners left alive: $p"
+  p="$(standins | tr '\n' ' ')"; p="${p% }"
+  [ -z "$p" ] && ok || bad "drain: runners left alive: $p$(ps -o pid=,etime=,args= -p ${p// /,} 2>/dev/null | cut -c1-150 | sed 's/^/\n   /')"
 }
 
 # ── 1. a plain command: output and exit code pass through; JOB_RESULTS_FILE and JOB_PROGRESS_FILE are set ──
@@ -349,7 +349,7 @@ memparity "memory low, a job running" "$TMP/mem-low"; eq "parity: low memory que
 sleep 1
 
 # ORCA340-2424 pin: no case ends with a fixed wait after release-all (the pattern is split so this line does not match itself)
-eq "no teardown is a release-all plus a fixed sleep" 0 "$(grep -c 'release-all"; sle''ep' "$0")"
+eq "no teardown is a release-all plus a fixed sleep" 0 "$(grep -c 'release-all"; sle''ep' "$ROOT/tests/job-run.test.sh")"
 
 echo "job-run: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
