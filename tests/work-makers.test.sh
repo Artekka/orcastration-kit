@@ -140,17 +140,26 @@ BSX="$TMP/lonelyskill/brief.sh" hrun "$BP" --evidence-dir S9-1
 eq "B14 lib-work.sh not found, key on: today's path" "$H/.orcastration-kit/scratch/$YEAR/$MONTH/S9-1/" "$OUT"
 unset BSX
 
-# ---- O. order text: the one resolver line, identical in the four skills, and RUN in a project shaped like the live ones.
+# ---- O. order text: the resolver lines, identical in the four skills, and the WHOLE order block of each skill RUN in a project shaped like
+#         the live ones (no scripts/work-path.sh in it), with the plugin found, not found, old, or in a path with a space.
 SKS="falsify audit-train assemble-train orient-read"
 for s in $SKS; do
-  n="$(grep -c '^WP=\$(' "$ROOT/skills/$s/SKILL.md")"; [ "$n" -ge 1 ] && ok || bad "O1 $s names no WP= resolver line"
-  grep -qF 'work_layout: enforced' "$ROOT/skills/$s/SKILL.md" && ok || bad "O1 $s does not say the key decides"
-  grep -qF 'scripts/work-path.sh --make' "$ROOT/skills/$s/SKILL.md" && bad "O1 $s names a project path scripts/work-path.sh --make (no project holds it)" || ok
+  f="$ROOT/skills/$s/SKILL.md"
+  [ "$(grep -c '^WP=\$(' "$f")" -ge 1 ] && ok || bad "O1 $s names no WP= resolver line"
+  [ "$(grep -c '^KEYF=' "$f")" -ge 1 ] && ok || bad "O1 $s names no KEYF= line (the key is read from the main checkout)"
+  grep -qF 'work_layout: enforced' "$f" && ok || bad "O1 $s does not say the key decides"
+  grep -qF 'scripts/work-path.sh --make' "$f" && bad "O1 $s names a project path scripts/work-path.sh --make (no project holds it)" || ok
+  grep -qF 'STOP: work-path.sh not found' "$f" && ok || bad "O1 $s has no named stop for a helper that is not found"
+  grep -qF 'STOP: work-path.sh made no tree path' "$f" && ok || bad "O1 $s has no named stop for a helper that makes no path"
+  grep -qE '^[[:space:]]+KEYF=|"\$\(dirname "\$\(git rev-parse --path-format=absolute --git-common-dir' "$f" && ok || bad "O1 $s: KEYF is not read from the main checkout"
 done
 eq "O1 the WP= line is the same in all four skills" 1 "$(for s in $SKS; do grep -h '^WP=\$(' "$ROOT/skills/$s/SKILL.md"; done | sort -u | wc -l | tr -d ' ')"
+eq "O1 the KEYF= line is the same in all four skills" 1 "$(for s in $SKS; do grep -h '^KEYF=' "$ROOT/skills/$s/SKILL.md"; done | sort -u | wc -l | tr -d ' ')"
 WPLINE="$(grep -h '^WP=\$(' "$ROOT/skills/falsify/SKILL.md" | head -n1)"
-OP="$TMP/oproj"; git init -q -b main "$OP"; G -C "$OP" commit -q --allow-empty -m init; OPR="$(cd "$OP" && pwd -P)"
+OP="$TMP/oproj"; git init -q -b main "$OP"; mkdir -p "$OP/docs/orchestration" "$OP/ev"; printf 'work_layout: enforced\n' > "$OP/docs/orchestration/ORCHESTRATION.md"
+G -C "$OP" add -A; G -C "$OP" commit -q -m init; OPR="$(cd "$OP" && pwd -P)"
 G -C "$OP" worktree add --detach "$TMP/otree" HEAD; mkdir -p "$TMP/otree/sub/deeper"
+OK2="$TMP/okproj"; git init -q -b main "$OK2"; G -C "$OK2" commit -q --allow-empty -m init; OK2R="$(cd "$OK2" && pwd -P)"   # key OFF: no ORCHESTRATION.md at all
 mkdir -p "$TMP/fakeplugin/scripts"; cp "$ROOT/scripts/lib-work.sh" "$ROOT/scripts/work-path.sh" "$TMP/fakeplugin/scripts/"
 runwp() {  # <cwd> <env assignments...> -> WP (the resolved path, may be empty)
   local d="$1"; shift; ( cd "$d" && env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_CONFIG_DIR HOME="$H" "$@" bash -c "$WPLINE"'; printf "%s" "$WP"' )
@@ -158,23 +167,57 @@ runwp() {  # <cwd> <env assignments...> -> WP (the resolved path, may be empty)
 eq "O2 plugin root set: the plugin's copy" "$TMP/fakeplugin/scripts/work-path.sh" "$(runwp "$TMP/otree/sub" CLAUDE_PLUGIN_ROOT="$TMP/fakeplugin")"
 for v in 0.25.7 0.25.10 0.25.9; do mkdir -p "$TMP/cfg/plugins/cache/mk/orcastration-kit/$v/scripts"; cp "$TMP/fakeplugin/scripts/"* "$TMP/cfg/plugins/cache/mk/orcastration-kit/$v/scripts/"; done
 eq "O3 plugin root unset: the newest cached copy (version order, not text order)" "$TMP/cfg/plugins/cache/mk/orcastration-kit/0.25.10/scripts/work-path.sh" "$(runwp "$TMP/otree/sub" CLAUDE_CONFIG_DIR="$TMP/cfg")"
-eq "O3 plugin root unset, default config dir: the cache under HOME/.claude" "$H/.claude/plugins/cache/mk/orcastration-kit/0.1.0/scripts/work-path.sh" \
-   "$(mkdir -p "$H/.claude/plugins/cache/mk/orcastration-kit/0.1.0/scripts"; cp "$TMP/fakeplugin/scripts/"* "$H/.claude/plugins/cache/mk/orcastration-kit/0.1.0/scripts/"; runwp "$TMP/otree/sub")"
+mkdir -p "$H/.claude/plugins/cache/mk/orcastration-kit/0.1.0/scripts"; cp "$TMP/fakeplugin/scripts/"* "$H/.claude/plugins/cache/mk/orcastration-kit/0.1.0/scripts/"
+eq "O3 plugin root unset, default config dir: the cache under HOME/.claude" "$H/.claude/plugins/cache/mk/orcastration-kit/0.1.0/scripts/work-path.sh" "$(runwp "$TMP/otree/sub")"
 rm -rf "$H/.claude"
-# a project that holds its own copy (piece 5 on) uses it first
+mkdir -p "$TMP/cfg sp/plugins/cache/mk/orcastration-kit/0.25.9/scripts"; cp "$TMP/fakeplugin/scripts/"* "$TMP/cfg sp/plugins/cache/mk/orcastration-kit/0.25.9/scripts/"
+eq "O3b a config dir with a space still resolves (the path is not split)" "$TMP/cfg sp/plugins/cache/mk/orcastration-kit/0.25.9/scripts/work-path.sh" "$(runwp "$TMP/otree/sub" CLAUDE_CONFIG_DIR="$TMP/cfg sp")"
 mkdir -p "$TMP/otree/scripts"; cp "$TMP/fakeplugin/scripts/"* "$TMP/otree/scripts/"
 eq "O4 a project copy in cwd comes first" "scripts/work-path.sh" "$(runwp "$TMP/otree" CLAUDE_PLUGIN_ROOT="$TMP/fakeplugin")"
 rm -rf "$TMP/otree/scripts"
-eq "O5 nothing found: WP is empty (the text then says what to do)" "" "$(runwp "$TMP/otree/sub")"
-# the command the text gives RUNS: from a nested subfolder of a linked tree, in a project with no scripts/work-path.sh
-for how in "plugin" "cache"; do
-  if [ "$how" = plugin ]; then e=(CLAUDE_PLUGIN_ROOT="$TMP/fakeplugin"); else e=(CLAUDE_CONFIG_DIR="$TMP/cfg"); fi
-  out="$(cd "$TMP/otree/sub/deeper" && env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_CONFIG_DIR HOME="$H" "${e[@]}" bash -c "$WPLINE"'; bash "$WP" --make tree row S9-1 Sib1 red' 2>&1)"; rc=$?
-  eq "O6 [$how] the command exits 0" 0 "$rc"; eq "O6 [$how] it prints the main checkout's trees/rows path" "$OPR/.work/trees/rows/S9-1/Sib1-red" "$out"
-  rm -rf "$OPR/.work"
-  out="$(cd "$TMP/otree/sub/deeper" && env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_CONFIG_DIR HOME="$H" "${e[@]}" bash -c "$WPLINE"'; git worktree add --detach "$(bash "$WP" --make tree row S9-1 Sib1 red)" HEAD && git worktree list' 2>&1)"; rc=$?
-  eq "O7 [$how] git worktree add on the printed path exits 0 (no crash)" 0 "$rc"; has "O7 [$how] the tree stands under .work" "$OPR/.work/trees/rows/S9-1/Sib1-red" "$out"
-  G -C "$OP" worktree remove --force "$OPR/.work/trees/rows/S9-1/Sib1-red"; rm -rf "$OPR/.work"
+eq "O5 nothing found: WP is empty (the block then stops, see O8)" "" "$(runwp "$TMP/otree/sub")"
+
+# blockrun <skill> <cwd> <env...>: the order block of the skill (from its WP= line to its `git worktree add` line), placeholders filled, RUN.
+# Sets BRC (exit status), BOUT (stdout+stderr). SP is the audit-train scratch dir; the other defaults are folders inside the project.
+blockrun() {
+  local s="$1" d="$2"; shift 2
+  awk '/^WP=\$\(/{on=1} on{print} on && /^git worktree add/{exit}' "$ROOT/skills/$s/SKILL.md" \
+    | sed -e 's#origin/<train-branch>#HEAD#g; s#<evidence dir>#ev#g; s#<dir>#dflt-tree#g; s#<path the seat names>#dflt-tree#g; s#<REGEN_SHA>^#HEAD#g; s#<red-commit>#HEAD#g; s#<sha>#HEAD#g' \
+          -e 's#<row>#R1-1#g; s#<ROW>#R1-1#g; s#<session>#Sib1#g; s#<you>#Sib1#g; s#<n>#7#g; s#<train-branch>#main#g' > "$TMP/block.sh"
+  BOUT="$(cd "$d" && env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_CONFIG_DIR HOME="$H" SP="$TMP/sp" "$@" bash "$TMP/block.sh" 2>&1)"; BRC=$?
+}
+ntrees() { git -C "$1" worktree list --porcelain | grep -c '^worktree'; }
+cleanup_trees() { local w; for w in $(git -C "$1" worktree list --porcelain | sed -n 's/^worktree //p' | grep -E '/\.work/|/red-tree$|/dflt-tree$|/wt-regen$'); do git -C "$1" worktree remove --force "$w" 2>/dev/null; done; rm -rf "$1/.work" "$1/ev/red-tree" "$1/dflt-tree" "$TMP/sp"; git -C "$1" worktree prune; git -C "$1" branch -D Sib1/train-asm >/dev/null 2>&1; }
+mkdir -p "$TMP/sp"
+for s in $SKS; do
+  # O6: the plugin's copy, key on: the tree lands in the MAIN checkout's .work, from the project root and from a subfolder of a linked tree
+  for where in "$OP" "$TMP/otree/sub/deeper"; do
+    blockrun "$s" "$where" CLAUDE_PLUGIN_ROOT="$TMP/fakeplugin"
+    eq "O6 [$s from ${where##*/}] the whole block exits 0" 0 "$BRC"
+    n="$(find "$OPR/.work/trees" -mindepth 3 -maxdepth 4 -name .git 2>/dev/null | wc -l | tr -d ' ')"
+    eq "O6 [$s from ${where##*/}] one tree stands under the main checkout's .work/trees" 1 "$n"
+    eq "O6 [$s from ${where##*/}] no tree at the old default" 0 "$(ls -d "$OPR/ev/red-tree" "$OPR/dflt-tree" "$TMP/sp/wt-regen" 2>/dev/null | wc -l | tr -d ' ')"
+    cleanup_trees "$OP"
+  done
+  # O7: the same from the cache with a space in the config dir
+  blockrun "$s" "$OP" CLAUDE_CONFIG_DIR="$TMP/cfg sp"
+  eq "O7 [$s] cached copy in a path with a space: exit 0" 0 "$BRC"; cleanup_trees "$OP"
+  # O8 (the READ's HIGH): nothing found, key on: a named stop, NOT a git abort, no tree made
+  blockrun "$s" "$OP" CLAUDE_CONFIG_DIR=/nonexistent
+  eq "O8 [$s] nothing found, key on: exit 1 (not 134)" 1 "$BRC"; has "O8 [$s] the named stop shows" "STOP: work-path.sh not found" "$BOUT"; hasnt "O8 [$s] no git abort" "BUG" "$BOUT"
+  eq "O8 [$s] no tree was made (only the main checkout and the linked test tree)" 2 "$(ntrees "$OP")"; [ ! -e "$OPR/.work" ] && ok || bad "O8 [$s] a .work folder was made"; cleanup_trees "$OP"
+  # O9 (LOW 3): a cached copy that cannot make this kind (an older kit): the second named stop, no tree, no abort
+  mkdir -p "$TMP/oldcfg/plugins/cache/mk/orcastration-kit/0.22.0/scripts"
+  printf '#!/usr/bin/env bash\necho "work-path: usage: only --root" >&2; exit 64\n' > "$TMP/oldcfg/plugins/cache/mk/orcastration-kit/0.22.0/scripts/work-path.sh"
+  blockrun "$s" "$OP" CLAUDE_CONFIG_DIR="$TMP/oldcfg"
+  eq "O9 [$s] an old copy that refuses the kind: exit 1" 1 "$BRC"; has "O9 [$s] the second named stop shows" "STOP: work-path.sh made no tree path" "$BOUT"; hasnt "O9 [$s] no git abort" "BUG" "$BOUT"; eq "O9 [$s] no tree was made" 2 "$(ntrees "$OP")"; cleanup_trees "$OP"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/oldcfg/plugins/cache/mk/orcastration-kit/0.22.0/scripts/work-path.sh"   # an old copy that exits 0 and prints nothing
+  blockrun "$s" "$OP" CLAUDE_CONFIG_DIR="$TMP/oldcfg"
+  eq "O9 [$s] an old copy that prints nothing: exit 1" 1 "$BRC"; has "O9 [$s] the second named stop shows" "STOP: work-path.sh made no tree path" "$BOUT"; eq "O9 [$s] no tree was made" 2 "$(ntrees "$OP")"; cleanup_trees "$OP"
+  # O10: key OFF and nothing found: today's path, no stop (a project that does nothing needs no plugin copy)
+  blockrun "$s" "$OK2" CLAUDE_CONFIG_DIR=/nonexistent
+  eq "O10 [$s] key off, nothing found: exit 0" 0 "$BRC"; hasnt "O10 [$s] no stop" "STOP" "$BOUT"
+  eq "O10 [$s] key off: the tree is at the old default" 1 "$(ls -d "$OK2R/ev/red-tree" "$OK2R/dflt-tree" "$TMP/sp/wt-regen" 2>/dev/null | wc -l | tr -d ' ')"; cleanup_trees "$OK2"
 done
 
 # ---- S. seat-merge.sh: the refusal text names the helper when the key is on and the helper stands beside it; else today's text.

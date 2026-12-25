@@ -16,8 +16,9 @@ git diff HEAD --quiet || { echo 'UNCOMMITTED — commit GREEN first'; exit 1; }
 # soft reset, a stash, or a hand-reverted fix in your own tree. Remove the throwaway tree after.
 # Where the tree goes: with `work_layout: enforced` in docs/orchestration/ORCHESTRATION.md the project's work folder (the helper prints the path;
 # no project holds scripts/work-path.sh until it adopts the work folder, so the line finds the plugin's own copy); otherwise <evidence dir>/red-tree.
-WP=$(for c in scripts/work-path.sh "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/work-path.sh" $(ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/orcastration-kit/*/scripts/work-path.sh 2>/dev/null | sort -rV); do [ -f "$c" ] && { echo "$c"; break; }; done)
-TREE=<evidence dir>/red-tree; grep -qE '^[[:space:]]*work_layout:[[:space:]]*enforced([[:space:]]|#|$)' docs/orchestration/ORCHESTRATION.md && TREE="$(bash "$WP" --make tree row <row> <session> red)"
+WP=$(for c in scripts/work-path.sh "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/work-path.sh"; do [ -f "$c" ] && { echo "$c"; exit; }; done; printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/orcastration-kit/*/scripts/work-path.sh | sort -rV | while IFS= read -r c; do [ -f "$c" ] && { echo "$c"; break; }; done)
+KEYF="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")/docs/orchestration/ORCHESTRATION.md"
+TREE=<evidence dir>/red-tree; grep -qE '^[[:space:]]*work_layout:[[:space:]]*enforced([[:space:]]|#|$)' "$KEYF" 2>/dev/null && { [ -n "$WP" ] || { echo "STOP: work-path.sh not found (no project copy, CLAUDE_PLUGIN_ROOT unset, no cached orcastration-kit copy): tell the seat, make no tree" >&2; exit 1; }; TREE="$(bash "$WP" --make tree row <row> <session> red)" && [ -n "$TREE" ] || { echo "STOP: work-path.sh made no tree path (an older plugin copy without this kind?): tell the seat, make no tree" >&2; exit 1; }; }
 git worktree add --detach "$TREE" <red-commit>   # run the tests there; then: git worktree remove "$TREE"
 # A file of YOUR OWN tree to put back (a mutant left by a killed run, a probe edit): save, then discard. Never a raw `git checkout --`:
 bash scripts/worktree-discard.sh <your tree> -- <file>...   # refuses the main checkout and a tree another session is in; prints the undo
