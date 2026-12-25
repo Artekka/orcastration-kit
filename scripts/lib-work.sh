@@ -3,20 +3,21 @@
 # Sourced; scripts/work-path.sh is its command, hooks/lib/work_paths.py is the same rule for hooks (tests/work-paths.test.sh pins both
 # to the same answers). It only PRINTS and resolves paths: nothing is made by a lookup (the command's --make flag makes a folder).
 #
-#   <root>/trees/rows/<row>/<session>[-kind]   trees/trains/<n>   trees/cloud/<row>-<kind>   trees/export
+#   <root>/trees/rows/<row>/<session>[-kind]   trees/trains/<n>   trees/cloud/<row>-<kind>   trees/export   trees/nightly
 #   <root>/rows/<row>[/<file>]   <root>/seat/<ref>   <root>/logs[/<date>]   <root>/archive/<yyyy-mm>
 #
 # <root> = the project's MAIN checkout (from any tree or subfolder: git's common dir) + `work_root:` of docs/orchestration/ORCHESTRATION.md
 # (default `.work`; relative = inside the main checkout; absolute and ~/ as written; a <placeholder> = the default); env KIT_WORK_ROOT first.
 # The runtime state (gate slots, job slots, holds) is NOT here: it stays in ~/.orcastration-kit (lib-kit-home.sh), counted across projects.
 # work_find: the new path when it exists, else the OLD scratch path of the row or seat (read fallback while rows in flight live there),
-# else the new path. No caller uses this file yet (work folder row, R1): a project that does nothing behaves as before.
+# else the new path. Callers follow the team key `work_layout: enforced` (default off), so a project that does nothing behaves as before:
+# the hooks (R2) and the makers and readers (R3: nightly-main.sh, brief.sh, the order text).
 #
 # Exit status: 0 ok · 64 a refused name, a refused length or a bad call (one line on stderr) · 1 no git repository here.
 
 _work_err() { echo "work-path: $*" >&2; }
 _work_usage() {
-  _work_err "usage: work-path.sh [--make|--find] --root | tree row <row> <session> [kind] | tree train <n> | tree cloud <row> <kind> | tree export | row <row> [file] | seat <ref> | logs [date] | archive <yyyy-mm>"
+  _work_err "usage: work-path.sh [--make|--find] --root | tree row <row> <session> [kind] | tree train <n> | tree cloud <row> <kind> | tree export | tree nightly | row <row> [file] | seat <ref> | logs [date] | archive <yyyy-mm>"
   return 64
 }
 
@@ -117,6 +118,7 @@ work_path() {
                 for a in "$@"; do _work_name "$a" || return $?; done
                 p="trees/cloud/$1-$2" ;;
         export) [ "$#" -eq 0 ] || { _work_usage; return $?; }; p="trees/export" ;;
+        nightly) [ "$#" -eq 0 ] || { _work_usage; return $?; }; p="trees/nightly" ;;
         *)      _work_usage; return $? ;;
       esac ;;
     row)     { [ "$#" -ge 1 ] && [ "$#" -le 2 ]; } || { _work_usage; return $?; }

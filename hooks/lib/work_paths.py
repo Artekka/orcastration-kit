@@ -4,7 +4,7 @@ Same layout, same rules, same answers and same messages as `bash scripts/work-pa
 table and compares stdout, stderr and the exit status). A hook loads it by path (python3 -I keeps its folder off sys.path):
     spec = importlib.util.spec_from_file_location("work_paths", os.path.join(HERE, "lib", "work_paths.py"))
 
-    <root>/trees/rows/<row>/<session>[-kind]   trees/trains/<n>   trees/cloud/<row>-<kind>   trees/export
+    <root>/trees/rows/<row>/<session>[-kind]   trees/trains/<n>   trees/cloud/<row>-<kind>   trees/export   trees/nightly
     <root>/rows/<row>[/<file>]   <root>/seat/<ref>   <root>/logs[/<date>]   <root>/archive/<yyyy-mm>
 
 <root> = the MAIN checkout (git's common dir, the same from a linked tree) + `work_root:` of docs/orchestration/ORCHESTRATION.md
@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 USAGE = ("usage: work-path.sh [--make|--find] --root | tree row <row> <session> [kind] | tree train <n> | tree cloud <row> <kind> | "
-         "tree export | row <row> [file] | seat <ref> | logs [date] | archive <yyyy-mm>")
+         "tree export | tree nightly | row <row> [file] | seat <ref> | logs [date] | archive <yyyy-mm>")
 CAP = 200
 GIT_TIMEOUT_S = 5  # a git that hangs gives "no repository" (None) instead of holding a hook
 
@@ -157,6 +157,10 @@ def work_path(kind, *a):
             if a:
                 raise _usage()
             p = "trees/export"
+        elif sub == "nightly":
+            if a:
+                raise _usage()
+            p = "trees/nightly"
         else:
             raise _usage()
     elif kind == "row":

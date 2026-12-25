@@ -42,6 +42,16 @@ branch="${NIGHTLY_BRANCH:-main}"
 if [ -n "${KIT_NIGHTLY_DIR:-}" ]; then ND="$KIT_NIGHTLY_DIR"; else KH=$(kit_home) || exit 2; ND="$KH/nightly"; fi
 key="$(basename "$main")-$(printf %s "$main" | sha256sum | cut -c1-8)"
 dir="$ND/$key"; tree="$dir/tree"; reports="$dir/reports"
+# The tree follows the project's work folder when the project turned the layout on (team key `work_layout: enforced`, default off):
+# <work root>/trees/nightly. The lock, the reports and latest.txt stay in the state home above: it is shared by every project on the
+# machine and never moves. A project copy with no lib-work.sh beside this script (kit-init copies it with the work folder adoption)
+# keeps today's tree, whatever the key says (the 0.16 lesson in lib-kit-home.sh).
+if [ -r "$HERE/lib-work.sh" ]; then
+  . "$HERE/lib-work.sh"
+  if work_layout_key_in "$main/docs/orchestration/ORCHESTRATION.md"; then
+    tree="$(cd "$main" && work_path tree nightly)" || die "work_layout is enforced but the nightly tree path cannot be made (see the line above)"
+  fi
+fi
 mkdir -p "$reports" || die "cannot make $dir"
 # From here on a harness fault (exit 2) also writes a FAULT report to latest.txt, so an old GREEN never stands in for a night that did not run.
 fault() {

@@ -49,6 +49,9 @@ want "tree row with kind" "$W/trees/rows/ROW1-2/Sib37-kit" "$R" tree row ROW1-2 
 want "tree train" "$W/trees/trains/7" "$R" tree train 7
 want "tree cloud" "$W/trees/cloud/ROW1-2-build" "$R" tree cloud ROW1-2 build
 want "tree export" "$W/trees/export" "$R" tree export
+want "tree nightly" "$W/trees/nightly" "$R" tree nightly
+want "tree nightly from a linked tree" "$W/trees/nightly" "$TMP/tree1" tree nightly
+refused "tree nightly takes no argument" 64 "usage: work-path.sh" "$R" tree nightly extra
 want "row folder" "$W/rows/ROW1-2" "$R" row ROW1-2
 want "row file" "$W/rows/ROW1-2/verdict.md" "$R" row ROW1-2 verdict.md
 want "seat" "$W/seat/Orca" "$R" seat Orca
@@ -205,7 +208,9 @@ $W/rows/A" "$fn"
 #    (the two hooks of piece 2 are the only callers; tests/worktree-guard-work.test.sh pins them),
 #    the evidence dir default is the old scratch root, and the helper never reads a key a project did not write.
 callers="$(cd "$ROOT" && grep -rlIE 'lib-work\.sh|(^|[^A-Za-z_])work_paths|work-path\.sh|KIT_WORK_ROOT' scripts hooks skills agents templates station extras plugins 2>/dev/null | grep -vE '^(scripts/lib-work\.sh|scripts/work-path\.sh|hooks/lib/work_paths\.py)$' | sort | tr '\n' ' ')"
-eq "only the two work-folder hooks name the helper (piece 2: worktree-guard.sh sources the shell lib, discard-guard.py loads the python twin)" "hooks/discard-guard.py hooks/worktree-guard.sh " "$callers"
+# Piece 3 (the makers and readers; tests/work-makers.test.sh pins their behavior) added: nightly-main.sh and brief.sh source the lib, seat-merge.sh
+# sources it and names work-path.sh in a refusal, and four skills name work-path.sh in their order text. Every one reads the key first.
+eq "only the named files name the helper (pieces 2 and 3: the two hooks, nightly-main.sh, seat-merge.sh, brief.sh and the order text of four skills)" "hooks/discard-guard.py hooks/worktree-guard.sh scripts/nightly-main.sh scripts/seat-merge.sh skills/assemble-train/SKILL.md skills/audit-train/SKILL.md skills/falsify/SKILL.md skills/orient-brief/brief.sh skills/orient-read/SKILL.md " "$callers"
 grep -qF 'evidence dir:   ~/.orcastration-kit/scratch/<YYYY>/<Month>/<row>/' "$ROOT/templates/ORCHESTRATION.md" && ok || bad "the evidence dir default changed"
 grep -qF 'work_root' "$ROOT/templates/ORCHESTRATION.md" && bad "the overlay template names work_root before a project can adopt it" || ok
 

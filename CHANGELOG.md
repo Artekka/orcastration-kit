@@ -2,6 +2,15 @@
 
 Newest first.
 
+## 0.25.11 - 2026-12-25
+
+**The makers and readers use the `.work/` layout, R3 of the work folder row** (follows the team key `work_layout: enforced`, default off; a project that does nothing sees no change, byte for byte)
+- **Changed: `scripts/nightly-main.sh` makes its tree at `<work root>/trees/nightly` when the key is on.** The lock, the reports and `latest.txt` stay in the state home (`~/.orcastration-kit`), which every project on the machine shares. The old tree is not moved or removed: a project that turns the key on gets a new tree and the old one stays for the disk sweep. A copy of the script with no `lib-work.sh` beside it keeps today's tree, whatever the key says.
+- **Changed: `brief.sh --evidence-dir` and `--verdict` use the project's row folder (`<work root>/rows/<row>/`) when the key is on.** Rule, in one line: with the key on, an `evidence dir:` that is missing or equals the kit default (after `~`, `$HOME` and `${HOME}` are expanded, spaces and backticks cut, trailing slashes dropped) counts as unset; any other value wins as today. `--verdict` looks in the new folder first, then in the old scratch folders, so a row in flight still finds its verdict; when both hold one, the new path wins. With the key off nothing changes.
+- **Changed: the order text names the helper, not a typed path.** `falsify`, `audit-train`, `assemble-train` and `orient-read` carry the same two resolver lines: `WP=` finds `work-path.sh` (a project copy, then `$CLAUDE_PLUGIN_ROOT`, then the newest cached plugin copy by version, so it runs where the variable is unset; the path is never split, a config dir with a space works) and `KEYF=` points at the MAIN checkout's `ORCHESTRATION.md` (so the key is read the same from a subfolder or a linked tree). With the key on, the block stops with a named line and makes no tree when the helper is not found (`STOP: work-path.sh not found`) or makes no path, for example an older plugin copy without the kind (`STOP: work-path.sh made no tree path`); before, an empty path reached `git worktree add` and git aborted (exit 134). Key off or absent: the old text and paths, and no helper is needed. The refusal of `scripts/seat-merge.sh` in the shared checkout names the helper beside it by absolute path.
+- **Added: `work-path.sh tree nightly`** (shell, Python twin and usage text) prints `<work root>/trees/nightly`. The path passes `worktree-guard.sh` and the `git worktree add` check of `discard-guard.py` with the key enforced (pinned).
+- **Tests:** new `tests/work-makers.test.sh`; `tests/work-paths.test.sh` pins the new kind and the list of files that name the helper.
+
 ## 0.25.10 - 2026-12-25
 
 **Kit main's two CI checks green again** (no key, no new setting)

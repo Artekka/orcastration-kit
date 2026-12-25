@@ -14,7 +14,12 @@ One pass per mutant. Test command = the project's gate from `docs/orchestration/
 git diff HEAD --quiet || { echo 'UNCOMMITTED — commit GREEN first'; exit 1; }
 # RED PROOF of a fix already written: in a THROWAWAY worktree at the commit that has the tests and not the fix. Never a commit +
 # soft reset, a stash, or a hand-reverted fix in your own tree. Remove the throwaway tree after.
-git worktree add --detach <evidence dir>/red-tree <red-commit>   # run the tests there; then: git worktree remove <evidence dir>/red-tree
+# Where the tree goes: with `work_layout: enforced` in docs/orchestration/ORCHESTRATION.md the project's work folder (the helper prints the path;
+# no project holds scripts/work-path.sh until it adopts the work folder, so the line finds the plugin's own copy); otherwise <evidence dir>/red-tree.
+WP=$(for c in scripts/work-path.sh "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/work-path.sh"; do [ -f "$c" ] && { echo "$c"; exit; }; done; printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/orcastration-kit/*/scripts/work-path.sh | sort -rV | while IFS= read -r c; do [ -f "$c" ] && { echo "$c"; break; }; done)
+KEYF="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")/docs/orchestration/ORCHESTRATION.md"
+TREE=<evidence dir>/red-tree; grep -qE '^[[:space:]]*work_layout:[[:space:]]*enforced([[:space:]]|#|$)' "$KEYF" 2>/dev/null && { [ -n "$WP" ] || { echo "STOP: work-path.sh not found (no project copy, CLAUDE_PLUGIN_ROOT unset, no cached orcastration-kit copy): tell the seat, make no tree" >&2; exit 1; }; TREE="$(bash "$WP" --make tree row <row> <session> red)" && [ -n "$TREE" ] || { echo "STOP: work-path.sh made no tree path (an older plugin copy without this kind?): tell the seat, make no tree" >&2; exit 1; }; }
+git worktree add --detach "$TREE" <red-commit>   # run the tests there; then: git worktree remove "$TREE"
 # A file of YOUR OWN tree to put back (a mutant left by a killed run, a probe edit): save, then discard. Never a raw `git checkout --`:
 bash scripts/worktree-discard.sh <your tree> -- <file>...   # refuses the main checkout and a tree another session is in; prints the undo
 

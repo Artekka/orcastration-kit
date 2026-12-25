@@ -13,6 +13,7 @@
 #            line (file:line and its KIND printed, never its text), 2 no brief or a bad row.
 #   --evidence-dir <ROW>   print the directory a verdict for this row is WRITTEN to: the "evidence dir:" key of the
 #            project's ORCHESTRATION.md (kit default when absent), <row>/<YYYY>/<Month> filled in, trailing slash.
+#            With the team key `work_layout: enforced`, a missing key or one equal to the kit default means the project's work folder (rows/<row>).
 #   --verdict <ROW> <sha>  look for verdict-<first 12 of sha>.md under the SAME rule (dated parts globbed): exit 0 and
 #            the path, 1 none (names the pattern and the host searched), 2 usage. One rule for the write and the look.
 # The refusal prints only the file, the line number and the kind (ruler, verdict, gate, precheck, tests): a
@@ -41,11 +42,36 @@ if [ "$mode" = evdir ] || [ "$mode" = verdict ]; then
   orch="docs/orchestration/ORCHESTRATION.md"
   otext="$(git show "origin/$ob:$orch" 2>/dev/null || cat "$orch" 2>/dev/null)"
   evkey="$(printf '%s\n' "$otext" | sed -nE 's/^evidence dir:[[:space:]]*//p' | head -1 | sed -E 's/ {2,}.*//; s/ \(.*//; s/[[:space:]]+$//; s/^`//; s/`$//')"
-  evkey="${evkey:-~/.orcastration-kit/scratch/<YYYY>/<Month>/<row>/}"
+  # The project's work folder (team key `work_layout: enforced`, default off, read from the same ORCHESTRATION.md text). With the key on, an
+  # "evidence dir:" that is missing or IS the kit default (compared after ~, $HOME and ${HOME} are expanded, spaces and backticks cut,
+  # trailing slashes dropped, <ROW> = <row>) counts as unset: the row folder is the helper's (work_find: the new folder, else the OLD scratch
+  # folder of a row in flight, else the new one). Any other value wins as today. No lib-work.sh near this script (a project-local copy of
+  # the skill) or any failure of the helper: today's rule, never an error.
+  defkey='~/.orcastration-kit/scratch/<YYYY>/<Month>/<row>/'; wl_dir=""; wl_new=""
+  kit_scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts" 2>/dev/null && pwd -P)"
+  for lib in "$kit_scripts/lib-work.sh" "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/lib-work.sh"; do
+    [ -r "$lib" ] || continue
+    . "$lib"
+    if work_layout_key_in <(printf '%s\n' "$otext"); then
+      norm_ev() {
+        local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"; v="${v#\`}"; v="${v%\`}"
+        case "$v" in '~/'*) v="$HOME/${v#\~/}" ;; '$HOME/'*) v="$HOME/${v#\$HOME/}" ;; '${HOME}/'*) v="$HOME/${v#\$\{HOME\}/}" ;; esac
+        while [ "${#v}" -gt 1 ] && [ "${v%/}" != "$v" ]; do v="${v%/}"; done
+        printf '%s' "${v//<ROW>/<row>}"
+      }
+      if [ -z "$evkey" ] || [ "$(norm_ev "$evkey")" = "$(norm_ev "$defkey")" ]; then
+        wl_dir="$(work_find row "$row" 2>/dev/null)" && wl_new="$(work_path row "$row" 2>/dev/null)" || { wl_dir=""; wl_new=""; }
+        [ -n "$wl_dir" ] && evkey=""
+      fi
+    fi
+    break
+  done
+  evkey="${evkey:-$defkey}"
   case "$evkey" in "~/"*) evkey="$HOME/${evkey#\~/}" ;; esac
   case "$evkey" in *"<row>"*|*"<ROW>"*) ;; *) evkey="${evkey%/}/<row>/" ;; esac   # a key without the row: append it once
   evkey="${evkey//<row>/$row}"; evkey="${evkey//<ROW>/$row}"; evkey="${evkey%/}/"
   if [ "$mode" = evdir ]; then
+    if [ -n "$wl_dir" ]; then printf '%s/\n' "${wl_dir%/}"; exit 0; fi
     printf '%s\n' "${evkey//<YYYY>/$(date +%Y)}" | sed "s#<Month>#$(date +%B)#"
     exit 0
   fi
@@ -54,6 +80,10 @@ if [ "$mode" = evdir ] || [ "$mode" = verdict ]; then
   sha12="$(printf '%s' "${sha:0:12}" | tr 'A-F' 'a-f')"
   pat="${evkey//<YYYY>/*}"; pat="${pat//<Month>/*}verdict-$sha12"; [ "${#sha12}" -lt 12 ] && pat="$pat*"   # 7 to 11 characters: a prefix of the 12-character name
   pat="$pat.md"
+  if [ -n "$wl_new" ]; then   # the layout is on: the helper's row folder first (it wins when both hold a verdict), then the old scratch folders
+    newpat="$wl_new/verdict-$sha12"; [ "${#sha12}" -lt 12 ] && newpat="$newpat*"; newpat="$newpat.md"
+    if found="$(compgen -G "$newpat" | head -1)" && [ -n "$found" ]; then echo "$found"; exit 0; fi
+  fi
   if found="$(compgen -G "$pat" | head -1)" && [ -n "$found" ]; then echo "$found"; exit 0; fi
   echo "NO VERDICT for $row at $sha12: searched $pat on $(hostname 2>/dev/null || echo unknown) (a verdict on another machine is not searched)"
   exit 1
