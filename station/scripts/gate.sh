@@ -3,9 +3,14 @@
 # clippy, tests, Windows cross-build check. Last line is the pass proof:
 #   GATE PASS (<N> tests)
 # Usage: bash scripts/gate.sh [--release]   (--release also builds the release .exe)
+# Queues itself in a host-wide slot (gate-throttle.sh, found by env.sh obs_throttle) unless it already runs in
+# one; with no throttle found it runs unthrottled.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 . scripts/env.sh || { echo "GATE FAIL: env.sh refused"; exit 1; }
+# Every compile is queued: outside a throttle slot, re-run this gate inside one (env.sh obs_queue).
+obs_queue scripts/gate.sh "$@" || { echo "GATE FAIL: throttle refused"; exit 1; }
+export OBS_QUEUE_HELD=1
 echo "gate tree: $(pwd) @ $(git rev-parse --short HEAD 2>/dev/null || echo no-commit)"
 echo "gate target: $CARGO_TARGET_DIR"
 fail() { echo "GATE FAIL: $1"; exit 1; }

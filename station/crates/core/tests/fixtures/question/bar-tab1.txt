@@ -1,0 +1,18 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway
+❯ 1. a prompt echo that looks like a row
+
+[49m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[38;5;246m← [38;5;16m[48;5;153m ☐ Badge [39m[49m ☐ Detail tabs  ✔ Submit  →
+
+[2m│[0m [1mTile badge on each list row: should it show just a dot, or a dot with the number of items? (The old version had no badge here, so this is new.)
+
+[0m[38;5;153m❯[38;5;246m 1.[1m[38;5;153m Dot + count (Recommended)[0m    [38;5;246m┌──────────────────────────────────────────────────────────────────────┐
+[39m [38;5;246m 2.[39m Dot only                     [38;5;246m│ [39m7  [ALPHA] vs [BRAVO]   * 2   L   Jan 9 - 08:15 AM   4m 12s   Harbor[38;5;246m │
+[39m                                  [38;5;246m└──────────────────────────────────────────────────────────────────────┘
+
+[39m                                  [38;5;153mNotes:[39m [3m[38;5;246mpress n to add notes
+[0m                                                                                                                                                                         
+[38;5;246m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  Chat about this
+
+[38;5;246mEnter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · Esc to cancel

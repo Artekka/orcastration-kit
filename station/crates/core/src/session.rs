@@ -37,6 +37,9 @@ use crate::time::parse_ms;
 pub const MAX_TOOL_TEXT: usize = 4000;
 /// Longest command shown in a one-line tool summary (characters).
 pub const MAX_SUMMARY: usize = 80;
+/// Most pictures one tool call's output or opened folder lists ([`ToolCall::output_images`],
+/// [`ToolCall::folder_images`]).
+pub const PICTURES_MAX: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -69,6 +72,14 @@ pub struct Status {
     /// prompt box. A hint for the UI only: the bridge re-resolves the pane at every send.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tmux: bool,
+    /// Set by the bridge: Claude Code's registry says `shell`, i.e. the turn is over but a
+    /// background command (a test run, a watcher) is still running.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
+    /// Set by the bridge while the agent's terminal shows a question picker: the question as
+    /// the screen shows it ([`crate::question`]). `None`: no picker on screen (or unreadable).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<Box<crate::question::Question>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -129,6 +140,9 @@ pub enum ItemKind {
     AssistantText {
         message_id: Option<String>,
         text: String,
+        /// Picture files the reply names by full path (see [`text_image_paths`]).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<ImageRef>,
     },
     Thinking {
         message_id: Option<String>,
@@ -165,6 +179,42 @@ pub struct ToolCall {
     /// the agent saw), else the image files its input names. One thumbnail per image.
     #[serde(default)]
     pub images: Vec<ImageRef>,
+    /// More pictures of a Bash call. Flattened: on the wire its fields sit beside the
+    /// others, each left out when empty. Boxed: a `ToolCall` is inline in large enums.
+    #[serde(flatten)]
+    pub more: Box<MorePictures>,
+    /// What a `SendUserFile` call sent the human (its pictures are in `images`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Boxed: a `ToolCall` is inline in large enums (`ThreadEntry`), and most calls have none.
+    pub sent: Option<Box<SentFiles>>,
+}
+
+/// A Bash call's other pictures (see [`crate::question_pictures`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MorePictures {
+    /// Picture files its output names by full path (see [`text_image_paths`]), at most the
+    /// last [`PICTURES_MAX`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub output_images: Vec<ImageRef>,
+    /// The folder it opened for the human (`explorer.exe`, `wslview`, …; see
+    /// [`opened_target`]), as a Linux path. Core cannot tell a folder from a file without the
+    /// disk: the bridge lists it only when it is a folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<String>,
+    /// The pictures in [`Self::opened`], newest first, at most [`PICTURES_MAX`]. Filled by the
+    /// bridge (core never reads the disk); empty when it is not a folder or is gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folder_images: Vec<ImageRef>,
+}
+
+/// A `SendUserFile` call's caption and the files in it that are not pictures, shown in the chat
+/// without unfolding the call.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SentFiles {
+    pub caption: Option<String>,
+    /// Non-image files, absolute, in the order sent.
+    #[serde(default)]
+    pub others: Vec<String>,
 }
 
 /// Where an image can be read from. Only the reference travels; the app reads the bytes itself.
@@ -178,7 +228,8 @@ pub enum ImageRef {
         line_offset: Option<u64>,
         /// The line's length in bytes, without its newline.
         line_len: u64,
-        /// Index of the block in the line's `message.content` array.
+        /// Index of the block in the line's `message.content` array (for a held message, its
+        /// `attachment.prompt` array).
         block: usize,
         /// Index of the image inside a `tool_result` block's `content` array.
         part: Option<usize>,
@@ -187,7 +238,15 @@ pub enum ImageRef {
         path: Option<String>,
     },
     /// An image file a tool call names, absolute (WSL path or a Windows `X:\…` path).
-    File { path: String },
+    File {
+        /// The path as the agent wrote it: what the human sees in captions and labels.
+        path: String,
+        /// The same file with every symlink resolved, set by the bridge only when it differs
+        /// from `path` (Windows cannot follow a Linux symlink through `\\wsl.localhost`). The
+        /// app reads this one; core never sets it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        real: Option<String>,
+    },
 }
 
 impl ImageRef {
@@ -195,7 +254,15 @@ impl ImageRef {
     pub fn path(&self) -> Option<&str> {
         match self {
             ImageRef::Embedded { path, .. } => path.as_deref(),
-            ImageRef::File { path } => Some(path),
+            ImageRef::File { path, .. } => Some(path),
+        }
+    }
+
+    /// A file reference to `path` as written (no resolved path yet).
+    pub fn file(path: impl Into<String>) -> Self {
+        ImageRef::File {
+            path: path.into(),
+            real: None,
         }
     }
 }
@@ -233,7 +300,7 @@ pub struct Session {
     tool_index: HashMap<String, usize>,
     /// Results that arrived before their call (with their embedded images).
     #[serde(skip)]
-    orphan_results: HashMap<String, (ToolResult, Vec<ImageRef>)>,
+    orphan_results: HashMap<String, (ToolResult, Vec<ImageRef>, Vec<ImageRef>)>,
     /// The line being applied: (absolute byte offset, byte length), when known.
     #[serde(skip)]
     line_at: Option<(u64, u64)>,
@@ -485,7 +552,10 @@ impl Session {
                         .iter()
                         .map(|(pi, mt)| self.embedded(bi, Some(*pi), mt.clone()))
                         .collect();
-                    self.attach_result(tool_use_id, res, shown);
+                    // Read from the whole output, not the cut copy (kept only for Bash calls).
+                    let mut named = text_image_paths(content, self.home.as_deref());
+                    named.drain(..named.len().saturating_sub(PICTURES_MAX));
+                    self.attach_result(tool_use_id, res, shown, named);
                     if let Some(ac) = self.artifact_calls.remove(tool_use_id) {
                         pages::apply(&mut self.pages, &ac, content, *is_error, ts);
                     }
@@ -598,16 +668,24 @@ impl Session {
         self.push(ItemKind::UserText { text, images }, uuid, ts);
     }
 
-    fn attach_result(&mut self, id: &str, res: ToolResult, shown: Vec<ImageRef>) {
+    fn attach_result(
+        &mut self,
+        id: &str,
+        res: ToolResult,
+        shown: Vec<ImageRef>,
+        named: Vec<ImageRef>,
+    ) {
         match self.tool_index.get(id) {
             Some(&i) => {
                 if let ItemKind::ToolCall(c) = &mut self.items[i].kind {
                     c.result = Some(res);
                     use_shown_images(c, shown);
+                    use_output_images(c, named);
                 }
             }
             None => {
-                self.orphan_results.insert(id.to_owned(), (res, shown));
+                self.orphan_results
+                    .insert(id.to_owned(), (res, shown, named));
             }
         }
     }
@@ -622,6 +700,7 @@ impl Session {
                 Block::Text(text) => self.push(
                     ItemKind::AssistantText {
                         message_id: mid.clone(),
+                        images: text_image_paths(&text, self.home.as_deref()),
                         text,
                     },
                     uuid.clone(),
@@ -648,6 +727,30 @@ impl Session {
                         self.meta.cwd.as_deref(),
                         self.home.as_deref(),
                     );
+                    let sent = sent_files(
+                        &name,
+                        raw_input,
+                        self.meta.cwd.as_deref(),
+                        self.home.as_deref(),
+                    );
+                    let opened = (name == "Bash")
+                        .then(|| raw_input.get("command").and_then(Value::as_str))
+                        .flatten()
+                        .and_then(|c| {
+                            opened_target(c, self.meta.cwd.as_deref(), self.home.as_deref())
+                        });
+                    let mut named = named;
+                    // A single picture opened for the human is a picture the call names.
+                    let opened = match opened {
+                        Some(p) if is_viewable_path(&p) => {
+                            let r = ImageRef::file(p);
+                            if !named.contains(&r) {
+                                named.push(r);
+                            }
+                            None
+                        }
+                        o => o,
+                    };
                     let artifact = ArtifactCall::from_tool(&name, raw_input);
                     let orphan = self.orphan_results.remove(&id);
                     self.tool_index.insert(id.clone(), self.items.len());
@@ -660,10 +763,16 @@ impl Session {
                         input_truncated,
                         result: None,
                         images: named,
+                        more: Box::new(MorePictures {
+                            opened,
+                            ..MorePictures::default()
+                        }),
+                        sent,
                     };
-                    if let Some((res, shown)) = orphan {
+                    if let Some((res, shown, out)) = orphan {
                         call.result = Some(res);
                         use_shown_images(&mut call, shown);
+                        use_output_images(&mut call, out);
                     }
                     if let Some(ac) = artifact {
                         match &call.result {
@@ -704,7 +813,7 @@ fn use_shown_images(c: &mut ToolCall, shown: Vec<ImageRef>) {
         return;
     }
     let caption = match c.images.as_slice() {
-        [ImageRef::File { path }] => Some(path.clone()),
+        [ImageRef::File { path, .. }] => Some(path.clone()),
         _ => None,
     };
     c.images = shown
@@ -716,6 +825,26 @@ fn use_shown_images(c: &mut ToolCall, shown: Vec<ImageRef>) {
             r
         })
         .collect();
+}
+
+/// A Bash call's output names pictures by full path: kept. Other tools' output is
+/// file contents or listings the agent read for itself.
+fn use_output_images(c: &mut ToolCall, named: Vec<ImageRef>) {
+    if c.name == "Bash" {
+        c.more.output_images = named;
+    }
+}
+
+/// A 3D model file the app can show (`.glb`).
+pub fn is_model_path(p: &str) -> bool {
+    let l = p.to_ascii_lowercase();
+    l.len() > 4 && l.ends_with(".glb")
+}
+
+/// A file the human can look at: a picture ([`is_image_path`]) or a 3D model
+/// ([`is_model_path`]). Sent files and reply-text paths use this; tool-call files stay pictures.
+pub fn is_viewable_path(p: &str) -> bool {
+    is_image_path(p) || is_model_path(p)
 }
 
 /// True for a name ending in `.png`, `.jpg`, `.jpeg` or `.webp` (any case).
@@ -1092,6 +1221,239 @@ pub fn bash_image_paths(cmd: &str, cwd: Option<&str>, home: Option<&str>) -> Vec
     out
 }
 
+/// Programs that open a file or folder for the human to look at, by their command name (any
+/// case, without `.exe`): Windows Explorer from WSL, and the Linux openers.
+const OPENERS: &[&str] = &["explorer", "wslview", "xdg-open"];
+/// The same, as PowerShell commands (`powershell.exe -c "Start-Process '…'"`).
+const PS_OPENERS: &[&str] = &["start-process", "invoke-item", "ii", "start", "explorer"];
+const POWERSHELLS: &[&str] = &["powershell", "pwsh"];
+
+/// The file or folder a shell command opens for the human: the argument of
+/// `explorer.exe`, `wslview`, `xdg-open`, `cmd.exe /c start`, or PowerShell's `Start-Process` /
+/// `Invoke-Item` (inside `powershell.exe -c …`), with `$(wslpath -w X)` read as `X`. As a Linux
+/// path: `\\wsl.localhost\<any distro>\…` / `\\wsl$\…` name the Linux path, `X:\…` is
+/// `/mnt/x/…`, a relative one is under `cwd` unless the command changed directory. The last
+/// one when several are opened; `None` for a URL, a glob or a variable.
+pub fn opened_target(cmd: &str, cwd: Option<&str>, home: Option<&str>) -> Option<String> {
+    let dir = cwd.and_then(|c| resolve_path(c, None, home));
+    opened_in(&unwrap_wslpath(cmd), dir, home)
+}
+
+/// `$(wslpath -w X)` / `` `wslpath X` `` → `X` (its quotes removed).
+fn unwrap_wslpath(cmd: &str) -> String {
+    let mut out = String::new();
+    let mut rest = cmd;
+    loop {
+        let open = [("$(wslpath", ')'), ("`wslpath", '`')]
+            .into_iter()
+            .filter_map(|(o, c)| rest.find(o).map(|i| (i, o.len(), c)))
+            .min();
+        let Some((i, olen, close)) = open else {
+            out.push_str(rest);
+            return out;
+        };
+        let inner_start = i + olen;
+        let Some(len) = rest[inner_start..].find(close) else {
+            out.push_str(rest);
+            return out;
+        };
+        let arg = rest[inner_start..inner_start + len]
+            .split_whitespace()
+            .rfind(|a| !a.starts_with('-'))
+            .unwrap_or("")
+            .trim_matches(['\'', '"']);
+        out.push_str(&rest[..i]);
+        out.push_str(arg);
+        rest = &rest[inner_start + len + close.len_utf8()..];
+    }
+}
+
+fn opened_in(text: &str, mut dir: Option<String>, home: Option<&str>) -> Option<String> {
+    let toks = shell_tokens(text, false);
+    let mut found = None;
+    let mut words: Vec<&Word> = Vec::new();
+    let mut flush = |words: &mut Vec<&Word>, dir: &mut Option<String>| {
+        let w = std::mem::take(words);
+        // Only the word in command position runs: `echo explorer.exe x`, `grep explorer.exe x`
+        // or `ls …/explorer.exe x` open nothing.
+        let Some(k) = command_word(&w) else { return };
+        let n = command_name(w[k]);
+        if n == "cd" {
+            *dir = match w.get(k + 1) {
+                None => home.map(str::to_owned),
+                Some(a) => {
+                    let t = a.text.as_str();
+                    let tilde = t == "~" || t.starts_with("~/");
+                    if t.contains(['$', '`', '*', '?']) || (tilde && !tilde_expands(a, 0)) {
+                        None
+                    } else if t == "~" {
+                        home.map(str::to_owned)
+                    } else if t.starts_with('/') || tilde {
+                        resolve_path(t, None, home)
+                    } else {
+                        dir.as_deref().and_then(|d| resolve_path(t, Some(d), home))
+                    }
+                }
+            };
+            return;
+        }
+        let rest = &w[k + 1..];
+        let target: Option<String> = if OPENERS.contains(&n.as_str()) {
+            rest.iter()
+                .find(|a| !a.redir && !a.text.is_empty() && !a.text.starts_with('-'))
+                .map(|a| a.text.clone())
+        } else if n == "cmd" {
+            // `cmd.exe /c start "" X`, or the whole `"start X"` as one quoted word.
+            let after_c = rest
+                .iter()
+                .position(|a| a.text.eq_ignore_ascii_case("/c"))
+                .map_or(rest, |c| &rest[c + 1..]);
+            let parts: Vec<String> = after_c
+                .iter()
+                .flat_map(|a| {
+                    if a.text.contains(' ') {
+                        a.text
+                            .split_whitespace()
+                            .map(|p| p.trim_matches(['\'', '"']).to_owned())
+                            .collect()
+                    } else {
+                        vec![a.text.clone()]
+                    }
+                })
+                .collect();
+            match parts.first() {
+                Some(p) if p.eq_ignore_ascii_case("start") => parts[1..]
+                    .iter()
+                    .find(|a| !a.is_empty() && !(a.starts_with('/') && a.len() <= 4))
+                    .cloned(),
+                _ => None,
+            }
+        } else if POWERSHELLS.contains(&n.as_str()) {
+            let code: Vec<&str> = rest
+                .iter()
+                .map(|a| a.text.as_str())
+                .filter(|t| !t.starts_with('-'))
+                .collect();
+            if let Some(t) = ps_opened(&code.join(" "), dir.as_deref(), home) {
+                found = Some(t);
+            }
+            None
+        } else {
+            None
+        };
+        if let Some(t) = target.and_then(|t| target_path(&t, dir.as_deref(), home)) {
+            found = Some(t);
+        }
+    };
+    for t in &toks {
+        match t {
+            Tok::Word(w) => words.push(w),
+            Tok::Op(_) => flush(&mut words, &mut dir),
+        }
+    }
+    flush(&mut words, &mut dir);
+    found
+}
+
+/// A word's command name: its last path part, lower case, without `.exe`.
+fn command_name(w: &Word) -> String {
+    let t = w
+        .text
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    t.strip_suffix(".exe").map(str::to_owned).unwrap_or(t)
+}
+
+/// Commands that run the command after them (`sudo -u x cmd`, `env A=b cmd`, `timeout 5 cmd`).
+const WRAPPERS: &[&str] = &["sudo", "nohup", "env", "command", "exec", "time", "nice"];
+
+/// Where a simple command's command word is: past `NAME=value` assignments and wrappers (with
+/// their options, and `timeout`'s duration). `None` when there is none.
+fn command_word(w: &[&Word]) -> Option<usize> {
+    let mut k = 0;
+    loop {
+        let a = w.get(k)?;
+        let n = command_name(a);
+        let assignment = a.quoted.is_empty()
+            && a.text.split_once('=').is_some_and(|(v, _)| {
+                !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            });
+        if assignment {
+            k += 1;
+        } else if WRAPPERS.contains(&n.as_str()) || n == "timeout" {
+            k += 1;
+            while w.get(k).is_some_and(|o| o.text.starts_with('-')) {
+                // `sudo -u x`, `nice -n 5`: an option that takes a value.
+                let takes = matches!(o_text(w, k), "-u" | "-g" | "-n" | "-s" | "-k");
+                k += if takes { 2 } else { 1 };
+            }
+            if n == "timeout" {
+                k += 1; // the duration
+            }
+        } else {
+            return Some(k);
+        }
+    }
+}
+
+fn o_text<'a>(w: &'a [&Word], k: usize) -> &'a str {
+    w.get(k).map_or("", |o| o.text.as_str())
+}
+
+/// PowerShell code (the `-Command` text): `\\` is no escape there, so it is split on its own
+/// terms: statements at `;` / `|`, words at spaces, a word's own quotes removed.
+fn ps_opened(code: &str, dir: Option<&str>, home: Option<&str>) -> Option<String> {
+    let mut found = None;
+    for stmt in code.split([';', '|', '\n']) {
+        let words: Vec<&str> = stmt
+            .split_whitespace()
+            .map(|w| w.trim_matches(['\'', '"']))
+            .collect();
+        // The statement's first word is the command (`echo Start-Process x` opens nothing).
+        if let Some(w) = words.first()
+            && PS_OPENERS.contains(&w.to_ascii_lowercase().trim_end_matches(".exe"))
+            && let Some(t) = words[1..]
+                .iter()
+                .find(|a| !a.is_empty() && !a.starts_with('-'))
+                .and_then(|a| target_path(a, dir, home))
+        {
+            found = Some(t);
+        }
+    }
+    found
+}
+
+/// An opener's argument as a Linux path (see [`opened_target`]).
+fn target_path(t: &str, dir: Option<&str>, home: Option<&str>) -> Option<String> {
+    let t = t.trim();
+    if t.is_empty() || t.contains("://") {
+        return None;
+    }
+    // `//wsl.localhost/<distro>/…`, `//wsl$/…`: the UNC path written with forward slashes.
+    let low = t.to_ascii_lowercase();
+    let slashed;
+    let t = if low.starts_with("//wsl.localhost/") || low.starts_with("//wsl$/") {
+        slashed = t.replace('/', "\\");
+        slashed.as_str()
+    } else {
+        t
+    };
+    let linux = if let Some((_, linux)) = wsl_unc_parts(t) {
+        linux
+    } else if is_windows_abs(t) {
+        let drive = t[..1].to_ascii_lowercase();
+        format!("/mnt/{drive}/{}", t[3..].replace('\\', "/"))
+    } else if t.contains(['$', '`', '*', '?', '[', '{']) {
+        return None;
+    } else {
+        t.to_owned()
+    };
+    let p = resolve_path(&linux, dir, home)?;
+    Some(p)
+}
+
 /// How deep quoted code inside quoted code is read.
 const MAX_QUOTE_DEPTH: usize = 3;
 
@@ -1377,8 +1739,145 @@ fn scan_paths(
     }
 }
 
-/// Image files a tool call names: `file_path` of Read / Write / Edit, image paths in a Bash
-/// `command`. Absolute, de-duplicated, in order.
+/// Picture files a reply names by full path: absolute `/…`, `~/…` (under `home`), or
+/// `\\wsl.localhost\<distro>\…` / `\\wsl$\<distro>\…` (any distro: the Linux path it names, so
+/// every spelling of one file is one picture). Bare names and relative paths do not count (the
+/// reply's folder is a guess). Skipped: lines inside fenced code blocks, and tokens with glob or
+/// variable characters (`*?[]{}$`, checked before anything is trimmed but markdown emphasis that
+/// wraps the whole token). Inline code, list items and prose count. De-duplicated, in order.
+pub fn text_image_paths(text: &str, home: Option<&str>) -> Vec<ImageRef> {
+    let mut out: Vec<ImageRef> = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+    for line in text.lines() {
+        match fence {
+            Some(open) => {
+                if closes_fence(line, open) {
+                    fence = None;
+                }
+                continue;
+            }
+            None => {
+                if let Some(open) = opens_fence(line) {
+                    fence = Some(open);
+                    continue;
+                }
+            }
+        }
+        for tok in line.split(|c: char| {
+            c.is_whitespace() || matches!(c, '`' | '"' | '\'' | '(' | ')' | '<' | '>' | '|')
+        }) {
+            let tok = unwrap_emphasis(tok.trim_end_matches(['.', ',', ';', ':', '!', '?']));
+            // A UNC path is checked after its `\\wsl$\<distro>` prefix (that `$` is no variable).
+            let unc = wsl_unc_parts(tok).map(|(_, linux)| linux);
+            let body = unc.as_deref().unwrap_or(tok);
+            if body.contains(['*', '?', '[', ']', '{', '}', '$']) || !is_viewable_path(body) {
+                continue;
+            }
+            let named =
+                body.starts_with("~/") || (body.starts_with('/') && !body.starts_with("//"));
+            if let Some(path) = named.then(|| resolve_path(body, None, home)).flatten() {
+                let r = ImageRef::file(path);
+                if !out.contains(&r) {
+                    out.push(r);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `**x**`, `__x__`, `*x*`, `_x_` → `x`, repeatedly; anything else as it is (so a leading glob
+/// `*` stays and the token is skipped).
+fn unwrap_emphasis(mut tok: &str) -> &str {
+    'again: loop {
+        for m in ["**", "__", "*", "_"] {
+            if tok.len() > 2 * m.len() && tok.starts_with(m) && tok.ends_with(m) {
+                tok = &tok[m.len()..tok.len() - m.len()];
+                continue 'again;
+            }
+        }
+        return tok;
+    }
+}
+
+/// A fence opener (CommonMark): up to 3 spaces, then 3+ backticks or tildes; a backtick fence's
+/// info string has no backtick (```` ```/x.png``` ```` on one line is inline code). Its char and length.
+fn opens_fence(line: &str) -> Option<(char, usize)> {
+    let t = line
+        .strip_prefix("   ")
+        .or_else(|| line.strip_prefix("  "))
+        .or_else(|| line.strip_prefix(' '))
+        .unwrap_or(line);
+    let c = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let n = t.chars().take_while(|&x| x == c).count();
+    (n >= 3 && !(c == '`' && t[n..].contains('`'))).then_some((c, n))
+}
+
+/// A fence closer for `open`: the same char, at least as many, nothing else but spaces.
+fn closes_fence(line: &str, (c, n): (char, usize)) -> bool {
+    let t = line.trim_start();
+    let run = t.chars().take_while(|&x| x == c).count();
+    line.len() - t.len() <= 3 && run >= n && t[run..].trim().is_empty()
+}
+
+/// A WSL UNC path's distro and the Linux path it names (`/` + the rest, `\` → `/`).
+pub fn wsl_unc_parts(p: &str) -> Option<(&str, String)> {
+    // ASCII lower-casing keeps byte offsets, so `low`'s prefix lengths index `p`.
+    let low = p.to_ascii_lowercase();
+    let rest = if low.starts_with(r"\\wsl.localhost\") {
+        &p[16..]
+    } else if low.starts_with(r"\\wsl$\") {
+        &p[7..]
+    } else {
+        return None;
+    };
+    let (distro, path) = rest.split_once('\\')?;
+    if distro.is_empty() || path.is_empty() {
+        return None;
+    }
+    Some((distro, format!("/{}", path.replace('\\', "/"))))
+}
+
+/// The files a `SendUserFile` call names (`input.files`), each made absolute; unresolvable ones
+/// are dropped.
+fn send_user_files(input: &Value, cwd: Option<&str>, home: Option<&str>) -> Vec<String> {
+    input
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|p| resolve_path(p, cwd, home))
+        .collect()
+}
+
+/// A `SendUserFile` call's caption and non-image files; `None` for any other tool.
+fn sent_files(
+    name: &str,
+    input: &Value,
+    cwd: Option<&str>,
+    home: Option<&str>,
+) -> Option<Box<SentFiles>> {
+    if name != "SendUserFile" {
+        return None;
+    }
+    let caption = input
+        .get("caption")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(|c| cut(c, MAX_TOOL_TEXT).0);
+    let mut others: Vec<String> = Vec::new();
+    for p in send_user_files(input, cwd, home) {
+        if !is_viewable_path(&p) && !others.contains(&p) {
+            others.push(p);
+        }
+    }
+    Some(Box::new(SentFiles { caption, others }))
+}
+
+/// Image files a tool call names: `file_path` of Read / Write / Edit, the pictures a
+/// `SendUserFile` call sent, image paths in a Bash `command`. Absolute, de-duplicated, in order.
 fn image_files(name: &str, input: &Value, cwd: Option<&str>, home: Option<&str>) -> Vec<ImageRef> {
     let field = |k: &str| input.get(k).and_then(Value::as_str);
     let raw: Vec<&str> = match name {
@@ -1386,12 +1885,22 @@ fn image_files(name: &str, input: &Value, cwd: Option<&str>, home: Option<&str>)
             .filter(|p| is_image_path(p))
             .into_iter()
             .collect(),
+        "SendUserFile" => {
+            let mut out: Vec<ImageRef> = Vec::new();
+            for path in send_user_files(input, cwd, home) {
+                let r = ImageRef::file(path);
+                if is_viewable_path(r.path().unwrap_or("")) && !out.contains(&r) {
+                    out.push(r);
+                }
+            }
+            return out;
+        }
         "Bash" => {
             return field("command")
                 .map(|c| bash_image_paths(c, cwd, home))
                 .unwrap_or_default()
                 .into_iter()
-                .map(|path| ImageRef::File { path })
+                .map(ImageRef::file)
                 .collect();
         }
         _ => Vec::new(),
@@ -1399,7 +1908,7 @@ fn image_files(name: &str, input: &Value, cwd: Option<&str>, home: Option<&str>)
     let mut out: Vec<ImageRef> = Vec::new();
     for p in raw {
         if let Some(path) = resolve_path(p, cwd, home) {
-            let r = ImageRef::File { path };
+            let r = ImageRef::file(path);
             if !out.contains(&r) {
                 out.push(r);
             }
@@ -1438,6 +1947,13 @@ pub fn tool_summary(name: &str, input: &Value, cwd: Option<&str>) -> String {
         "WebSearch" => one("Searched the web:", field("query")),
         "Agent" | "Task" => one("Agent:", field("description")),
         "Skill" => one("Skill", field("skill")),
+        "SendUserFile" => input.get("files").and_then(Value::as_array).map(|f| {
+            format!(
+                "Sent {} file{}",
+                f.len(),
+                if f.len() == 1 { "" } else { "s" }
+            )
+        }),
         _ => None,
     };
     out.unwrap_or_else(|| name.to_owned())

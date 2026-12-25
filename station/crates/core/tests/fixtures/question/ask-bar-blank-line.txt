@@ -1,0 +1,18 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mAsk  [0mLines ✔  [1;7m Blank [0m  Submit
+
+  [2m│ [0mOne paragraph.           
+  [2m│
+[0m  [2m│ [0mAnother one?                                                                                                                                                
+  [38;5;153m❯ [38;5;248m1. [39m[ ] [38;5;153mUp[39m                                                                                                                                                   
+           [38;5;248mfirst[39m                                                                                                                                                
+[38;5;248m    2. [39m[ ] Down
+           [38;5;248msecond[39m                                             
+[38;5;248m    3. [39m[ ] [38;5;248mType something else
+       [1m[39mNext[0m                                                                                                                                                     
+
+  [38;5;248m↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel[39m                                                                                             
+[38;5;244m─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── demo-picker-w2 ─

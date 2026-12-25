@@ -7,7 +7,8 @@
 //! [`MAX_THUMBS`] thumbnails stay resident (least recently drawn go first), more only while more
 //! than that are on screen at once (a 4K Visuals grid): what was drawn in the last two frames
 //! is never dropped, or the grid would reload the same tiles every frame. The full-size image
-//! exists only while the enlarged view is open.
+//! exists only while the enlarged view is open; the side panel's large picture (the Sent tab)
+//! has its own slot, so the two never evict each other, and it is freed once the tab is not drawn.
 //!
 //! Every failure (gone, rewritten log, not an image, too big) becomes an "image unavailable"
 //! placeholder with the reason; nothing here panics on bad input.
@@ -36,6 +37,9 @@ const MAX_SIDE: u32 = 16_384;
 pub enum ImageSrc {
     /// An image file (a path this process can open).
     File(String),
+    /// A 3D model file (`.glb`; a path this process can open). The kind comes from the path the
+    /// agent WROTE, never from the file read (a link `x.glb` may point at a file named otherwise).
+    Model(String),
     /// An image block inside a log line: the log (a path this process can open), the line's
     /// byte offset and length, the block in `message.content`, the part in a `tool_result`.
     Embedded {
@@ -58,7 +62,7 @@ pub struct Image {
     /// The full path as the agent named it (shown in the enlarged view), when it is a file.
     pub path: Option<String>,
     /// Render nothing (not even a placeholder) when it cannot be read: a file named only in a
-    /// shell command, which is often a scratch file deleted since (human ruling).
+    /// shell command, which is often a scratch file deleted since.
     pub hide_if_missing: bool,
 }
 
@@ -102,7 +106,8 @@ pub fn host_path(p: &str, distro: Option<&str>, windows: bool) -> Result<String,
     }
 }
 
-fn file_name(p: &str) -> String {
+/// The last component of a WSL or Windows path.
+pub fn file_name(p: &str) -> String {
     p.rsplit(['/', '\\'])
         .next()
         .filter(|n| !n.is_empty())
@@ -119,9 +124,24 @@ impl Image {
         windows: bool,
     ) -> Self {
         match r {
-            ImageRef::File { path } => Image {
-                src: host_path(path, distro, windows)
-                    .map_or_else(ImageSrc::Unreadable, ImageSrc::File),
+            // Read `real` (symlinks resolved by the bridge) when it came; show `path` always.
+            ImageRef::File { path, real } => Image {
+                src: {
+                    let read = real.as_deref().unwrap_or(path);
+                    // Picture or 3D model: decided by the WRITTEN path.
+                    let kind = if observatory_core::session::is_model_path(path) {
+                        ImageSrc::Model
+                    } else {
+                        ImageSrc::File
+                    };
+                    match observatory_core::session::wsl_unc_parts(read) {
+                        // `\\wsl.localhost\<distro>\…` (any distro name: agents often write a shorter
+                        // one than the real distro's): the Linux path it names, read like any other.
+                        Some((_, linux)) => host_path(&linux, distro, windows),
+                        None => host_path(read, distro, windows),
+                    }
+                    .map_or_else(ImageSrc::Unreadable, kind)
+                },
                 name: file_name(path),
                 path: Some(path.clone()),
                 hide_if_missing: false,
@@ -167,7 +187,7 @@ impl Image {
 pub fn read_bytes(src: &ImageSrc) -> Result<Vec<u8>, String> {
     match src {
         ImageSrc::Unreadable(why) => Err(why.clone()),
-        ImageSrc::File(p) => {
+        ImageSrc::File(p) | ImageSrc::Model(p) => {
             let mut f = File::open(p).map_err(|e| format!("cannot open: {e}"))?;
             let n = f.metadata().map_err(|e| e.to_string())?.len();
             if n > MAX_BYTES {
@@ -199,13 +219,23 @@ pub fn read_bytes(src: &ImageSrc) -> Result<Vec<u8>, String> {
 }
 
 /// Decode the base64 image at `block` (and `part`) of one log line. Anything else is an error:
-/// a line that changed since the bridge read it is never guessed at.
+/// a line that changed since the bridge read it is never guessed at. The blocks are the line's
+/// `message.content`, or, for a message the human typed while the agent was busy (an
+/// `attachment` of type `queued_command`), its `attachment.prompt`.
 pub fn embedded_bytes(line: &[u8], block: usize, part: Option<usize>) -> Result<Vec<u8>, String> {
     let v: Value = serde_json::from_slice(line)
         .map_err(|_| "the log line changed (not the line the bridge read)".to_owned())?;
+    let held_prompt = || {
+        let a = v
+            .get("attachment")
+            .filter(|_| v.get("type").and_then(Value::as_str) == Some("attachment"))?;
+        a.get("prompt")
+            .filter(|_| a.get("type").and_then(Value::as_str) == Some("queued_command"))
+    };
     let mut img = v
         .get("message")
         .and_then(|m| m.get("content"))
+        .or_else(held_prompt)
         .and_then(|c| c.get(block));
     if let Some(p) = part {
         img = img.and_then(|b| b.get("content")).and_then(|c| c.get(p));
@@ -275,7 +305,7 @@ pub const RECHECK: Duration = Duration::from_secs(3);
 type Stamp = (u64, SystemTime);
 
 fn file_stamp(src: &ImageSrc) -> Option<Stamp> {
-    let ImageSrc::File(p) = src else {
+    let (ImageSrc::File(p) | ImageSrc::Model(p)) = src else {
         return None;
     };
     let m = std::fs::metadata(p).ok()?;
@@ -291,17 +321,62 @@ pub fn full_side(ctx: &egui::Context) -> u32 {
     gpu.min(window).clamp(1, MAX_SIDE as usize) as u32
 }
 
+/// The largest side the side panel's large picture may have: the panel at its widest, in pixels
+/// (never more than the enlarged view's limit).
+pub fn large_side(ctx: &egui::Context) -> u32 {
+    let ppp = ctx.input(|i| i.pixels_per_point);
+    let panel = (crate::pages::PANEL_MAX * ppp).ceil().max(1.0) as u32;
+    panel.min(full_side(ctx))
+}
+
 /// A cache entry.
 #[derive(Clone)]
 pub enum Slot {
     Pending,
     Ready(egui::TextureHandle),
     Failed(String),
+    /// A 3D model file that exists (`.glb`): its size in bytes. It is never decoded here;
+    /// the model viewer reads it ([`crate::model3d`]).
+    Model(u64),
+}
+
+/// What a load produced: a picture, or a model file's size.
+pub enum Loaded {
+    Image(egui::ColorImage),
+    Model(u64),
+}
+
+/// The path of a 3D model file (`.glb`), when `src` is one.
+pub fn model_path(src: &ImageSrc) -> Option<&str> {
+    match src {
+        ImageSrc::Model(p) => Some(p),
+        _ => None,
+    }
+}
+
+/// A model file is checked, not decoded: it exists (with its size), or "file not found".
+fn load_job(src: &ImageSrc, max: Option<(u32, u32)>) -> Result<Loaded, String> {
+    if let Some(p) = model_path(src) {
+        return std::fs::metadata(p)
+            .map(|m| Loaded::Model(m.len()))
+            .map_err(|_| "file not found".to_owned());
+    }
+    load_within(src, max).map(Loaded::Image)
+}
+
+/// Which slot a load is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Thumb,
+    /// The enlarged view's image.
+    Full,
+    /// The side panel's large picture.
+    Large,
 }
 
 struct Job {
     src: ImageSrc,
-    full: bool,
+    kind: Kind,
     max: Option<(u32, u32)>,
     /// A recheck: the stamp the slot was made from. The file is read only if it changed.
     recheck: Option<Option<Stamp>>,
@@ -309,9 +384,9 @@ struct Job {
 
 struct Done {
     src: ImageSrc,
-    full: bool,
+    kind: Kind,
     /// `None`: a recheck found the file unchanged.
-    loaded: Option<(Result<egui::ColorImage, String>, Option<Stamp>)>,
+    loaded: Option<(Result<Loaded, String>, Option<Stamp>)>,
 }
 
 /// Stamp first, then read: a write that lands in between changes the stamp, so the next
@@ -320,11 +395,11 @@ fn run(job: Job) -> Done {
     let stamp = file_stamp(&job.src);
     let loaded = match job.recheck {
         Some(prev) if prev == stamp => None,
-        _ => Some((load_within(&job.src, job.max), stamp)),
+        _ => Some((load_job(&job.src, job.max), stamp)),
     };
     Done {
         src: job.src,
-        full: job.full,
+        kind: job.kind,
         loaded,
     }
 }
@@ -370,6 +445,8 @@ struct Thumb {
 pub struct ImageCache {
     thumbs: HashMap<ImageSrc, Thumb>,
     full: Option<(ImageSrc, Slot)>,
+    /// The side panel's large picture and the frame it was last drawn in.
+    large: Option<(ImageSrc, Slot, u64)>,
     frame: u64,
     /// Decode on a worker thread (the window) or inline (tests: deterministic frames).
     background: bool,
@@ -378,8 +455,19 @@ pub struct ImageCache {
     skew: Duration,
     /// The image shown enlarged, if any.
     pub open: Option<Image>,
+    /// The model viewer of the enlarged view and of the Sent tab's large spot (path, viewer):
+    /// at most one each, dropped when another file takes the spot or the view closes.
+    pub open_model: Option<(String, crate::model3d::view::ModelView)>,
+    large_model: Option<(String, crate::model3d::view::ModelView)>,
+    /// The frame the Sent tab last drew `large_model` in.
+    large_model_drawn: u64,
+    /// Model viewers made for the Sent tab's large spot (tests check it is not rebuilt per frame).
+    large_model_loads: u64,
     /// Thumbnails loaded for the first time (rechecks not counted); tests check a grid settles.
     loads: u64,
+    /// Full-size and large loads started; tests check the viewer and the panel do not evict
+    /// each other.
+    big_loads: u64,
 }
 
 impl Default for ImageCache {
@@ -393,12 +481,18 @@ impl ImageCache {
         ImageCache {
             thumbs: HashMap::new(),
             full: None,
+            large: None,
             frame: 0,
             background: true,
             worker: None,
             skew: Duration::ZERO,
             open: None,
+            open_model: None,
+            large_model: None,
+            large_model_drawn: 0,
+            large_model_loads: 0,
             loads: 0,
+            big_loads: 0,
         }
     }
 
@@ -424,6 +518,16 @@ impl ImageCache {
         self.loads
     }
 
+    /// Full-size and large images loaded (each load counts, a reload too).
+    pub fn big_loads(&self) -> u64 {
+        self.big_loads
+    }
+
+    /// Whether the side panel's large picture is held (loaded).
+    pub fn large_resident(&self) -> bool {
+        matches!(self.large, Some((_, Slot::Ready(_), _)))
+    }
+
     /// (thumbnails held, whether a full-size image is held).
     pub fn resident(&self) -> (usize, bool) {
         (
@@ -447,6 +551,16 @@ impl ImageCache {
         for d in done {
             self.apply(ctx, d);
         }
+        // The large model viewer follows the same rule.
+        if self.large_model.is_some() && self.large_model_drawn + 1 < self.frame {
+            self.large_model = None;
+        }
+        // The large picture lives while the Sent tab draws it (this frame or the last).
+        if let Some((_, _, drawn)) = &self.large
+            && drawn + 1 < self.frame
+        {
+            self.large = None;
+        }
         if self.thumbs.len() > MAX_THUMBS {
             let mut by_age: Vec<(u64, ImageSrc)> = self
                 .thumbs
@@ -467,13 +581,24 @@ impl ImageCache {
     /// Store a finished load or recheck where it belongs (dropped if that entry is gone).
     fn apply(&mut self, ctx: &egui::Context, d: Done) {
         let now = self.now();
-        if d.full {
-            if let (Some((src, s)), Some((result, _))) = (&mut self.full, d.loaded)
-                && *src == d.src
-            {
-                *s = to_slot(ctx, &d.src, true, result);
+        match d.kind {
+            Kind::Full => {
+                if let (Some((src, s)), Some((result, _))) = (&mut self.full, d.loaded)
+                    && *src == d.src
+                {
+                    *s = to_slot(ctx, &d.src, Kind::Full, result);
+                }
+                return;
             }
-            return;
+            Kind::Large => {
+                if let (Some((src, s, _)), Some((result, _))) = (&mut self.large, d.loaded)
+                    && *src == d.src
+                {
+                    *s = to_slot(ctx, &d.src, Kind::Large, result);
+                }
+                return;
+            }
+            Kind::Thumb => {}
         }
         let Some(t) = self.thumbs.get_mut(&d.src) else {
             return;
@@ -481,7 +606,7 @@ impl ImageCache {
         t.checking = false;
         t.checked = now;
         if let Some((result, stamp)) = d.loaded {
-            t.slot = to_slot(ctx, &d.src, false, result);
+            t.slot = to_slot(ctx, &d.src, Kind::Thumb, result);
             t.stamp = stamp;
         }
     }
@@ -508,7 +633,7 @@ impl ImageCache {
         let (frame, now) = (self.frame, self.now());
         if let Some(t) = self.thumbs.get_mut(src) {
             t.drawn = frame;
-            let due = matches!(src, ImageSrc::File(_))
+            let due = matches!(src, ImageSrc::File(_) | ImageSrc::Model(_))
                 && !matches!(t.slot, Slot::Pending)
                 && !t.checking
                 && now.duration_since(t.checked) >= RECHECK;
@@ -520,7 +645,7 @@ impl ImageCache {
             t.checked = now;
             let job = Job {
                 src: src.clone(),
-                full: false,
+                kind: Kind::Thumb,
                 max: Some((THUMB_MAX_W, THUMB_MAX_H)),
                 recheck: Some(t.stamp),
             };
@@ -554,7 +679,7 @@ impl ImageCache {
         self.loads += 1;
         let job = Job {
             src: src.clone(),
-            full: false,
+            kind: Kind::Thumb,
             max: Some((THUMB_MAX_W, THUMB_MAX_H)),
             recheck: None,
         };
@@ -593,19 +718,75 @@ impl ImageCache {
         let side = full_side(ctx);
         let job = Job {
             src: src.clone(),
-            full: true,
+            kind: Kind::Full,
             max: Some((side, side)),
             recheck: None,
         };
+        self.big_loads += 1;
         if self.dispatch(ctx, job).is_err() {
             self.full = Some((src.clone(), Slot::Failed("the image reader stopped".into())));
         }
         self.full.as_ref().map_or(Slot::Pending, |(_, s)| s.clone())
     }
 
+    /// The side panel's large picture for `src` (replaces the one held before), no larger than
+    /// [`large_side`]. Its own slot: an open enlarged view never evicts it, nor it the view.
+    /// Call only while it is drawn; it is freed once a frame passes without a call.
+    pub fn large(&mut self, ctx: &egui::Context, src: &ImageSrc) -> Slot {
+        let frame = self.frame;
+        if let Some((held, s, drawn)) = &mut self.large
+            && held == src
+        {
+            *drawn = frame;
+            return s.clone();
+        }
+        let first = match src {
+            ImageSrc::Unreadable(why) => Slot::Failed(why.clone()),
+            _ => Slot::Pending,
+        };
+        self.large = Some((src.clone(), first.clone(), frame));
+        if matches!(first, Slot::Failed(_)) {
+            return first;
+        }
+        let side = large_side(ctx);
+        let job = Job {
+            src: src.clone(),
+            kind: Kind::Large,
+            max: Some((side, side)),
+            recheck: None,
+        };
+        self.big_loads += 1;
+        if self.dispatch(ctx, job).is_err() {
+            self.large = Some((
+                src.clone(),
+                Slot::Failed("the image reader stopped".into()),
+                frame,
+            ));
+        }
+        self.large
+            .as_ref()
+            .map_or(Slot::Pending, |(_, s, _)| s.clone())
+    }
+
+    /// The Sent tab's large model viewer for `path` (made on first use); it is dropped when the
+    /// tab has not drawn it this frame or the last, as the large picture is.
+    pub fn large_model(&mut self, path: &str, name: &str) -> &mut crate::model3d::view::ModelView {
+        self.large_model_drawn = self.frame;
+        if self.large_model.as_ref().is_none_or(|(p, _)| p != path) {
+            self.large_model_loads += 1;
+        }
+        crate::model3d::view::spot(&mut self.large_model, path, name)
+    }
+
+    /// Whether the Sent tab's large model viewer is held, and how many were made.
+    pub fn large_model_held(&self) -> (bool, u64) {
+        (self.large_model.is_some(), self.large_model_loads)
+    }
+
     /// Close the enlarged view and free its pixels.
     pub fn close(&mut self) {
         self.open = None;
+        self.open_model = None;
         self.full = None;
     }
 }
@@ -616,7 +797,9 @@ impl ImageCache {
 /// While a check is in flight it waits a whole [`RECHECK`]: the worker repaints when it answers,
 /// and a check that overruns must not turn into a repaint every frame (a 0 ms delay).
 fn schedule_recheck(ctx: &egui::Context, src: &ImageSrc, t: &Thumb, now: Instant) {
-    if matches!(src, ImageSrc::File(_)) && (t.checking || matches!(t.slot, Slot::Failed(_))) {
+    if matches!(src, ImageSrc::File(_) | ImageSrc::Model(_))
+        && (t.checking || matches!(t.slot, Slot::Failed(_)))
+    {
         let wait = if t.checking {
             RECHECK
         } else {
@@ -626,15 +809,11 @@ fn schedule_recheck(ctx: &egui::Context, src: &ImageSrc, t: &Thumb, now: Instant
     }
 }
 
-fn to_slot(
-    ctx: &egui::Context,
-    src: &ImageSrc,
-    full: bool,
-    r: Result<egui::ColorImage, String>,
-) -> Slot {
+fn to_slot(ctx: &egui::Context, src: &ImageSrc, kind: Kind, r: Result<Loaded, String>) -> Slot {
     match r {
-        Ok(img) => {
-            let name = format!("{}:{src:?}", if full { "full" } else { "thumb" });
+        Ok(Loaded::Model(bytes)) => Slot::Model(bytes),
+        Ok(Loaded::Image(img)) => {
+            let name = format!("{kind:?}:{src:?}");
             Slot::Ready(ctx.load_texture(name, img, egui::TextureOptions::LINEAR))
         }
         Err(why) => Slot::Failed(why),
@@ -740,9 +919,47 @@ mod tests {
         assert!(embedded_bytes(doc.as_bytes(), 0, None).is_err());
     }
 
+    /// A held message (typed while the agent was busy) keeps its pasted images in
+    /// `attachment.prompt`: the thumbnail loads from there instead of showing "unavailable".
+    #[test]
+    fn held_message_image_loads_from_the_attachment_prompt() {
+        let dir = std::env::temp_dir().join(format!("obs-held-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("s.jsonl");
+        let data = STANDARD.encode(png(3, 2));
+        let held = |kind: &str, att: &str| {
+            format!(
+                r#"{{"type":"{kind}","uuid":"h-q1","attachment":{{"type":"{att}","prompt":[{{"type":"text","text":"see"}},{{"type":"image","source":{{"type":"base64","media_type":"image/png","data":"{data}"}}}}],"origin":{{"kind":"human"}}}}}}"#
+            )
+        };
+        let load_line = |line: &str| {
+            std::fs::write(&log, format!("{line}\n")).unwrap();
+            let src = ImageSrc::Embedded {
+                log: log.to_string_lossy().into_owned(),
+                offset: 0,
+                len: line.len() as u64,
+                block: 1,
+                part: None,
+            };
+            load(&src, false)
+        };
+        let ok = load_line(&held("attachment", "queued_command"));
+        assert_eq!(
+            ok.map(|i| i.size).ok(),
+            Some([3, 2]),
+            "the held image renders"
+        );
+        assert!(embedded_bytes(held("attachment", "queued_command").as_bytes(), 0, None).is_err());
+        // Non-vacuity: only the held-message shape reaches `attachment.prompt`; the same bytes
+        // under another attachment type or record type stay unavailable.
+        assert!(load_line(&held("attachment", "command_permissions")).is_err());
+        assert!(load_line(&held("user", "queued_command")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn rewritten_log_is_unavailable_not_a_guess() {
-        let dir = std::env::temp_dir().join(format!("obs-v1-7-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("obs-images-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("s.jsonl");
         let data = STANDARD.encode(png(2, 2));
@@ -785,7 +1002,7 @@ mod tests {
 
     #[test]
     fn load_downscales_thumbnails_and_keeps_full_size() {
-        let dir = std::env::temp_dir().join(format!("obs-v1-7-load-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("obs-images-load-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("big.png");
         std::fs::write(&p, png(1200, 800)).unwrap();
@@ -797,7 +1014,7 @@ mod tests {
 
     #[test]
     fn cache_keeps_at_most_max_thumbs() {
-        let dir = std::env::temp_dir().join(format!("obs-v1-7-lru-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("obs-images-lru-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let ctx = egui::Context::default();
         let mut c = ImageCache::inline();
@@ -829,7 +1046,7 @@ mod tests {
     }
 
     fn tmp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("obs-v1-7-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("obs-images-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -1002,7 +1219,7 @@ mod tests {
 
     #[test]
     fn background_worker_delivers() {
-        let dir = std::env::temp_dir().join(format!("obs-v1-7-bg-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("obs-images-bg-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("a.png");
         std::fs::write(&p, png(5, 5)).unwrap();

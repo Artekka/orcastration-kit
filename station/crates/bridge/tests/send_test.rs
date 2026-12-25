@@ -214,9 +214,13 @@ struct Log {
     fail_at: Option<&'static str>,
     /// What the pane shows, and an error the screen read returns instead (if set). Reads are
     /// counted, not recorded in `steps`, so the step lists of the other tests stay as they were.
+    /// A paste goes into the input box's prompt row when the box is on screen (else at the end);
+    /// with `attach`, a paste that is only `.png` paths becomes one `[Image #N]` per path
+    /// (what Claude Code does).
     screen: String,
     screen_error: Option<String>,
     screen_reads: usize,
+    attach: bool,
 }
 
 /// Runs once, right AFTER the named step (to change the world between steps).
@@ -232,15 +236,19 @@ impl Fake {
             l.steps.push(name);
             l.fail_at == Some(name)
         };
-        let due = self.1.borrow().as_ref().is_some_and(|(n, _)| *n == name);
-        if due {
-            let (_, mut f) = self.1.borrow_mut().take().unwrap();
-            f();
-        }
+        self.run_hook(name);
         if fail {
             Err(format!("tmux refused: {name} failed"))
         } else {
             Ok(())
+        }
+    }
+    /// Run the hook set for `name`, if any (screen reads run hooks without being a step).
+    fn run_hook(&mut self, name: &'static str) {
+        let due = self.1.borrow().as_ref().is_some_and(|(n, _)| *n == name);
+        if due {
+            let (_, mut f) = self.1.borrow_mut().take().unwrap();
+            f();
         }
     }
     fn after(&self, name: &'static str, f: impl FnMut() + 'static) {
@@ -269,6 +277,22 @@ impl Terminal for Fake {
         {
             let mut l = self.0.borrow_mut();
             let text = l.loaded.remove(buffer).expect("paste of a loaded buffer");
+            let shown = if l.attach
+                && text
+                    .lines()
+                    .all(|p| p.starts_with('/') && p.ends_with(".png"))
+            {
+                let mut chips = String::new();
+                for i in 0..text.lines().count() {
+                    let n = l.screen.matches("[Image #").count() + i + 1;
+                    chips.push_str(&format!("[Image #{n}] "));
+                }
+                chips
+            } else {
+                // Not taken as images: the pasted text sits in the box, on screen.
+                text.replace('\n', "\n  ")
+            };
+            type_into_box(&mut l.screen, &shown);
             l.typed.push((pane.into(), text, buffer.into()));
         }
         self.step("paste")
@@ -278,12 +302,16 @@ impl Terminal for Fake {
         self.step("enter")
     }
     fn screen(&mut self, _pane: &str) -> Result<String, String> {
-        let mut l = self.0.borrow_mut();
-        l.screen_reads += 1;
-        match &l.screen_error {
-            Some(e) => Err(e.clone()),
-            None => Ok(l.screen.clone()),
-        }
+        let shown = {
+            let mut l = self.0.borrow_mut();
+            l.screen_reads += 1;
+            match &l.screen_error {
+                Some(e) => Err(e.clone()),
+                None => Ok(l.screen.clone()),
+            }
+        };
+        self.run_hook("screen");
+        shown
     }
 }
 
@@ -316,6 +344,7 @@ fn send_line(id: u64, sid: &str, text: &str) -> String {
         id,
         session_id: sid.into(),
         text: text.into(),
+        images: Vec::new(),
     }
     .to_line()
 }
@@ -454,6 +483,7 @@ fn request_wire_form() {
         id: 9,
         session_id: "s".into(),
         text: "a\nb".into(),
+        images: Vec::new(),
     };
     assert_eq!(
         r.to_line(),
@@ -752,6 +782,20 @@ fn a_screen_that_cannot_be_read_refuses_fail_closed() {
     assert!(fake.0.borrow().enters.is_empty(), "no Enter");
 }
 
+/// Put `shown` at the end of the input box's prompt row (`❯`) when the box is on `screen`, as
+/// typing into Claude Code does; anywhere else (no box: a menu, a shell), at the end.
+fn type_into_box(screen: &mut String, shown: &str) {
+    let rows: Vec<&str> = screen.split('\n').collect();
+    match rows.iter().rposition(|r| r.starts_with('❯')) {
+        Some(i) => {
+            let mut rows: Vec<String> = rows.iter().map(|r| r.to_string()).collect();
+            rows[i].push_str(shown);
+            *screen = rows.join("\n");
+        }
+        None => screen.push_str(shown),
+    }
+}
+
 /// Claude Code's idle input box: a rule, the prompt row, a rule, a hint row.
 fn idle_box() -> String {
     format!("{r}\n❯\u{a0}\n{r}\n  ? for shortcuts\n", r = "─".repeat(80))
@@ -768,4 +812,380 @@ fn a_screen_without_the_input_box_types_nothing() {
         "{r:?}"
     );
     assert!(fake.0.borrow().typed.is_empty(), "nothing typed");
+}
+
+// ------------------------------------------------------------------ images
+
+use base64::Engine as _;
+use observatory_bridge::bridge::{IMAGE_NOT_ATTACHED, IMAGE_WAIT_POLLS};
+use observatory_core::wire::{IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PNG_MAGIC};
+
+/// A small "PNG" (the magic bytes are what the bridge checks; the rest is opaque to it).
+fn png(tag: u8) -> Vec<u8> {
+    let mut v = PNG_MAGIC.to_vec();
+    v.extend_from_slice(&[tag; 24]);
+    v
+}
+
+fn b64(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn image_line(id: u64, sid: &str, text: &str, images: &[Vec<u8>]) -> String {
+    Request::Send {
+        id,
+        session_id: sid.into(),
+        text: text.into(),
+        images: images.iter().map(|i| b64(i)).collect(),
+    }
+    .to_line()
+}
+
+/// `setup()` with a paste folder (in the test's temp tree) and Claude Code's image behavior.
+fn setup_images(attach: bool) -> (Bridge<Vec<u8>>, Fake, Procs, Edges, std::path::PathBuf) {
+    let (b, fake, procs, edges) = setup();
+    let home = claude_tree("paste").parent().unwrap().to_path_buf();
+    let pd = observatory_bridge::paste_store::PasteDir::for_home(&home).unwrap();
+    let dir = pd.path().to_path_buf();
+    fake.0.borrow_mut().attach = attach;
+    (b.with_paste_dir(pd), fake, procs, edges, dir)
+}
+
+fn files_in(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut v: Vec<_> = std::fs::read_dir(dir)
+        .map(|r| r.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+#[test]
+fn an_image_send_pastes_the_paths_then_the_text_then_one_enter() {
+    let (mut b, fake, _, _, dir) = setup_images(true);
+    let imgs = [png(1), png(2)];
+    b.on_request_line(&image_line(4, "sid-b", "what is this?", &imgs))
+        .unwrap();
+    assert_eq!(result_of(&mut b), SendResult::Sent);
+    let saved = files_in(&dir);
+    assert_eq!(saved.len(), 2, "one file per image");
+    let l = fake.0.borrow();
+    assert_eq!(l.typed.len(), 2, "two pastes: the paths, then the text");
+    let paths: Vec<&str> = l.typed[0].1.lines().collect();
+    assert_eq!(paths.len(), 2);
+    for (p, img) in paths.iter().zip(&imgs) {
+        let p = std::path::Path::new(p);
+        assert_eq!(p.parent(), Some(dir.as_path()), "saved in the paste folder");
+        let name = p.file_name().unwrap().to_str().unwrap();
+        assert!(
+            observatory_bridge::paste_store::is_saved_name(name),
+            "{name}"
+        );
+        assert_eq!(&std::fs::read(p).unwrap(), img, "bytes as sent");
+    }
+    assert_eq!(l.typed[1].1, "what is this?");
+    assert!(l.typed.iter().all(|t| t.0 == "%2"), "same pane");
+    assert_eq!(l.enters, ["%2"], "exactly one Enter");
+    assert_eq!(
+        l.steps,
+        ["load", "paste", "load", "paste", "enter"],
+        "the paths, then the text, then Enter"
+    );
+    // Reads: chips before the path paste, the input box before it, the chips after it, the
+    // input box before the text paste and before the Enter.
+    assert_eq!(l.screen_reads, 5);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&saved[0]), 0o600);
+    }
+}
+
+#[test]
+fn an_image_alone_needs_no_text() {
+    let (mut b, fake, _, _, _) = setup_images(true);
+    b.on_request_line(&image_line(1, "sid-a", "", &[png(3)]))
+        .unwrap();
+    assert_eq!(result_of(&mut b), SendResult::Sent);
+    let l = fake.0.borrow();
+    assert_eq!(l.typed.len(), 1, "only the path paste");
+    assert_eq!(l.enters, ["%1"]);
+    // Text alone, empty, is still refused (unchanged rule).
+    drop(l);
+    b.on_request_line(&send_line(2, "sid-a", "  ")).unwrap();
+    assert!(matches!(result_of(&mut b), SendResult::Refused { .. }));
+}
+
+/// The guard: no new `[Image #` on the screen after the path paste → stop there. No text, no
+/// Enter, the outcome says so, and the saved file stays (its path is in the agent's box).
+#[test]
+fn paths_that_do_not_become_images_stop_the_send_before_the_text() {
+    let (mut b, fake, _, _, dir) = setup_images(false);
+    b.on_request_line(&image_line(5, "sid-b", "describe it", &[png(4)]))
+        .unwrap();
+    assert_eq!(
+        result_of(&mut b),
+        SendResult::Uncertain {
+            reason: IMAGE_NOT_ATTACHED.into()
+        }
+    );
+    let l = fake.0.borrow();
+    assert_eq!(l.typed.len(), 1, "only the paths went in: {:?}", l.steps);
+    assert!(l.typed[0].1.ends_with(".png"));
+    assert!(l.enters.is_empty(), "no Enter");
+    assert_eq!(
+        l.screen_reads,
+        2 + IMAGE_WAIT_POLLS,
+        "chips and input box read before, then every poll"
+    );
+    assert_eq!(files_in(&dir).len(), 1);
+}
+
+/// Old chips on the screen (an earlier message) don't count: the count must GROW by one per image.
+#[test]
+fn chips_already_on_screen_do_not_count() {
+    let (mut b, fake, _, _, _) = setup_images(false);
+    fake.0.borrow_mut().screen = format!("  ⎿  [Image #1] [Image #2]\n{}", idle_box());
+    b.on_request_line(&image_line(1, "sid-b", "x", &[png(5)]))
+        .unwrap();
+    assert!(matches!(result_of(&mut b), SendResult::Uncertain { .. }));
+    assert!(fake.0.borrow().enters.is_empty());
+    // Two images, only one chip appears → still not attached.
+    let (mut b, fake, _, _, _) = setup_images(true);
+    fake.after("paste", {
+        let f = fake.clone();
+        move || {
+            // Claude Code took only the first path.
+            let mut l = f.0.borrow_mut();
+            let at = l.screen.find("[Image #2] ").expect("two chips typed");
+            l.screen.replace_range(at..at + "[Image #2] ".len(), "");
+        }
+    });
+    b.on_request_line(&image_line(2, "sid-b", "x", &[png(6), png(7)]))
+        .unwrap();
+    assert!(matches!(result_of(&mut b), SendResult::Uncertain { .. }));
+    assert!(fake.0.borrow().enters.is_empty());
+}
+
+#[test]
+fn bad_images_are_refused_before_anything_is_written_or_typed() {
+    let big = {
+        let mut v = PNG_MAGIC.to_vec();
+        v.resize(IMAGE_MAX_BYTES + 1, 0);
+        v
+    };
+    let at_cap = {
+        let mut v = PNG_MAGIC.to_vec();
+        v.resize(IMAGE_MAX_BYTES, 0);
+        v
+    };
+    let jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 0];
+    let five: Vec<Vec<u8>> = (0..=IMAGE_MAX_COUNT as u8).map(png).collect();
+    let cases: Vec<(&str, String)> = vec![
+        ("too large", image_line(1, "sid-b", "x", &[big])),
+        ("not a PNG", image_line(2, "sid-b", "x", &[jpeg])),
+        ("Too many", image_line(3, "sid-b", "x", &five)),
+        (
+            "could not be read",
+            r#"{"cmd":"send","id":4,"session_id":"sid-b","text":"x","images":["%%%not base64"]}"#
+                .into(),
+        ),
+        (
+            "control character",
+            image_line(5, "sid-b", "a\u{1b}[2J", &[png(1)]),
+        ),
+    ];
+    for (want, line) in cases {
+        let (mut b, fake, _, _, dir) = setup_images(true);
+        b.on_request_line(&line).unwrap();
+        let r = result_of(&mut b);
+        assert!(
+            matches!(&r, SendResult::Refused { reason } if reason.contains(want)),
+            "{want}: {r:?}"
+        );
+        let l = fake.0.borrow();
+        assert!(
+            l.steps.is_empty() && l.lists == 0,
+            "{want}: tmux untouched {:?}",
+            l.steps
+        );
+        assert!(files_in(&dir).is_empty(), "{want}: no file written");
+    }
+    // Non-vacuity: exactly at the cap is accepted.
+    let (mut b, _, _, _, dir) = setup_images(true);
+    b.on_request_line(&image_line(6, "sid-b", "x", &[at_cap]))
+        .unwrap();
+    assert_eq!(result_of(&mut b), SendResult::Sent);
+    assert_eq!(files_in(&dir).len(), 1);
+}
+
+#[test]
+fn a_refused_target_leaves_no_saved_file() {
+    // Waiting on a question: refused at resolve, before the save.
+    let (mut b, fake, procs, _, dir) = setup_images(true);
+    question_opens(&procs); // agent A (sid-a)
+    b.on_request_line(&image_line(1, "sid-a", "x", &[png(1)]))
+        .unwrap();
+    assert!(
+        matches!(result_of(&mut b), SendResult::Refused { reason } if reason.contains("waiting for you"))
+    );
+    assert!(files_in(&dir).is_empty());
+    assert!(fake.0.borrow().typed.is_empty());
+    // A change after the save, before the first paste: refused, and the file is removed.
+    let (mut b, fake, procs, edges, dir) = setup_images(true);
+    let (p, e) = (procs.clone(), edges.clone());
+    fake.after("screen", move || recycle_a(&p, &e, false));
+    b.on_request_line(&image_line(2, "sid-a", "x", &[png(2)]))
+        .unwrap();
+    let r = result_of(&mut b);
+    assert!(
+        matches!(&r, SendResult::Refused { reason } if reason.contains("changed while sending")),
+        "{r:?}"
+    );
+    let l = fake.0.borrow();
+    assert!(l.typed.is_empty(), "{:?}", l.steps);
+    assert!(l.loaded.is_empty(), "buffer discarded");
+    assert!(files_in(&dir).is_empty(), "the saved file is removed again");
+}
+
+#[test]
+fn a_change_after_the_path_paste_types_no_text_and_no_enter() {
+    let (mut b, fake, procs, edges, _) = setup_images(true);
+    let (p, e) = (procs.clone(), edges.clone());
+    fake.after("paste", move || recycle_a(&p, &e, true));
+    b.on_request_line(&image_line(1, "sid-a", "after the image", &[png(1)]))
+        .unwrap();
+    let r = result_of(&mut b);
+    assert!(
+        matches!(&r, SendResult::Uncertain { reason } if reason.contains("changed while sending")),
+        "{r:?}"
+    );
+    let l = fake.0.borrow();
+    assert_eq!(l.typed.len(), 1, "only the paths: {:?}", l.steps);
+    assert!(l.enters.is_empty());
+}
+
+#[test]
+fn no_paste_folder_refuses_images_but_not_text() {
+    let (mut b, fake, _, _) = setup();
+    b.on_request_line(&image_line(1, "sid-b", "x", &[png(1)]))
+        .unwrap();
+    assert!(
+        matches!(result_of(&mut b), SendResult::Refused { reason } if reason.contains("no folder for pasted images"))
+    );
+    assert!(fake.0.borrow().typed.is_empty());
+    b.on_request_line(&send_line(2, "sid-b", "text still works"))
+        .unwrap();
+    assert_eq!(result_of(&mut b), SendResult::Sent);
+}
+
+#[test]
+fn the_request_line_cap_fits_the_largest_valid_send() {
+    use observatory_core::wire::{REQUEST_LINE_MAX, SEND_MAX_BYTES, send_problem};
+    let img = {
+        let mut v = PNG_MAGIC.to_vec();
+        v.resize(IMAGE_MAX_BYTES, 0);
+        v
+    };
+    let imgs = vec![img; IMAGE_MAX_COUNT];
+    // The text that grows most when escaped and is still valid: all quotes.
+    let text = "\"".repeat(SEND_MAX_BYTES);
+    let refs: Vec<&[u8]> = imgs.iter().map(Vec::as_slice).collect();
+    assert_eq!(send_problem(&text, &refs), None, "a valid send");
+    let line = image_line(u64::MAX, &"s".repeat(200), &text, &imgs);
+    assert!(
+        line.len() < REQUEST_LINE_MAX,
+        "{} >= cap {REQUEST_LINE_MAX}",
+        line.len()
+    );
+    // And the cap is not a loose round number: within the text part's slack of the real maximum.
+    assert!(
+        REQUEST_LINE_MAX - line.len() < 4 * SEND_MAX_BYTES,
+        "{}",
+        REQUEST_LINE_MAX - line.len()
+    );
+}
+
+#[test]
+fn image_request_wire_form() {
+    let r = Request::Send {
+        id: 3,
+        session_id: "s".into(),
+        text: "t".into(),
+        images: vec!["iVBORw0KGgo=".into()],
+    };
+    assert_eq!(
+        r.to_line(),
+        r#"{"cmd":"send","id":3,"session_id":"s","text":"t","images":["iVBORw0KGgo="]}"#
+    );
+    assert_eq!(Request::from_line(&r.to_line()).unwrap(), r);
+}
+
+/// The agent itself prints `[Image #1]` while the bridge waits, but the path stayed text in the
+/// box: that is NOT an attached image. No text, no Enter, Uncertain.
+#[test]
+fn an_image_chip_printed_by_the_agent_does_not_count_while_the_path_is_on_screen() {
+    let (mut b, fake, _, _, _) = setup_images(false);
+    fake.after("paste", {
+        let f = fake.clone();
+        move || {
+            f.0.borrow_mut()
+                .screen
+                .push_str("\n● Here is [Image #1] from earlier\n")
+        }
+    });
+    b.on_request_line(&image_line(1, "sid-b", "then this text", &[png(9)]))
+        .unwrap();
+    assert_eq!(
+        result_of(&mut b),
+        SendResult::Uncertain {
+            reason: IMAGE_NOT_ATTACHED.into()
+        }
+    );
+    let l = fake.0.borrow();
+    assert_eq!(l.typed.len(), 1, "only the paths: {:?}", l.steps);
+    assert!(l.enters.is_empty(), "no Enter");
+    assert!(
+        l.screen.contains("[Image #1]"),
+        "non-vacuity: a chip WAS on screen"
+    );
+}
+
+/// The input-box check guards the image paste too: a menu on screen before it types nothing
+/// and keeps no saved file; a menu that opens after it gets no text and no Enter.
+#[test]
+fn a_menu_stops_an_image_send_before_the_paths_or_after_them() {
+    let (mut b, fake, _, _, dir) = setup_images(true);
+    fake.0.borrow_mut().screen = MENU.into();
+    b.on_request_line(&image_line(1, "sid-a", "x", &[png(1)]))
+        .unwrap();
+    let r = result_of(&mut b);
+    assert!(
+        matches!(&r, SendResult::Refused { reason } if reason.contains("input box")),
+        "{r:?}"
+    );
+    let l = fake.0.borrow();
+    assert!(l.typed.is_empty(), "nothing typed: {:?}", l.steps);
+    assert!(l.loaded.is_empty(), "buffer discarded");
+    assert!(files_in(&dir).is_empty(), "the saved file is removed again");
+    drop(l);
+
+    let (mut b, fake, _, _, _) = setup_images(true);
+    // The chips show, then a menu replaces the screen before the text paste.
+    let f = fake.clone();
+    fake.after("paste", move || {
+        let mut l = f.0.borrow_mut();
+        l.screen.push_str(MENU);
+    });
+    b.on_request_line(&image_line(2, "sid-a", "after the image", &[png(2)]))
+        .unwrap();
+    let r = result_of(&mut b);
+    assert!(
+        matches!(&r, SendResult::Uncertain { reason } if reason.contains("input box")),
+        "{r:?}"
+    );
+    let l = fake.0.borrow();
+    assert_eq!(l.typed.len(), 1, "only the paths: {:?}", l.steps);
+    assert!(l.enters.is_empty(), "no Enter");
 }

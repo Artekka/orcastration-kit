@@ -23,24 +23,30 @@
 # on origin/main (unless --allow-unlanded), and refuses unless the slow gate's LAST line is
 # `GATE PASS (<N> tests)` AND the gate exited 0, and refuses if the tree or HEAD changed while the gate
 # ran. Installs copy to `<name>.new`, check the copy succeeded and its sha256 equals the build, and only
-# then rename over the old one, so a failed copy or replacing a running observatory.exe (Windows locks
-# it) fails loudly and leaves the old one intact.
+# then rename over the old one, so a failed copy fails loudly and leaves the old one intact.
+#
+# Station open: Windows will not let a running observatory.exe be replaced, but it can be renamed. When
+# the rename over it fails, the running exe is moved ASIDE to a fresh `observatory.old-<old build>-<n>.exe`
+# and the new one goes in; the script then prints
+#   RESTART TO UPDATE: the open app keeps the old build until it restarts
+# (the app shows a "restart to update" notice too). If the new one still cannot go in, the old one is put
+# back and the deploy is refused; if even that fails, both files are kept and the refusal names them.
+# VERSION.txt is written as soon as the exe's sha256 proof passes, before the bridge. Every deploy, and
+# every app launch, deletes leftover aside files first; one an old app still runs from stays, and that
+# never refuses a deploy. The release build carries the commit (OBSERVATORY_BUILD) so the app can tell
+# its build from the installed one.
+#
+# Sourced (`. scripts/deploy.sh`), it only defines its functions and runs nothing (the kit's
+# tests/station-scripts.test.sh calls install_one this way).
 #
 # Test hook: DEPLOY_GATE_CMD (one shell command, run with bash -c) replaces the slow gate, and is
-# honoured ONLY when --install-root and --bridge-dir both resolve under $HOME, not under /mnt/ (drvfs is
+# honored ONLY when --install-root and --bridge-dir both resolve under $HOME, not under /mnt/ (drvfs is
 # case-insensitive, so no string compare is safe there), and the bridge dir is not its real default.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib-shortcut.sh"
 . "$HERE/lib-install.sh"
-cd "$HERE/.."
-REPO="$(pwd)"
-
-DRY=0 ALLOW_UNLANDED=0 SHORTCUT=1 WOULD_REFUSE=0
-INSTALL_ROOT="" ROOT_FROM=""
-DEFAULT_BRIDGE_DIR="$HOME/.local/share/observatory/bin"
-BRIDGE_DIR="$DEFAULT_BRIDGE_DIR"
-SHORTCUT_DIR=""
+DRY="${DRY:-0}"
 
 die() { echo "DEPLOY REFUSED: $*" >&2; exit 1; }
 # recheck <phase>: what the gate passed must be what gets built and installed: same commit, still clean.
@@ -55,6 +61,94 @@ run() {
   if [ "$DRY" = 1 ]; then echo "[dry-run] $*"; else echo "+ $*"; "$@"; fi
 }
 
+# install_one <built> <dest dir> <dest name> [aside]: copy to .new, check the copy (exit status AND
+# sha256 against the build), and only then rename over the old one. Any failure removes .new and dies,
+# so the old installed copy is never replaced by a partial one. With `aside` (observatory.exe only): when
+# the rename fails because the old one is running, move it aside and try once more.
+install_one() {
+  local src="$1" dir="$2" name="$3" aside="${4:-}" a b err side
+  local new="$dir/$name.new"
+  run mkdir -p "$dir"
+  if [ "$DRY" = 1 ]; then
+    echo "[dry-run] cp -f $src $new   (must exit 0)"
+    echo "[dry-run] sha256 $src == sha256 $new   (before the rename)"
+    [ -n "$aside" ] && echo "[dry-run] delete leftover $dir/observatory.old-*.exe (one still in use stays)"
+    echo "[dry-run] mv -f $new $dir/$name"
+    [ -n "$aside" ] && echo "[dry-run] if that fails (the Station is open): mv $dir/$name aside to observatory.old-<old build>-<n>.exe, mv again, print RESTART TO UPDATE"
+    return 0
+  fi
+  echo "+ cp -f $src $new"
+  if ! cp -f "$src" "$new"; then
+    rm -f "$new"
+    die "copying $src to $new failed (disk full? permissions?). The old $dir/$name is untouched."
+  fi
+  a="$(sha256sum "$src" | cut -d' ' -f1)"
+  b="$(sha256sum "$new" | cut -d' ' -f1)"
+  echo "$b  copied    $new"
+  if [ "$a" != "$b" ]; then
+    rm -f "$new"
+    die "the copy $new does not match the build ($b != $a). The old $dir/$name is untouched."
+  fi
+  [ -n "$aside" ] && clean_aside "$dir" "$name"
+  echo "+ mv -f $new $dir/$name"
+  err="$(mv -f "$new" "$dir/$name" 2>&1)" && return 0
+  if [ -n "$aside" ] && [ -e "$dir/$name" ]; then
+    side="$(aside_name "$dir" "$name")"
+    echo "$name is in use ($err); moving it aside: + mv $dir/$name $side"
+    if mv "$dir/$name" "$side"; then
+      echo "+ mv -f $new $dir/$name"
+      if mv -f "$new" "$dir/$name"; then
+        echo "RESTART TO UPDATE: the open app keeps the old build until it restarts"
+        return 0
+      fi
+      echo "+ mv $side $dir/$name   (putting the old one back)"
+      if ! mv "$side" "$dir/$name"; then
+        # Nothing is at $dir/$name now. Keep BOTH files: the old build at $side, the checked new one at $new.
+        die "could not put the new $name in, nor move the old one back: there is NO $dir/$name now. The old build is at $side and the new build (sha256 checked) at $new. Close Orcastration Station, then: mv '$new' '$dir/$name'"
+      fi
+    fi
+  else
+    echo "$err" >&2
+  fi
+  rm -f "$new"
+  die "could not replace $dir/$name (is Orcastration Station running? close it and deploy again). The old copy is untouched."
+}
+
+# aside_name <dir> <name>: a fresh name for the running exe <name> (observatory.exe):
+# observatory.old-<its build, from VERSION.txt>-<n>.exe. Fresh, because an earlier aside file may still be
+# in use (a fixed name would then refuse this deploy).
+aside_name() {
+  local dir="$1" base="${2%.exe}" old n=1
+  old="$(head -n1 "$dir/VERSION.txt" 2>/dev/null | tr -d '\r' | sed -n 's/.*(\([^() ]*\))[[:space:]]*$/\1/p')"
+  old="${old:-unknown}"
+  while [ -e "$dir/$base.old-$old-$n.exe" ]; do n=$((n + 1)); done
+  echo "$dir/$base.old-$old-$n.exe"
+}
+
+# clean_aside <dir> <name>: delete leftover aside files of <name> (observatory.old-*.exe). One an old app
+# still runs from cannot be deleted and stays for the next deploy or launch. Never fails.
+clean_aside() {
+  local f gone=0 kept=0
+  for f in "$1/${2%.exe}".old-*.exe; do
+    [ -f "$f" ] || continue
+    if rm -f "$f" 2>/dev/null && [ ! -e "$f" ]; then gone=$((gone + 1)); else kept=$((kept + 1)); fi
+  done
+  [ $((gone + kept)) = 0 ] || echo "leftover aside files: $gone deleted, $kept still in use (kept)"
+  return 0
+}
+
+# Sourced: the functions above are all it defines.
+(return 0 2>/dev/null) && return 0
+
+cd "$HERE/.."
+REPO="$(pwd)"
+
+DRY=0 ALLOW_UNLANDED=0 SHORTCUT=1 WOULD_REFUSE=0
+INSTALL_ROOT="" ROOT_FROM=""
+DEFAULT_BRIDGE_DIR="$HOME/.local/share/observatory/bin"
+BRIDGE_DIR="$DEFAULT_BRIDGE_DIR"
+SHORTCUT_DIR=""
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1 ;;
@@ -63,7 +157,7 @@ while [ $# -gt 0 ]; do
     --bridge-dir) BRIDGE_DIR="${2:?--bridge-dir needs a dir}"; shift ;;
     --shortcut-dir) SHORTCUT_DIR="${2:?--shortcut-dir needs a dir}"; shift ;;
     --no-shortcut) SHORTCUT=0 ;;
-    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1' "$HERE/$(basename "${BASH_SOURCE[0]}")"; exit 0 ;;   # the header: every comment line after the shebang
     *) echo "unknown option: $1 (see --help)" >&2; exit 64 ;;
   esac
   shift
@@ -145,10 +239,7 @@ if [ -n "${DEPLOY_GATE_CMD:-}" ]; then
     hook_refusal="DEPLOY_GATE_CMD is a test hook and cannot replace the gate for the real bridge dir $DEFAULT_BRIDGE_DIR (pass --bridge-dir)"
   fi
 else
-  # The kit's gate-throttle.sh: this tree's own copy, else the repo root's, else none.
-  THROTTLE=scripts/gate-throttle.sh
-  [ -f "$THROTTLE" ] || THROTTLE="$(git rev-parse --show-toplevel)/scripts/gate-throttle.sh"
-  if [ -f "$THROTTLE" ]; then GATE=(bash "$THROTTLE" bash scripts/gate.sh --release); else GATE=(bash scripts/gate.sh --release); fi
+  GATE=(bash scripts/gate.sh --release)   # gate.sh queues itself (env.sh obs_queue)
   GATE_SHOWN="${GATE[*]}"
   hook_refusal=""
 fi
@@ -176,7 +267,8 @@ fi
 
 # ---------------------------------------------------------------- 3. release builds
 step "3. release builds"
-run cargo build --release --locked --target x86_64-pc-windows-gnu -p observatory-app
+# The app shows "restart to update" when VERSION.txt names another build than the one compiled in.
+run env OBSERVATORY_BUILD="$SHA" bash scripts/cargo-q.sh build --release --locked --target x86_64-pc-windows-gnu -p observatory-app
 [ "$DRY" = 1 ] || [ -f "$EXE_BUILT" ] || die "built exe not found at $EXE_BUILT"
 BRIDGE_BUILT=""
 if [ -d crates/bridge ]; then
@@ -190,7 +282,7 @@ for p in m["packages"]:
 ' | sed -n '1p;2p' | paste -sd' ')"
   read -r BRIDGE_PKG BRIDGE_BIN <<<"$BRIDGE_BIN"
   [ -n "${BRIDGE_BIN:-}" ] || die "crates/bridge exists but cargo reports no binary target in it"
-  run cargo build --release --locked -p "$BRIDGE_PKG" --bin "$BRIDGE_BIN"
+  run bash scripts/cargo-q.sh build --release --locked -p "$BRIDGE_PKG" --bin "$BRIDGE_BIN"
   BRIDGE_BUILT="$CARGO_TARGET_DIR/release/$BRIDGE_BIN"
   [ "$DRY" = 1 ] || [ -f "$BRIDGE_BUILT" ] || die "built bridge not found at $BRIDGE_BUILT"
 else
@@ -199,44 +291,7 @@ fi
 [ "$DRY" = 1 ] || echo "observatory.exe: $(stat -c %s "$EXE_BUILT") bytes"
 if [ "$DRY" = 1 ]; then echo "[dry-run] then re-check: tree still clean and HEAD still $SHA"; else recheck "the build"; fi
 
-# ---------------------------------------------------------------- 4. install (copy, then rename)
-# install_one <built> <dest dir> <dest name>: copy to .new, check the copy (exit status AND sha256
-# against the build), and only then rename over the old one. Any failure removes .new and dies, so the
-# old installed copy is never replaced by a partial one.
-install_one() {
-  local src="$1" dir="$2" name="$3" a b
-  local new="$dir/$name.new"
-  run mkdir -p "$dir"
-  if [ "$DRY" = 1 ]; then
-    echo "[dry-run] cp -f $src $new   (must exit 0)"
-    echo "[dry-run] sha256 $src == sha256 $new   (before the rename)"
-    echo "[dry-run] mv -f $new $dir/$name"
-    return
-  fi
-  echo "+ cp -f $src $new"
-  if ! cp -f "$src" "$new"; then
-    rm -f "$new"
-    die "copying $src to $new failed (disk full? permissions?). The old $dir/$name is untouched."
-  fi
-  a="$(sha256sum "$src" | cut -d' ' -f1)"
-  b="$(sha256sum "$new" | cut -d' ' -f1)"
-  echo "$b  copied    $new"
-  if [ "$a" != "$b" ]; then
-    rm -f "$new"
-    die "the copy $new does not match the build ($b != $a). The old $dir/$name is untouched."
-  fi
-  echo "+ mv -f $new $dir/$name"
-  if ! mv -f "$new" "$dir/$name"; then
-    rm -f "$new"
-    die "could not replace $dir/$name (is Orcastration Station running? close it and deploy again). The old copy is untouched."
-  fi
-}
-step "4. install"
-install_one "$EXE_BUILT" "$INSTALL_ROOT" observatory.exe
-[ -n "$BRIDGE_BUILT" ] && install_one "$BRIDGE_BUILT" "$BRIDGE_DIR" observatory-bridge
-
-# ---------------------------------------------------------------- 5. proof + VERSION.txt
-step "5. sha256 proof"
+# ---------------------------------------------------------------- 4. exe: install, proof, VERSION.txt
 verify() {
   if [ "$DRY" = 1 ]; then echo "[dry-run] sha256 $1 == sha256 $2"; return; fi
   local a b
@@ -249,9 +304,22 @@ verify() {
 }
 VERSION_TMP="$CARGO_TARGET_DIR/deploy-VERSION-$SHA.txt"
 [ "$DRY" = 1 ] || printf 'Orcastration Station %s (%s)\ndeployed %s\n\n' "$VERSION" "$SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$VERSION_TMP"
+step "4. install observatory.exe, sha256 proof, VERSION.txt"
+install_one "$EXE_BUILT" "$INSTALL_ROOT" observatory.exe aside
 verify "$EXE_BUILT" "$INSTALL_ROOT/observatory.exe"
-[ -n "$BRIDGE_BUILT" ] && verify "$BRIDGE_BUILT" "$BRIDGE_DIR/observatory-bridge"
+# At once, before the bridge: if a later step dies, the new exe still finds its own build in VERSION.txt
+# (a stale one would show "restart to update" on every launch).
 run cp -f "$VERSION_TMP" "$INSTALL_ROOT/VERSION.txt"
+
+# ---------------------------------------------------------------- 5. bridge: install, proof
+step "5. install the bridge, sha256 proof"
+if [ -n "$BRIDGE_BUILT" ]; then
+  install_one "$BRIDGE_BUILT" "$BRIDGE_DIR" observatory-bridge
+  verify "$BRIDGE_BUILT" "$BRIDGE_DIR/observatory-bridge"
+  run cp -f "$VERSION_TMP" "$INSTALL_ROOT/VERSION.txt"
+else
+  echo "no bridge built"
+fi
 
 # ---------------------------------------------------------------- 6. desktop shortcut (idempotent)
 step "6. shortcut"

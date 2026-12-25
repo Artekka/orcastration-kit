@@ -10,7 +10,7 @@
 # (default `.work`; relative = inside the main checkout; absolute and ~/ as written; a <placeholder> = the default); env KIT_WORK_ROOT first.
 # The runtime state (gate slots, job slots, holds) is NOT here: it stays in ~/.orcastration-kit (lib-kit-home.sh), counted across projects.
 # work_find: the new path when it exists, else the OLD scratch path of the row or seat (read fallback while rows in flight live there),
-# else the new path. No caller uses this file yet (ORCA340-2423 R1): a project that does nothing behaves as before.
+# else the new path. No caller uses this file yet (work folder row, R1): a project that does nothing behaves as before.
 #
 # Exit status: 0 ok · 64 a refused name, a refused length or a bad call (one line on stderr) · 1 no git repository here.
 

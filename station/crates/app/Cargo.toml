@@ -15,9 +15,23 @@ pulldown-cmark = { workspace = true }
 observatory-core = { path = "../core" }
 chrono = { workspace = true }
 image = { workspace = true }
+gltf = { workspace = true }
 base64 = { workspace = true }
 serde_json = { workspace = true }
 webbrowser = { workspace = true }
+
+# Machine numbers for the Performance view, Windows only: windows-sys is already in the Windows build
+# through eframe (same version), so only binding features are added, no new crate.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_Performance",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 egui_kittest = { workspace = true }

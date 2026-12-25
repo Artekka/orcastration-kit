@@ -9,7 +9,7 @@ table and compares stdout, stderr and the exit status). A hook loads it by path 
 
 <root> = the MAIN checkout (git's common dir, the same from a linked tree) + `work_root:` of docs/orchestration/ORCHESTRATION.md
 (default `.work`); env KIT_WORK_ROOT first. Nothing here makes a folder except `make_dir` (the command's --make flag). Used by no
-hook yet (ORCA340-2423 R1). Errors raise WorkPathError(status, line): status 64 = refused name, length or bad call; 1 = no git repo.
+hook yet (work folder row, R1). Errors raise WorkPathError(status, line): status 64 = refused name, length or bad call; 1 = no git repo.
 """
 import os
 import re

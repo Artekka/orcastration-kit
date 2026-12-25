@@ -8,13 +8,15 @@ use egui::{Key, Theme, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use observatory_app::images::{ImageCache, RECHECK, THUMB_MAX_H};
-use observatory_app::model::{Agent, ChatItem, Image, ImageSrc, Project, Role, Status, ViewModel};
+use observatory_app::model::{
+    Agent, ChatItem, Image, ImageSrc, Project, Role, Sent, Status, ViewModel,
+};
 use observatory_app::{Clock, ObservatoryApp};
 
 const NOW: i64 = 1_795_000_000;
 
 fn dir() -> PathBuf {
-    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("v1-7-images");
+    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("tmp-images");
     std::fs::create_dir_all(&d).unwrap();
     d
 }
@@ -104,6 +106,7 @@ fn model() -> ViewModel {
             output: Some("[image]".into()),
             is_error: false,
             images: vec![file(&wide, "/home/user/shots/wide.png")],
+            sent: None,
         },
         ChatItem::ToolCall {
             summary: "Ran make-shots".into(),
@@ -111,6 +114,7 @@ fn model() -> ViewModel {
             output: None,
             is_error: false,
             images: batch,
+            sent: None,
         },
         // A Read of a file that is gone keeps its "image unavailable" placeholder (a Bash card
         // would show nothing for it).
@@ -124,6 +128,7 @@ fn model() -> ViewModel {
                 "gone.png",
                 Some("/nonexistent/shots/gone.png"),
             )],
+            sent: None,
         },
         ChatItem::User {
             text: String::new(),
@@ -143,7 +148,10 @@ fn model() -> ViewModel {
                 turn_started: None,
                 items,
                 pages: vec![],
+                sent: vec![],
                 target: Default::default(),
+                question: None,
+                question_pictures: Vec::new(),
             }],
             gallery: None,
         }],
@@ -333,7 +341,7 @@ fn right_aligned_row_keeps_reading_order() {
     assert!(pasted.right() <= b.left() + 0.5, "{pasted:?} then {b:?}");
 }
 
-/// Human ruling: a file named only in a shell command renders NOTHING when it is missing
+/// A file named only in a shell command renders NOTHING when it is missing
 /// and does not count toward "+N more"; a Read's missing file keeps its placeholder.
 fn bash_model() -> ViewModel {
     let ok = picture("bash-ok.png", 120, 80, [255, 200, 0]);
@@ -363,6 +371,7 @@ fn bash_model() -> ViewModel {
             output: None,
             is_error: false,
             images, // 8 refs: 6 present, 2 missing
+            sent: None,
         },
         ChatItem::ToolCall {
             summary: "Ran rm".into(),
@@ -373,6 +382,7 @@ fn bash_model() -> ViewModel {
                 "/nonexistent/bash/only.png",
                 "/nonexistent/bash/only.png",
             )],
+            sent: None,
         },
         ChatItem::ToolCall {
             summary: "Read gone.png".into(),
@@ -384,6 +394,7 @@ fn bash_model() -> ViewModel {
                 "gone.png",
                 Some("/nonexistent/read/gone.png"),
             )],
+            sent: None,
         },
     ];
     vm
@@ -424,6 +435,7 @@ fn bash_file_written_after_the_call_appears() {
             hide_if_missing: true,
             ..file(&real, "/home/user/out/later.png")
         }],
+        sent: None,
     }];
     let mut h = harness_for(vm, [1180.0, 900.0]);
     assert_eq!(count(&h, "later.png"), 0, "not there yet: nothing drawn");
@@ -464,6 +476,7 @@ fn idle_with_file(real: &str) -> ViewModel {
             hide_if_missing: true,
             ..file(real, "/home/user/out/later.png")
         }],
+        sent: None,
     }];
     vm
 }
@@ -512,4 +525,111 @@ fn idle_window_shows_a_file_written_later_within_the_recheck() {
     h.step();
     h.get_by_label("image later.png");
     let _ = std::fs::remove_file(&p);
+}
+
+/// A `SendUserFile` call: caption, two pictures (one gone) and a non-image file, as the live
+/// mapping gives them (sent pictures are never hidden when missing).
+fn sent_model() -> (ViewModel, String) {
+    let front = picture("sent-front.png", 240, 160, [255, 90, 90]);
+    let side = picture("sent-side.png", 160, 240, [90, 255, 90]);
+    let mut vm = model();
+    vm.projects[0].agents[0].items = vec![ChatItem::ToolCall {
+        summary: "Sent 4 files".into(),
+        input: "{\"files\": [\"INPUT-MARKER\"]}".into(),
+        output: Some("4 file(s) delivered to user.".into()),
+        is_error: false,
+        images: vec![
+            file(&front, "/home/user/proj/front.png"),
+            file(&side, "/home/user/proj/side.png"),
+            img(
+                ImageSrc::File("/nonexistent/proj/gone.png".into()),
+                "gone.png",
+                Some("/nonexistent/proj/gone.png"),
+            ),
+        ],
+        sent: Some(Sent {
+            caption: Some("Front and side, plus the notes.".into()),
+            others: vec!["/home/user/proj/notes.md".into()],
+        }),
+    }];
+    (vm, front)
+}
+
+#[test]
+fn sent_files_show_caption_pictures_and_names_without_unfolding() {
+    let (vm, _) = sent_model();
+    let h = harness_for(vm, [1180.0, 900.0]);
+    assert!(
+        h.query_by_label_contains("INPUT-MARKER").is_none(),
+        "the call stays folded"
+    );
+    let caption = h.get_by_label("Front and side, plus the notes.").rect();
+    let front = h.get_by_label("image front.png").rect();
+    let side = h.get_by_label("image side.png").rect();
+    assert!(
+        caption.bottom() <= front.top(),
+        "caption above the pictures"
+    );
+    assert!(front.left() < side.left(), "in the order sent");
+    h.get_by_label("image unavailable /nonexistent/proj/gone.png");
+    h.get_by_label("file notes.md");
+}
+
+#[test]
+fn sent_picture_click_opens_the_viewer() {
+    let (vm, front) = sent_model();
+    let mut h = harness_for(vm, [1180.0, 900.0]);
+    h.get_by_label("image front.png").click();
+    h.run();
+    let open = h.state().images.open.clone().expect("viewer open");
+    assert_eq!(open.src, ImageSrc::File(front));
+    assert!(h.state().images.resident().1, "full size held while open");
+    h.get_by_label("/home/user/proj/front.png");
+}
+
+/// A reply naming two pictures by path: one on disk, one gone (marked like the live mapping marks
+/// every reply picture: nothing when missing).
+fn reply_model() -> (ViewModel, String) {
+    let shot = picture("reply-shot.png", 200, 120, [120, 120, 255]);
+    let mut vm = model();
+    vm.projects[0].agents[0].items = vec![ChatItem::Assistant {
+        markdown: "The render is at `/home/user/proj/shot.png`; the old one was deleted.".into(),
+        images: vec![
+            Image {
+                hide_if_missing: true,
+                ..file(&shot, "/home/user/proj/shot.png")
+            },
+            Image {
+                hide_if_missing: true,
+                ..img(
+                    ImageSrc::File("/nonexistent/proj/old.png".into()),
+                    "old.png",
+                    Some("/nonexistent/proj/old.png"),
+                )
+            },
+        ],
+    }];
+    (vm, shot)
+}
+
+#[test]
+fn reply_pictures_show_under_the_reply_and_missing_ones_render_nothing() {
+    let (vm, _) = reply_model();
+    let h = harness_for(vm, [1180.0, 900.0]);
+    let text = h.get_by_label_contains("the old one was deleted").rect();
+    let shot = h.get_by_label("image shot.png").rect();
+    assert!(text.bottom() <= shot.top(), "under the reply");
+    assert_eq!(count(&h, "old.png"), 0, "a missing picture shows nothing");
+    assert_eq!(count(&h, "image unavailable"), 0);
+}
+
+#[test]
+fn reply_picture_click_opens_the_viewer() {
+    let (vm, shot) = reply_model();
+    let mut h = harness_for(vm, [1180.0, 900.0]);
+    h.get_by_label("image shot.png").click();
+    h.run();
+    let open = h.state().images.open.clone().expect("viewer open");
+    assert_eq!(open.src, ImageSrc::File(shot));
+    h.get_by_label("/home/user/proj/shot.png");
 }

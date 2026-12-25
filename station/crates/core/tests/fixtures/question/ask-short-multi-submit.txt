@@ -1,0 +1,14 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mAsk [0m[38;5;248m· [39mColors
+
+  Which colors should the kite have?
+  [38;5;248m↑ 4. [39m[ ] +2 more options
+           [38;5;248ma label that only reads like the hint
+    5. [39m[ ] [38;5;248mType something else
+  [38;5;153m❯    [1mSubmit
+  [0m[38;5;248m+3 more options
+  ↑/↓ to navigate · enter to confirm · esc to cancel
+[38;5;244m─────────────────────────────────────────────────────────────────────────────────── demo-picker-w2 ─

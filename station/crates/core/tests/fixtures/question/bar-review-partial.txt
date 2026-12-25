@@ -1,0 +1,17 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway
+❯ 1. a prompt echo that looks like a row
+
+[49m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ One  ☒ Two  ☐ Three [38;5;16m[48;5;153m ✔ Submit [38;5;246m[49m →
+
+[1m[39mReview your answers
+
+[0m[38;5;220m⚠[39m [38;5;220mSome questions are unanswered[39m                                                                                                                                            
+                                                                                                                                                                           
+ [2m│[0m ● Should the list keep its current sort order when the window is resized very narrow and the side panel folds away under the main view area (part one)?                 
+   [38;5;114m→ Reset[39m                                                
+ ● Short plain question?                                                                                                                                                   
+   [38;5;114m→ my own words here[39m           
+
+[38;5;153m❯[39m [38;5;246m1. [38;5;153mSubmit answers[39m                                                                     
+  [38;5;246m2. [39mCancel

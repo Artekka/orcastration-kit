@@ -2,8 +2,9 @@
 //!
 //! [`LiveState::apply`] takes one frame and says whether anything the window shows changed; the
 //! reader thread ([`crate::bridge`]) repaints only then. [`LiveState::view_model`] groups the held
-//! sessions into threads by core's rule (same project + agent name, oldest session first, a
-//! restart divider before each later session) and maps every core kind to an app item.
+//! sessions into threads by core's rule (same project + agent name, in
+//! [`Thread::sort_sessions`] order: the most recently active session last, a restart divider
+//! before each later session) and maps every core kind to an app item.
 //!
 //! | core | app |
 //! |---|---|
@@ -11,17 +12,20 @@
 //! | `SlashCommand { name, args }` | `User { text: "/name args" }` |
 //! | `AgentMessage { from, body, task_id }` | `AgentMessage { from, body }` (`subagent <id>` when a task id) |
 //! | `Notice { notice, summary, body }` (every `NoticeKind`) | `Notice { summary, body }` |
-//! | `AssistantText { text }` | `Assistant { markdown: text }` |
+//! | `AssistantText { text, images }` | `Assistant { markdown: text, images }` (every image hide-if-missing) |
 //! | `Thinking { text }` | `Thinking { text }` |
 //! | `ToolCall(c)` | `ToolCall { summary, input, output: result.text, is_error: result.is_error, images }` (+ "… (cut)" when truncated) |
 //! | thread `Restart { at_ms }` | `Restart { at_label }` (local time: "HH:MM" today, "Mon DD HH:MM" else) |
 //! | `Liveness::Gone` | `Status::Gone` (dimmed) |
 //! | `Liveness::NeedsYou` | `Status::NeedsYou` |
 //! | `Activity::Working` (not gone) | `Status::Working` + `turn_started` |
+//! | `Activity::Idle` (not gone) + `status.background` | `Status::Background` ("background task") |
 //! | `Activity::Idle` (not gone) | `Status::Idle` |
 //! | `Frame::Gallery { project, total, items }` | `Project.gallery` (replaced whole; a project with a gallery is listed even with no agents) |
-//! | newest non-gone session with `status.tmux` | `Agent.target = Tmux { session_id }` (else `NotInTmux` / `NoLiveSession`) |
+//! | most recently active non-gone session with `status.tmux` | `Agent.target = Tmux { session_id }` (else `NotInTmux` / `NoLiveSession`) |
 //! | `Frame::SendResult { id, result }` | held in [`LiveState::replies`] for the prompt box (not in the model) |
+//! | `Frame::AnswerResult { id, result }` | held in [`LiveState::answer_replies`] for the question card |
+//! | `Frame::Perf { agents }` | held in [`LiveState::perf`] for the Performance view (not in the model) |
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -32,7 +36,7 @@ use observatory_core::{
 };
 
 use crate::model::{
-    Agent, ChatItem, Gallery, GalleryImage, Image, Project, Role, Status, Target, ViewModel,
+    Agent, ChatItem, Gallery, GalleryImage, Image, Project, Role, Sent, Status, Target, ViewModel,
 };
 
 /// How to turn a session's image references into paths this process can open.
@@ -131,6 +135,13 @@ pub struct LiveState {
     pub note: Option<String>,
     /// Answers to this run's sends, by request id (taken by the prompt box).
     pub replies: BTreeMap<u64, SendResult>,
+    /// Answers to this run's question answers, by request id (taken by the question card).
+    pub answer_replies: BTreeMap<u64, observatory_core::question::AnswerResult>,
+    /// The bridge's latest `perf` frame; cleared when the view stops asking.
+    pub perf: Option<Vec<wire::AgentUsage>>,
+    /// The view asked for `perf` frames (`perf on` sent, no `perf off` since): one arriving
+    /// while this is false is late and dropped, so old numbers never flash on the next open.
+    pub perf_wanted: bool,
 }
 
 impl LiveState {
@@ -147,16 +158,23 @@ impl LiveState {
             note,
         } = frame
         {
+            self.refused = (protocol != PROTOCOL).then_some(protocol);
+            if self.refused.is_some() {
+                // A bridge this app cannot read: keep the last view.
+                self.greeted = true;
+                return true;
+            }
             let had = !self.sessions.is_empty() || !self.galleries.is_empty() || !self.greeted;
             self.sessions.clear();
             self.galleries.clear();
             self.replies.clear();
+            self.answer_replies.clear();
+            self.perf = None;
             self.greeted = true;
             self.distro = distro;
             self.seats = seats;
             self.note = note;
-            self.refused = (protocol != PROTOCOL).then_some(protocol);
-            return had || self.refused.is_some();
+            return had;
         }
         if self.refused.is_some() {
             return false;
@@ -223,7 +241,39 @@ impl LiveState {
                 self.replies.insert(id, result);
                 true
             }
+            Frame::AnswerResult { id, result } => {
+                self.answer_replies.insert(id, result);
+                true
+            }
+            // Read straight from here by the Performance view, which repaints itself: the
+            // sidebar and chat model need no rebuild for it.
+            Frame::Perf { agents } => {
+                if self.perf_wanted {
+                    self.perf = Some(agents);
+                }
+                false
+            }
         }
+    }
+
+    /// The project and sidebar name of the agent whose session is `session_id`.
+    pub fn name_of(&self, session_id: &str) -> Option<(String, String)> {
+        let (project, s) = self.sessions.get(session_id)?;
+        let key = ThreadKey {
+            project: project.clone(),
+            agent: s
+                .meta
+                .agent_name
+                .clone()
+                .unwrap_or_else(|| format!("session:{}", s.meta.session_id)),
+        };
+        Some((project.clone(), display_name(&key, Some(s))))
+    }
+
+    /// The Performance view's agent lines from the latest `perf` frame (`None` before one).
+    pub fn perf_rows(&self) -> Option<Vec<crate::perf::ProjectRows>> {
+        let agents = self.perf.as_ref()?;
+        Some(crate::perf::group(agents, |sid| self.name_of(sid)))
     }
 
     /// Parse and apply one line. A bad line or an unknown frame is skipped (false).
@@ -262,11 +312,8 @@ impl LiveState {
         }
         let mut projects: Vec<Project> = Vec::new();
         for (key, mut t) in threads {
-            // Core's thread order: first activity, then session id.
-            t.sessions.sort_by(|a, b| {
-                (a.meta.first_activity_ms, &a.meta.session_id)
-                    .cmp(&(b.meta.first_activity_ms, &b.meta.session_id))
-            });
+            // Core's one thread order (last activity), never a copy of its key here.
+            t.sort_sessions();
             let agent = map_thread(&key, &t, seats, now, offsets, self.distro.as_deref());
             match projects.last_mut() {
                 Some(p) if p.name == key.project => p.agents.push(agent),
@@ -322,6 +369,7 @@ pub fn map_gallery(
                 image: Image::from_ref(
                     &session::ImageRef::File {
                         path: it.path.clone(),
+                        real: it.real.clone(),
                     },
                     None,
                     distro,
@@ -378,6 +426,7 @@ pub fn map_status(st: &session::Status) -> Status {
         (Liveness::Gone, _) => Status::Gone,
         (Liveness::NeedsYou, _) => Status::NeedsYou,
         (_, Activity::Working) => Status::Working,
+        (_, Activity::Idle) if st.background => Status::Background,
         (_, Activity::Idle) => Status::Idle,
     }
 }
@@ -391,12 +440,16 @@ fn map_thread(
     distro: Option<&str>,
 ) -> Agent {
     let latest = t.latest();
+    // Status, model and permission mode come from the live session when there is one.
+    let current = t.current();
     let st = t.status();
     let status = map_status(&st);
     let name = display_name(key, latest);
     // Entries are the sessions' items in order with a restart divider between sessions, so the
     // divider count says which session (and log) an item came from.
     let mut session = 0;
+    // The pictures each item gave the human, for the panel's Sent tab.
+    let mut sent: Vec<Vec<crate::model::SentPicture>> = Vec::new();
     let items = t
         .entries()
         .into_iter()
@@ -416,28 +469,82 @@ fn map_thread(
                     distro,
                     windows: cfg!(windows),
                 };
-                map_item(i.kind, &ctx)
+                let item = map_item(i.kind, &ctx);
+                let time = i.timestamp_ms.map(|ms| ms.div_euclid(1000));
+                let given = crate::sent::of_item(&item, time);
+                if !given.is_empty() {
+                    sent.push(given);
+                }
+                item
             }
         })
         .collect();
     Agent {
         role: seats.role(&name, &[]),
+        question: question_of(t),
+        question_pictures: question_pictures_of(t, distro),
         name,
         status,
         last_activity: t.last_activity_ms().map(|ms| ms.div_euclid(1000)),
-        model: latest.and_then(|s| s.meta.model.clone()),
-        permission_mode: latest.and_then(|s| s.meta.permission_mode.clone()),
+        model: current.and_then(|s| s.meta.model.clone()),
+        permission_mode: current.and_then(|s| s.meta.permission_mode.clone()),
         turn_started: match status {
             Status::Working => st.working_since_ms.map(|ms| ms.div_euclid(1000)),
             _ => None,
         },
         items,
         pages: crate::pages::from_sessions(&t.sessions),
+        sent: crate::sent::newest_first(sent),
         target: target_of(t),
     }
 }
 
-/// Where a thread's prompt box sends: its newest live session that runs in tmux.
+/// The question the prompt box's target session shows, if any.
+pub fn question_of(t: &Thread) -> Option<observatory_core::question::Question> {
+    asking(t).and_then(|s| s.status.question.as_deref().cloned())
+}
+
+/// The session whose question the card shows: the prompt box's target, waiting on the human.
+fn asking(t: &Thread) -> Option<&Session> {
+    let Target::Tmux { session_id } = target_of(t) else {
+        return None;
+    };
+    t.sessions
+        .iter()
+        .find(|s| s.meta.session_id == session_id && s.status.liveness == Liveness::NeedsYou)
+        .filter(|s| s.status.question.is_some())
+}
+
+/// The pictures the open question is about, from its own session's items. A file
+/// that is missing renders nothing (an embedded image read back from the log stays visible).
+pub fn question_pictures_of(
+    t: &Thread,
+    distro: Option<&str>,
+) -> Vec<crate::model::QuestionPicture> {
+    let Some(s) = asking(t) else {
+        return Vec::new();
+    };
+    let ctx = PathCtx {
+        log_path: s.meta.log_path.as_deref(),
+        distro,
+        windows: cfg!(windows),
+    };
+    observatory_core::question_pictures::question_pictures(&s.items)
+        .into_iter()
+        .map(|p| {
+            let im = Image::from_ref(&p.image, ctx.log_path, ctx.distro, ctx.windows);
+            crate::model::QuestionPicture {
+                image: Image {
+                    hide_if_missing: matches!(p.image, session::ImageRef::File { .. }),
+                    ..im
+                },
+                folder: p.folder,
+            }
+        })
+        .collect()
+}
+
+/// Where a thread's prompt box sends: its most recently active live session that runs in tmux.
 pub fn target_of(t: &Thread) -> Target {
     let live: Vec<&Session> = t
         .sessions
@@ -487,7 +594,18 @@ pub fn map_item(kind: ItemKind, ctx: &PathCtx) -> ChatItem {
             body,
         },
         ItemKind::Notice { summary, body, .. } => ChatItem::Notice { summary, body },
-        ItemKind::AssistantText { text, .. } => ChatItem::Assistant { markdown: text },
+        ItemKind::AssistantText { text, images, .. } => ChatItem::Assistant {
+            markdown: text,
+            // Named in prose, often a file made later or deleted since: nothing when missing.
+            images: ctx
+                .images(&images)
+                .into_iter()
+                .map(|im| Image {
+                    hide_if_missing: true,
+                    ..im
+                })
+                .collect(),
+        },
         ItemKind::Thinking { text, .. } => ChatItem::Thinking { text },
         ItemKind::ToolCall(c) => {
             let input = if c.input_truncated {
@@ -521,6 +639,10 @@ pub fn map_item(kind: ItemKind, ctx: &PathCtx) -> ChatItem {
                     }
                     images
                 },
+                sent: c.sent.map(|s| Sent {
+                    caption: s.caption,
+                    others: s.others,
+                }),
             }
         }
     }

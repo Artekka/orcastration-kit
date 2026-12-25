@@ -30,9 +30,13 @@ fn model() -> ViewModel {
                 turn_started: None,
                 items: vec![ChatItem::Assistant {
                     markdown: CHAT.into(),
+                    images: Vec::new(),
                 }],
                 pages: vec![],
+                sent: vec![],
                 target: Default::default(),
+                question: None,
+                question_pictures: Vec::new(),
             }],
             gallery: None,
         }],

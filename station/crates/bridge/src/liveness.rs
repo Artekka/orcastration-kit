@@ -7,7 +7,16 @@
 //!    reused is ignored. Only `*.json` is read; the `*.key` files beside them are never opened.
 //! 2. Fallback for a `claude` process with no live registry entry: `--name <Name>` from its
 //!    command line plus its cwd (`/proc/<pid>/cwd`, the launch dir) → project. The newest
-//!    session of thread (project, Name) counts as running.
+//!    session of thread (project, Name) counts as running: the most recently active one, the
+//!    one the thread order puts last (`observatory_core::thread::session_order`).
+//!    Two clock-free refinements: a process started with `--resume <id>` (`--resume=<id>`,
+//!    `-r <id>`, as `claude --resume` starts it) marks exactly that session when it is one of the
+//!    project's, with no guess; and a session source 1 already marks is never the guess.
+//!    Known limit: a fallback process with no resume id guesses the most recently active session
+//!    of its name that no registry entry marks; if that session's process has exited, or another
+//!    fallback process runs it, the process's own (less recently active) session reads Gone.
+//!    Start TIMES cannot tell them apart here: the tick clock trails wall time by 5–9 % of a
+//!    process's age on WSL (measured).
 //!
 //! **Rule.** A session is `Running` when source 1 names its id or source 2 picks it; every other
 //! session is `Gone`. A registry entry whose `status` is `waiting` makes its session `NeedsYou`
@@ -19,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::fsro;
+use observatory_core::thread::session_order;
 use observatory_core::{Liveness, ProjectSpec, Session, project_for_slug, slugify};
 
 /// One running Claude Code process, as far as we can tell.
@@ -36,6 +46,12 @@ pub struct LiveProc {
     pub tmux: Option<String>,
     /// Registry `waitingFor` (what the open question or dialog is) while `status` is `waiting`.
     pub waiting_for: Option<String>,
+    /// The command line (`/proc/<pid>/cmdline`) of a process-list entry, to see which session it
+    /// resumes ([`LiveProc::resume_id`]); empty for a registry entry.
+    pub argv: Vec<String>,
+    /// Registry `statusUpdatedAt` (Unix ms): changes at every status flip, so it tells one open
+    /// question from the next ([`observatory_core::question::fingerprint`]).
+    pub status_updated_at: Option<u64>,
 }
 
 impl LiveProc {
@@ -69,6 +85,35 @@ impl LiveProc {
             )),
         }
     }
+
+    /// The turn is over but a background command it started still runs (registry `shell`; the
+    /// pane footer says "1 shell").
+    pub fn is_background(&self) -> bool {
+        self.status.as_deref() == Some("shell")
+    }
+
+    /// Waiting on a question (Claude Code's picker), not a dialog or permission prompt.
+    pub fn is_asking(&self) -> bool {
+        self.is_waiting() && self.waiting_for.as_deref() == Some(INPUT_NEEDED)
+    }
+
+    /// The session id it was started to resume: `--resume <id>`, `--resume=<id>` or `-r <id>`
+    /// (`None` for `--resume` with no id, which opens a picker, and for `--continue`).
+    pub fn resume_id(&self) -> Option<&str> {
+        let mut it = self.argv.iter().skip(1);
+        while let Some(a) = it.next() {
+            if a == "--resume" || a == "-r" {
+                return it
+                    .next()
+                    .map(String::as_str)
+                    .filter(|v| !v.starts_with('-'));
+            }
+            if let Some(v) = a.strip_prefix("--resume=") {
+                return Some(v).filter(|v| !v.is_empty());
+            }
+        }
+        None
+    }
 }
 
 /// Registry statuses a send may type into. `idle`: the prompt is open. `busy`: a turn runs and
@@ -79,6 +124,9 @@ pub const SENDABLE: &[&str] = &["idle", "busy", "shell"];
 
 const NO_STATUS: &str = "Claude Code gives no status for this agent, so a question or a dialog \
                          may be open in its terminal. Check it there first.";
+
+/// Registry `waitingFor` while a question picker is open (dialogs say "dialog open").
+pub const INPUT_NEEDED: &str = "input needed";
 
 #[cfg(target_os = "linux")]
 #[derive(Debug, serde::Deserialize)]
@@ -92,6 +140,7 @@ struct RegEntry {
     status: Option<String>,
     tmux: Option<String>,
     waiting_for: Option<String>,
+    status_updated_at: Option<u64>,
 }
 
 /// Registry files to read: `*.json` directly in `dir`. Never a `*.key` (or anything else).
@@ -99,6 +148,15 @@ pub fn registry_files(dir: &Path) -> Vec<PathBuf> {
     fsro::list_dir(dir)
         .into_iter()
         .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect()
+}
+
+/// The arguments of a NUL-separated `/proc/<pid>/cmdline`.
+pub fn split_cmdline(cmdline: &[u8]) -> Vec<String> {
+    cmdline
+        .split(|&b| b == 0)
+        .filter(|a| !a.is_empty())
+        .map(|a| String::from_utf8_lossy(a).into_owned())
         .collect()
 }
 
@@ -184,6 +242,8 @@ pub fn scan(claude_dir: &Path) -> Option<Vec<LiveProc>> {
             status: e.status,
             tmux: e.tmux,
             waiting_for: e.waiting_for,
+            argv: Vec::new(),
+            status_updated_at: e.status_updated_at,
         });
     }
     for p in fsro::list_dir(proc_dir) {
@@ -193,8 +253,10 @@ pub fn scan(claude_dir: &Path) -> Option<Vec<LiveProc>> {
         if covered.contains(&pid) {
             continue;
         }
-        let Some(Some(name)) = fsro::read_bytes(&p.join("cmdline")).and_then(|c| claude_name(&c))
-        else {
+        let Some(cmdline) = fsro::read_bytes(&p.join("cmdline")) else {
+            continue;
+        };
+        let Some(Some(name)) = claude_name(&cmdline) else {
             continue;
         };
         out.push(LiveProc {
@@ -205,6 +267,8 @@ pub fn scan(claude_dir: &Path) -> Option<Vec<LiveProc>> {
             status: None,
             tmux: None,
             waiting_for: None,
+            argv: split_cmdline(&cmdline),
+            status_updated_at: None,
         });
     }
     Some(out)
@@ -224,10 +288,11 @@ pub fn assign<'a>(
     specs: &[ProjectSpec],
 ) -> HashMap<String, Liveness> {
     let sessions: Vec<(&str, &Session)> = sessions.into_iter().collect();
-    let mut running: HashSet<&str> = procs
+    let registry: HashSet<&str> = procs
         .iter()
         .filter_map(|p| p.session_id.as_deref())
         .collect();
+    let mut running = registry.clone();
     let waiting: HashSet<&str> = procs
         .iter()
         .filter(|p| p.is_waiting())
@@ -240,15 +305,25 @@ pub fn assign<'a>(
         let Some(project) = project_for_slug(&slugify(cwd), specs) else {
             continue;
         };
+        // Resumed by id: exactly that session, when it is one of this project's.
+        if let Some(id) = p.resume_id()
+            && let Some((_, s)) = sessions
+                .iter()
+                .find(|(pr, s)| *pr == project.name && s.meta.session_id == id)
+        {
+            running.insert(&s.meta.session_id);
+            continue;
+        }
+        // Else the session the thread order puts last (the most recently active one),
+        // never one a registry entry already marks.
         let newest = sessions
             .iter()
             .filter(|(pr, s)| {
-                *pr == project.name && s.meta.agent_name.as_deref() == Some(name.as_str())
+                *pr == project.name
+                    && s.meta.agent_name.as_deref() == Some(name.as_str())
+                    && !registry.contains(s.meta.session_id.as_str())
             })
-            .max_by(|a, b| {
-                (a.1.meta.first_activity_ms, &a.1.meta.session_id)
-                    .cmp(&(b.1.meta.first_activity_ms, &b.1.meta.session_id))
-            });
+            .max_by(|a, b| session_order(a.1, b.1));
         if let Some((_, s)) = newest {
             running.insert(&s.meta.session_id);
         }
@@ -284,6 +359,210 @@ mod tests {
         assert_eq!(stat_ppid(&stat), Some(4), "field 4 is the parent pid");
         assert_eq!(stat_ppid("1 (x) S 99 1 1"), Some(99));
         assert_eq!(stat_ppid("garbage"), None);
+    }
+
+    fn session(id: &str, name: &str, first_min: i64, last_min: i64) -> Session {
+        let mut s = Session::default();
+        s.meta.session_id = id.into();
+        s.meta.agent_name = Some(name.into());
+        s.meta.first_activity_ms = Some(first_min * 60_000);
+        s.meta.last_activity_ms = Some(last_min * 60_000);
+        s
+    }
+
+    /// A process with no registry entry (fallback by `--name` + cwd) marks the session the
+    /// thread order puts last: the most recently ACTIVE one, not the one that started last.
+    /// Case: a short stray started and ended inside a long session.
+    #[test]
+    fn fallback_marks_the_most_recently_active_session() {
+        let specs = vec![ProjectSpec {
+            name: "proj".into(),
+            root: "/home/u/proj".into(),
+            worktree_roots: vec![],
+            gallery: vec![],
+            exact: false,
+        }];
+        let long = session("long", "Ada", 0, 120);
+        let stray = session("stray", "Ada", 30, 35);
+        let other = session("other", "Bob", 200, 300); // another name: never picked
+        let procs = vec![LiveProc {
+            pid: 7,
+            name: Some("Ada".into()),
+            cwd: Some("/home/u/proj".into()),
+            ..Default::default()
+        }];
+        let sessions = [("proj", &stray), ("proj", &long), ("proj", &other)];
+        let got = assign(sessions.iter().copied(), &procs, &specs);
+        assert_eq!(got["long"], Liveness::Running, "{got:?}");
+        assert_eq!(got["stray"], Liveness::Gone, "{got:?}");
+        assert_eq!(got["other"], Liveness::Gone, "{got:?}");
+
+        // The pick agrees with the thread order (core's one rule) for the same sessions.
+        let mut t = observatory_core::Thread {
+            sessions: vec![long.clone(), stray.clone()],
+        };
+        t.sort_sessions();
+        assert_eq!(t.latest().map(|s| s.meta.session_id.as_str()), Some("long"));
+    }
+
+    fn specs() -> Vec<ProjectSpec> {
+        vec![ProjectSpec {
+            name: "proj".into(),
+            root: "/home/u/proj".into(),
+            worktree_roots: vec![],
+            gallery: vec![],
+            exact: false,
+        }]
+    }
+
+    /// A fallback process (no registry entry) named Ada in proj, with this command line.
+    fn fallback(pid: u32, argv: &[&str]) -> LiveProc {
+        LiveProc {
+            pid,
+            name: Some("Ada".into()),
+            cwd: Some("/home/u/proj".into()),
+            argv: argv.iter().map(|a| a.to_string()).collect(),
+            ..Default::default()
+        }
+    }
+
+    const ADA: &[&str] = &["claude", "--name", "Ada"];
+
+    /// An older session outlives a newer one whose process has a registry entry. The
+    /// fallback process must not pick the session the registry already marks (it would leave its
+    /// own older session Gone).
+    #[test]
+    fn fallback_skips_a_session_the_registry_marks_running() {
+        let old = session("old", "Ada", 0, 100);
+        let new = session("new", "Ada", 50, 200);
+        let procs = vec![
+            fallback(1, ADA),
+            LiveProc {
+                pid: 2,
+                session_id: Some("new".into()),
+                name: Some("Ada".into()),
+                ..Default::default()
+            },
+        ];
+        let got = assign([("proj", &old), ("proj", &new)], &procs, &specs());
+        assert_eq!(got["new"], Liveness::Running, "{got:?}");
+        assert_eq!(got["old"], Liveness::Running, "{got:?}");
+    }
+
+    /// A process resumed by id marks exactly that session, not the guess (here the guess
+    /// would be the more recently active "new").
+    #[test]
+    fn a_process_resumed_by_id_marks_that_session() {
+        let old = session("old", "Ada", 0, 100);
+        let new = session("new", "Ada", 50, 200);
+        for argv in [
+            &["claude", "--resume", "old", "--name", "Ada"][..],
+            &["claude", "--resume=old", "--name", "Ada"],
+            &["claude", "-r", "old", "--name", "Ada"],
+        ] {
+            let got = assign(
+                [("proj", &old), ("proj", &new)],
+                &[fallback(1, argv)],
+                &specs(),
+            );
+            assert_eq!(got["old"], Liveness::Running, "{argv:?} {got:?}");
+            assert_eq!(got["new"], Liveness::Gone, "{argv:?} {got:?}");
+        }
+    }
+
+    /// No usable id (none given, a flag after it, `--continue`, an id not in the project): the
+    /// guess as before.
+    #[test]
+    fn without_a_known_resume_id_the_fallback_guesses() {
+        let old = session("old", "Ada", 0, 100);
+        let new = session("new", "Ada", 50, 200);
+        let elsewhere = session("elsewhere", "Ada", 0, 10); // another project's
+        for argv in [
+            &["claude", "--resume", "--name", "Ada"][..],
+            &["claude", "-r", "--name", "Ada"],
+            &["claude", "--resume="],
+            &["claude", "--continue", "--name", "Ada"],
+            &["claude", "--resume", "elsewhere"],
+            &["claude", "--resume", "no-such-session"],
+        ] {
+            let got = assign(
+                [("proj", &old), ("proj", &new), ("other", &elsewhere)],
+                &[fallback(1, argv)],
+                &specs(),
+            );
+            assert_eq!(got["new"], Liveness::Running, "{argv:?} {got:?}");
+            assert_eq!(got["old"], Liveness::Gone, "{argv:?} {got:?}");
+            assert_eq!(got["elsewhere"], Liveness::Gone, "{argv:?} {got:?}");
+        }
+    }
+
+    /// KNOWN LIMIT (not a decision to keep; see the module doc): a fallback process
+    /// with no resume id guesses the most recently active unmarked session of its name.
+    /// If that session's process exited, or another fallback process runs it, the process's own
+    /// less recently active session reads Gone. If this test starts failing because the own
+    /// session reads Running, the limit was lifted: update it.
+    #[test]
+    fn known_limit_an_unresumed_fallback_can_guess_another_session() {
+        // Two fallback processes: the second's own session ("less") reads Gone.
+        let more = session("more", "Ada", 1, 300); // the first process's, the most active
+        let less = session("less", "Ada", 101, 200); // the second process's
+        let procs = vec![fallback(1, ADA), fallback(2, ADA)];
+        let got = assign([("proj", &more), ("proj", &less)], &procs, &specs());
+        assert_eq!(got["more"], Liveness::Running, "{got:?}");
+        assert_eq!(got["less"], Liveness::Gone, "the known limit: {got:?}");
+
+        // One fallback process whose name's more recently active session has EXITED: the dead
+        // session reads Running, the process's own reads Gone.
+        let exited = session("exited", "Ada", 150, 300);
+        let own = session("own", "Ada", 0, 200);
+        let got = assign(
+            [("proj", &exited), ("proj", &own)],
+            &[fallback(1, ADA)],
+            &specs(),
+        );
+        assert_eq!(got["exited"], Liveness::Running, "the known limit: {got:?}");
+        assert_eq!(got["own"], Liveness::Gone, "the known limit: {got:?}");
+    }
+
+    /// Rule order: a resume id the registry ALSO names still settles the fallback process (no
+    /// guess), so its other same-name session stays Gone.
+    #[test]
+    fn a_resume_id_the_registry_names_is_not_a_guess() {
+        let x = session("x", "Ada", 0, 100);
+        let other = session("other", "Ada", 50, 200);
+        let procs = vec![
+            fallback(1, &["claude", "--resume", "x", "--name", "Ada"]),
+            LiveProc {
+                pid: 2,
+                session_id: Some("x".into()),
+                name: Some("Ada".into()),
+                ..Default::default()
+            },
+        ];
+        let got = assign([("proj", &x), ("proj", &other)], &procs, &specs());
+        assert_eq!(got["x"], Liveness::Running, "{got:?}");
+        assert_eq!(got["other"], Liveness::Gone, "not guessed: {got:?}");
+    }
+
+    #[test]
+    fn resume_id_parsing() {
+        let id = |argv: &[&str]| fallback(1, argv).resume_id().map(str::to_owned);
+        assert_eq!(id(&["claude", "--resume", "abc"]), Some("abc".into()));
+        assert_eq!(id(&["claude", "--resume=abc"]), Some("abc".into()));
+        assert_eq!(
+            id(&["claude", "-r", "abc", "--name", "Ada"]),
+            Some("abc".into())
+        );
+        assert_eq!(
+            id(&["claude", "-r", "--name", "Ada"]),
+            None,
+            "a flag is not an id"
+        );
+        assert_eq!(id(&["claude", "--resume", "--name", "Ada"]), None);
+        assert_eq!(id(&["claude", "--resume"]), None, "bare: the picker");
+        assert_eq!(id(&["claude", "--resume="]), None);
+        assert_eq!(id(&["claude", "--continue"]), None);
+        assert_eq!(id(&["--resume", "abc"]), None, "argv[0] is the program");
     }
 
     #[test]

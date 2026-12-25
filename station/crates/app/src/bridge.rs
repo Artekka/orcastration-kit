@@ -23,6 +23,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use base64::Engine as _;
 use observatory_core::Frame;
 use observatory_core::wire::{Request, SendResult};
 
@@ -177,12 +178,12 @@ pub struct Sent {
     pub epoch: u64,
 }
 
-/// What the prompt box learns about a request it sent.
+/// What the prompt box (or the question card) learns about a request it sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Reply {
+pub enum Reply<T = SendResult> {
     /// No answer yet.
     Waiting,
-    Answered(SendResult),
+    Answered(T),
     /// The connection it went to is gone (retry, failure): it may or may not have been typed.
     Lost,
 }
@@ -243,7 +244,7 @@ pub fn pump(out: impl Read, shared: &Mutex<Shared>, repaint: &Repaint, epoch: u6
             if (g.state.greeted, g.state.refused) != before {
                 g.conn = match g.state.refused {
                     Some(p) => Conn::Failed(format!(
-                        "The bridge speaks protocol {p}; this app speaks {}. Update both together.",
+                        "The bridge speaks protocol {p}; this window speaks {}.",
                         observatory_core::wire::PROTOCOL
                     )),
                     None => Conn::Live,
@@ -311,7 +312,10 @@ impl LiveSource {
         thread::sleep(self.retry_gap);
         {
             let mut g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
-            g.state = LiveState::default();
+            // The last good view stays until the new bridge's hello is ACCEPTED (an accepted
+            // hello starts over; a refused one keeps it). Only the greeting resets.
+            g.state.greeted = false;
+            g.state.refused = None;
             g.conn = Conn::Connecting;
             g.generation += 1;
             g.noise.clear();
@@ -360,7 +364,44 @@ impl LiveSource {
 
     /// Write ONE send request to the current connection. Refused (nothing written) unless the
     /// bridge is live and its input is open.
-    pub fn send(&self, session_id: &str, text: &str) -> Result<Sent, String> {
+    /// `images` are PNG files' bytes (sent as base64).
+    pub fn send(&self, session_id: &str, text: &str, images: &[&[u8]]) -> Result<Sent, String> {
+        self.write_request(|id| Request::Send {
+            id,
+            session_id: session_id.to_owned(),
+            text: text.to_owned(),
+            images: images
+                .iter()
+                .map(|b| base64::engine::general_purpose::STANDARD.encode(b))
+                .collect(),
+        })
+    }
+
+    /// Write ONE answer request: only with the question card's Submit proof
+    /// ([`crate::question_card`]).
+    pub fn answer(&self, submitted: &crate::question_card::Submitted) -> Result<Sent, String> {
+        self.write_request(|id| Request::Answer {
+            id,
+            session_id: submitted.session_id().to_owned(),
+            answer: submitted.answer().clone(),
+        })
+    }
+
+    /// The answer to answer request `sent`, taken (a second call says `Waiting` or `Lost`).
+    pub fn answer_reply(&self, sent: Sent) -> Reply<observatory_core::question::AnswerResult> {
+        let mut g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        if g.epoch != sent.epoch {
+            return Reply::Lost;
+        }
+        match g.state.answer_replies.remove(&sent.id) {
+            Some(r) => Reply::Answered(r),
+            None if matches!(g.conn, Conn::Failed(_)) => Reply::Lost,
+            None => Reply::Waiting,
+        }
+    }
+
+    /// Write the request `build(id)` makes to the current connection, with a fresh id.
+    fn write_request(&self, build: impl FnOnce(u64) -> Request) -> Result<Sent, String> {
         let mut g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
         if g.conn != Conn::Live {
             return Err("Not connected to the bridge.".into());
@@ -370,12 +411,7 @@ impl LiveSource {
         let Some(Input(w)) = g.input.as_mut() else {
             return Err("The bridge can't take messages right now.".into());
         };
-        let line = Request::Send {
-            id,
-            session_id: session_id.to_owned(),
-            text: text.to_owned(),
-        }
-        .to_line();
+        let line = build(id).to_line();
         let ok = w
             .write_all(line.as_bytes())
             .and_then(|_| w.write_all(b"\n"))
@@ -388,6 +424,40 @@ impl LiveSource {
                 Err(format!("The message could not reach the bridge: {e}"))
             }
         }
+    }
+
+    /// Ask the bridge to start (`on`) or stop sending what each agent costs.
+    /// Stopping also forgets the last numbers, so a reopened view never shows stale ones.
+    pub fn perf_watch(&self, on: bool) -> Result<Sent, String> {
+        {
+            // Before the request goes out, so the first frame back is kept.
+            let mut sh = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            sh.state.perf_wanted = on;
+            if !on {
+                sh.state.perf = None;
+            }
+        }
+        self.write_request(|_| Request::Perf { on })
+    }
+
+    /// The Performance view's agent lines (`None` before the bridge's first numbers).
+    pub fn perf_rows(&self) -> Option<Vec<crate::perf::ProjectRows>> {
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .state
+            .perf_rows()
+    }
+
+    /// The current connection's number: it moves on every (re)start.
+    pub fn epoch(&self) -> u64 {
+        self.shared.lock().unwrap_or_else(|e| e.into_inner()).epoch
+    }
+
+    /// Connected, greeted, and speaking this app's protocol.
+    pub fn is_live(&self) -> bool {
+        let g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        g.conn == Conn::Live && g.state.refused.is_none()
     }
 
     /// The answer to `sent`, taken (a second call says `Waiting` or `Lost`).
@@ -407,6 +477,15 @@ impl LiveSource {
     #[doc(hidden)]
     pub fn attach_input(&self, w: impl Write + Send + 'static) {
         self.shared.lock().unwrap_or_else(|e| e.into_inner()).input = Some(Input(Box::new(w)));
+    }
+
+    /// The protocol of a bridge this app refused (it speaks another one), if any.
+    pub fn refused(&self) -> Option<u32> {
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .state
+            .refused
     }
 
     pub fn conn(&self) -> Conn {

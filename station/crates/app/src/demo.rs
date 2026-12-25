@@ -67,7 +67,10 @@ fn agent(
         turn_started: None,
         items: vec![],
         pages: vec![],
+        sent: vec![],
         target: Default::default(),
+        question: None,
+        question_pictures: Vec::new(),
     }
 }
 
@@ -102,6 +105,7 @@ fn tool(summary: &str, input: &str, output: &str) -> ChatItem {
         output: Some(output.into()),
         is_error: false,
         images: Vec::new(),
+        sent: None,
     }
 }
 
@@ -121,7 +125,7 @@ pub fn orca() -> Agent {
             images: Vec::new(),
         },
         ChatItem::Assistant {
-            markdown: "Train 2 shipped last night as **v0.9.4**. Nothing is in flight.".into(),
+            markdown: "Train 2 shipped last night as **v0.9.4**. Nothing is in flight.".into(), images: Vec::new()
         },
         ChatItem::Restart {
             at_label: "09:12".into(),
@@ -153,7 +157,7 @@ pub fn orca() -> Agent {
             "The file has been updated.",
         ),
         ChatItem::Assistant {
-            markdown: ORCA_REPLY.into(),
+            markdown: ORCA_REPLY.into(), images: Vec::new()
         },
     ];
     a
@@ -181,6 +185,7 @@ pub fn demo() -> ViewModel {
         ),
         ChatItem::Assistant {
             markdown: SIB1_REPLY.into(),
+            images: Vec::new(),
         },
         ChatItem::ToolCall {
             summary: "Messaged Orca".into(),
@@ -188,6 +193,7 @@ pub fn demo() -> ViewModel {
             output: None,
             is_error: false,
             images: Vec::new(),
+            sent: None,
         },
     ];
 
@@ -201,6 +207,7 @@ pub fn demo() -> ViewModel {
     );
     sib2.items = vec![ChatItem::Assistant {
         markdown: "Done with S2-7. Waiting for the next assignment.".into(),
+        images: Vec::new(),
     }];
     let mut sib3 = agent(
         "Sib3",
@@ -216,6 +223,7 @@ pub fn demo() -> ViewModel {
         output: Some("error: test seek_to_end failed\nGATE FAIL: cargo test (exit 101)".into()),
         is_error: true,
         images: Vec::new(),
+        sent: None,
     }];
     let sib4 = agent(
         "Sib4",
@@ -237,6 +245,7 @@ pub fn demo() -> ViewModel {
     lyra.turn_started = Some(DEMO_NOW - 130);
     lyra.items = vec![ChatItem::Assistant {
         markdown: LYRA_REPLY.into(),
+        images: Vec::new(),
     }];
     let pip1 = agent(
         "Pip1",

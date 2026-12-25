@@ -1,0 +1,16 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+            
+                                                                  
+              
+                                                                                                                                         
+
+             
+✽ Choreographing… (3s · ↓ 342 tokens)                                                                                                                         
+  ⎿  Tip: Use /voice for push-to-talk dictation
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── demo-picker-sample ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt                                                                                                       

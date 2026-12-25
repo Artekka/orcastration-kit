@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the project work folder helper (ORCA340-2423 R1): scripts/lib-work.sh (bash), scripts/work-path.sh (its command)
+# Tests for the project work folder helper (work folder row, R1): scripts/lib-work.sh (bash), scripts/work-path.sh (its command)
 # and hooks/lib/work_paths.py (the same rule in Python for hooks). They answer the same for every case below, and a project that
 # does nothing behaves as today (no caller names the helper; a lookup creates nothing).
 # Run: bash tests/work-paths.test.sh   (fake HOME and fake repos; nothing outside the temp dir is touched)
@@ -44,21 +44,21 @@ refused() {  # <label> <expected rc> <reason fragment> <dir> <args...>
 
 # A. The default root and every kind of path.
 want "root default" "$W" "$R" --root
-want "tree row" "$W/trees/rows/ORCA1-2/Sib37" "$R" tree row ORCA1-2 Sib37
-want "tree row with kind" "$W/trees/rows/ORCA1-2/Sib37-kit" "$R" tree row ORCA1-2 Sib37 kit
+want "tree row" "$W/trees/rows/ROW1-2/Sib37" "$R" tree row ROW1-2 Sib37
+want "tree row with kind" "$W/trees/rows/ROW1-2/Sib37-kit" "$R" tree row ROW1-2 Sib37 kit
 want "tree train" "$W/trees/trains/7" "$R" tree train 7
-want "tree cloud" "$W/trees/cloud/ORCA1-2-build" "$R" tree cloud ORCA1-2 build
+want "tree cloud" "$W/trees/cloud/ROW1-2-build" "$R" tree cloud ROW1-2 build
 want "tree export" "$W/trees/export" "$R" tree export
-want "row folder" "$W/rows/ORCA1-2" "$R" row ORCA1-2
-want "row file" "$W/rows/ORCA1-2/verdict.md" "$R" row ORCA1-2 verdict.md
+want "row folder" "$W/rows/ROW1-2" "$R" row ROW1-2
+want "row file" "$W/rows/ROW1-2/verdict.md" "$R" row ROW1-2 verdict.md
 want "seat" "$W/seat/Orca" "$R" seat Orca
 want "logs" "$W/logs" "$R" logs
 want "logs of a date" "$W/logs/2026-12-24" "$R" logs 2026-12-24
 want "archive" "$W/archive/2026-12" "$R" archive 2026-12
 
 # B. From a linked tree and from a subfolder it still answers with the MAIN checkout's .work (ruling 4).
-want "from a linked tree" "$W/trees/rows/ORCA1-2/Sib37" "$TMP/tree1" tree row ORCA1-2 Sib37
-want "from a folder of a linked tree" "$W/rows/ORCA1-2" "$TMP/tree1/sub" row ORCA1-2
+want "from a linked tree" "$W/trees/rows/ROW1-2/Sib37" "$TMP/tree1" tree row ROW1-2 Sib37
+want "from a folder of a linked tree" "$W/rows/ROW1-2" "$TMP/tree1/sub" row ROW1-2
 want "from a subfolder of the main checkout" "$W/seat/Orca" "$R/sub/deeper" seat Orca
 want "root from a linked tree" "$W" "$TMP/tree1" --root
 
@@ -85,12 +85,12 @@ rm -f "$CONF"
 # D. Names (ruling 3): "/", "..", a space, a leading "-" or nothing = exit 64 with the reason; the 200-character cap too.
 for bad_name in "a/b" ".." "a..b" "a b" "-x" "." ; do
   refused "row name [$bad_name]" 64 "refused" "$R" row "$bad_name"
-  refused "session name [$bad_name]" 64 "refused" "$R" tree row ORCA1-2 "$bad_name"
+  refused "session name [$bad_name]" 64 "refused" "$R" tree row ROW1-2 "$bad_name"
 done
 refused "empty name" 64 "refused" "$R" row ""
 refused "no kind" 64 "usage" "$R"
 refused "unknown kind" 64 "usage" "$R" nonsense x
-refused "tree without a name" 64 "usage" "$R" tree row ORCA1-2
+refused "tree without a name" 64 "usage" "$R" tree row ROW1-2
 long="$(printf 'a%.0s' $(seq 1 190))"
 refused "path over 200 characters" 64 "200" "$R" row "$long"
 want "a long name under the cap" "$W/rows/$(printf 'b%.0s' $(seq 1 100))" "$R" row "$(printf 'b%.0s' $(seq 1 100))"
@@ -101,13 +101,13 @@ refused "not a repo" 1 "not inside a git" "$NG" row X
 
 # F. work_find: the new path, else the old scratch path (read fallback), else the new path. It never makes anything.
 OLD="$H/.orcastration-kit/scratch/2026/December"
-want "find: nothing exists" "$W/rows/ORCA9-1" "$R" --find row ORCA9-1
-mkdir -p "$OLD/ORCA9-1" "$H/.orcastration-kit/scratch/seat/Orca"
-want "find: only the old row folder" "$OLD/ORCA9-1" "$R" --find row ORCA9-1
-want "find: a file of the old row folder" "$OLD/ORCA9-1/verdict.md" "$R" --find row ORCA9-1 verdict.md
+want "find: nothing exists" "$W/rows/ROW9-1" "$R" --find row ROW9-1
+mkdir -p "$OLD/ROW9-1" "$H/.orcastration-kit/scratch/seat/Orca"
+want "find: only the old row folder" "$OLD/ROW9-1" "$R" --find row ROW9-1
+want "find: a file of the old row folder" "$OLD/ROW9-1/verdict.md" "$R" --find row ROW9-1 verdict.md
 want "find: only the old seat folder" "$H/.orcastration-kit/scratch/seat/Orca" "$R" --find seat Orca
-mkdir -p "$W/rows/ORCA9-1"
-want "find: the new one wins" "$W/rows/ORCA9-1" "$R" --find row ORCA9-1
+mkdir -p "$W/rows/ROW9-1"
+want "find: the new one wins" "$W/rows/ROW9-1" "$R" --find row ROW9-1
 want "find: logs have no old home" "$W/logs" "$R" --find logs
 
 # G. A lookup creates nothing; --make creates the folder (for a tree: only the parent, git makes the tree).

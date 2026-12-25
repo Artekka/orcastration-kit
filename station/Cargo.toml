@@ -7,7 +7,7 @@ edition = "2024"
 version = "0.0.1"
 
 [workspace.dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "links", "wayland", "x11"] }
+eframe = { version = "0.37.0", default-features = false, features = ["clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
 egui = "0.37.0"
 egui_extras = { version = "0.37.0", default-features = false }
 # Not called directly: eframe's `links` feature opens URLs through webbrowser (via egui-winit).
@@ -21,9 +21,20 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # PNG / JPEG / WebP only (chat thumbnails). No other formats.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+# glTF 2.0 reader for the 3D model viewer: .glb parsing and accessors only (no file or image
+# import: the app reads the path and decodes PNGs with `image`).
+gltf = { version = "1.4.1", default-features = false, features = ["utils", "KHR_materials_unlit"] }
 base64 = "0.22"
 notify = { version = "8", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+# Dev/test builds: line tables only for the workspace's own crates (panics and backtraces keep file:line),
+# no debug info for third-party libraries. Smaller build dirs, less to link.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 opt-level = "s"

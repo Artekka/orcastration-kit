@@ -1,0 +1,19 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+[49m──────────────────────────────────────────────
+  [1mAsk [7m A rather long header te… [0m  Two         
+   Submit                                     
+
+  [2m│ [0mUse `cargo` or **make** for _this_ one,   
+  [2m│ [0min /home/user/some/very/long/path/that/h  
+  [2m│ [0mas/no/spaces/at/all/and/never/ends/anywh
+  [2m│ [0mere/near/here/ok?                    
+  [38;5;153m❯ [38;5;248m1. [38;5;153mUse `cargo`[39m                            
+[38;5;248m     [39m  [38;5;248mfirst **bold**[39m                       
+    [38;5;248m2. [39mmake                                 
+       [38;5;248msecond
+    3. Type something else[39m                    
+
+  [38;5;248menter to select · esc to cancel[39m             
+[38;5;244m───────────────────────────── demo-picker-w3 ─
