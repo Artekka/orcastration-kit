@@ -40,8 +40,9 @@ unset KIT_JOB_HOLD_FILES KIT_JOB_ADMIT_CMD
 W="$TMP/work"; mkdir -p "$W"; cd "$W" || exit 1
 newrt() { rm -rf "$TMP/rt"; mkdir -p "$TMP/rt"; }
 runjob() {  # runjob <name> <row> [extra job-run args]: background, own group
-  local n="$1" r="$2"; shift 2
-  setsid bash "$JR" --row "$r" "$@" -- bash -c "${STAND_IN_DELAY:+sleep $STAND_IN_DELAY; }touch $TMP/$n.start; while [ ! -e $TMP/release-$n ] && [ ! -e $TMP/release-all ]; do sleep 0.05; done; touch $TMP/$n.end" > "$TMP/$n.out" 2>&1 &
+  local n="$1" r="$2" also_all="&& [ ! -e $TMP/release-all ]"; shift 2
+  [ -z "${STAND_IN_IGNORE_ALL:-}" ] || also_all=""   # a stand-in that ignores release-all: a leak for the drain self-test
+  setsid bash "$JR" --row "$r" "$@" -- bash -c "${STAND_IN_DELAY:+sleep $STAND_IN_DELAY; }touch $TMP/$n.start; while [ ! -e $TMP/release-$n ] $also_all; do sleep 0.05; done; touch $TMP/$n.end" > "$TMP/$n.out" 2>&1 &
   BG+=($!)
 }
 clean_marks() { rm -f "$TMP"/*.start "$TMP"/*.end "$TMP"/release-* "$TMP"/*.out; }
@@ -52,7 +53,7 @@ standins() { pgrep -f -- "touch $TMP/[a-z0-9]*\\.start"; }
 drain() {
   touch "$TMP/release-all"; local i=0 p
   # poll the state, not the clock: the deadline (30 s) only bounds a real leak, which then FAILS below naming the pids (never killed here)
-  while [ "$i" -lt 600 ] && [ -n "$(standins)" ]; do sleep 0.05; i=$((i+1)); done
+  while [ "$i" -lt "${DRAIN_POLLS:-600}" ] && [ -n "$(standins)" ]; do sleep 0.05; i=$((i+1)); done
   p="$(standins | tr '\n' ' ')"; p="${p% }"
   [ -z "$p" ] && ok || bad "drain: runners left alive: $p$(ps -o pid=,etime=,args= -p ${p// /,} 2>/dev/null | cut -c1-150 | sed 's/^/\n   /')"
 }
@@ -301,6 +302,18 @@ touch "$TMP/release-za1"
 drain
 export JOB_SLOTS=2
 
+# ── 16d. drain must FAIL on a real leak (a check that cannot fail proves nothing): a stand-in that ignores release-all outlives
+# a short deadline, and drain reports it, naming the pid ──
+newrt; clean_marks; export JOB_SLOTS=1
+STAND_IN_IGNORE_ALL=1 runjob la1 rowA; waitfor "$TMP/la1.start" 5
+bad_def="$(declare -f bad)"; leak_seen=0; leak_msg=""; bad() { leak_seen=1; leak_msg="$*"; }
+DRAIN_POLLS=10 drain
+eval "$bad_def"
+eq "16d drain fails on a runner that ignores release-all" 1 "$leak_seen"
+case "$leak_msg" in *"runners left alive: "[0-9]*) ok ;; *) bad "16d the drain failure does not name the pid: $leak_msg" ;; esac
+touch "$TMP/release-la1"; drain
+export JOB_SLOTS=2
+
 # ── 17. MEDIUM-5: an admit command that cannot run (127 not found, 126 not executable) fails open with a note ──
 newrt; clean_marks
 KIT_JOB_ADMIT_CMD="$TMP/no-such-admit-cmd" runjob ad1 r17; waitfor "$TMP/ad1.start" 5 && ok || bad "17: an admit command that does not exist queued the job forever"
@@ -350,7 +363,14 @@ memparity "memory low, a job running" "$TMP/mem-low"; eq "parity: low memory que
 sleep 1
 
 # pin: no case ends with a fixed wait after release-all (the pattern is split so this line does not match itself)
-eq "no teardown is a release-all plus a fixed sleep" 0 "$(grep -c 'release-all"; sle''ep' "$ROOT/tests/job-run.test.sh")"
+old_teardowns() { grep -c 'release-all"; sle''ep'; }   # reads text on stdin
+eq "pin sample: the plain form is found" 1 "$(printf 'touch "$TMP/release-all"; %s 0.5\n' sle''ep | old_teardowns)"
+eq "pin sample: a space before the semicolon is found" 1 "$(printf 'touch "$TMP/release-all" ; %s 0.5\n' sle''ep | old_teardowns)"
+eq "pin sample: no space after the semicolon is found" 1 "$(printf 'touch "$TMP/release-all";%s 0.5\n' sle''ep | old_teardowns)"
+eq "pin sample: a line break is found" 1 "$(printf 'touch "$TMP/release-all";\n  %s 0.5\n' sle''ep | old_teardowns)"
+eq "pin sample: && is found" 1 "$(printf 'touch "$TMP/release-all" && %s 1\n' sle''ep | old_teardowns)"
+eq "pin sample: a drain call is not found" 0 "$(printf 'drain\n' | old_teardowns)"
+eq "no teardown is a release-all plus a fixed sleep" 0 "$(old_teardowns < "$ROOT/tests/job-run.test.sh")"
 
 echo "job-run: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
