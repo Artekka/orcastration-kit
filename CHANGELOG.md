@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.17 - 2026-12-25
 
 **Nine tests that held a wall-clock bound prove the order of events instead** (tests only: no line under `scripts/` or `hooks/` changes; the same cure as `disk-sweep` r1 F2 in 0.25.13, for the same cause: a bound in seconds is a bound on machine speed, and a busy machine turned it red)
 - **Changed: a hung child, a limit, a cap and a stop are proved by a log, not a clock.** `worktree-guard-work` (a hung git), `bottleneck-watch` (a hung tmux and a hung capture-pane), `nightly` (R4, the stop of a run), `job-run` (the running-time limit), `capped-run` (the timeout), `seat-merge` (T22, a signal ends the run) and the `disk-sweep` SessionStart hook. Each fake child logs `start`, sleeps a finite 30 or 60 s and would log `done` only if nobody ended it, so a script that lost its limit goes red instead of hanging. The TERM trap is the fake's first line, and counts compare with at least. The limit values stay pinned without a clock: the `bottleneck-watch` shim logs every `timeout` argument, `worktree-guard-work` wraps `subprocess.run` and logs the timeout it receives, `capped-run` and `job-run` pin the limit their own message names, and `capped-run` also pins the cap the watchdog names (its cap case now runs under `--timeout 60`). A case that needs a `start` line is avoided where a kill can land before it (the logged shim or timeout line, or exit 124, proves the call instead).
@@ -21,7 +21,7 @@ Newest first.
 - **Changed: `bootstrap.sh` and `work-init.sh` copy `work-archive.sh`.**
 - **Changed (text): the template's escape sentence says HOW each hook takes `ALLOW_WORK_LAYOUT=1`** (`discard-guard`: a command prefix or the hook's environment; `worktree-guard`: the hook's environment only), checked against both hooks; two pins in `tests/docs-pins.test.sh`.
 - **Fixed after the READ (round 1):** a detached tree is landed only when EVERY commit of its own HEAD reflog is on the default ref (a commit made in the tree and left by `checkout --detach` lives only there; the refusal names it), and a reflog that is missing, damaged or empty keeps the tree; `work-archive.sh` checks the filesystem before it makes `archive/<month>` and removes a folder it made when a later refusal follows; the Python twin skips hidden folders of `archive/` like the shell glob; `work-archive.sh` is in the kit-init install line (its file list feeds the copy-hash manifest) and in both chmod lists, and is committed executable; the poll and command headers say detached removal needs the key; `trees/cloud/<name>` must hold the `-<kind>` dash; the seat-merge pin uses a tracer copy that records any call; the sweep test runs under `env -i` with a bait folder.
-- Tests: `tests/work-archive.test.sh` (new), section F of `tests/work-trees-poll.test.sh`, the O3 block of `tests/worktree-guard-work.test.sh`, T29c of `tests/seat-merge.test.sh`. `tests/work-init.test.sh` M1 (the copy-hash manifest) stays red until the release commit regenerates it.
+- Tests: `tests/work-archive.test.sh` (new), section F of `tests/work-trees-poll.test.sh`, the O3 block of `tests/worktree-guard-work.test.sh`, T29c of `tests/seat-merge.test.sh`. `tests/work-init.test.sh` M1 (the copy-hash manifest) was red until the 0.25.16 manifest commit regenerated it, and is green now.
 
 ## 0.25.15 - 2026-12-25
 
