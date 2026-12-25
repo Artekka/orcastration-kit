@@ -2,6 +2,18 @@
 
 Newest first.
 
+## 0.25.12 - 2026-12-25
+
+**The seat sees every landed work tree and removes it on purpose, R4 of the work folder row** (no new key; the retro change is under `work_layout: enforced`)
+- **Added: `scripts/work-trees-poll.sh`** (read-only; works with or without the key). One line per linked tree whose tip is on origin's default branch and that still stands, nested or old: `path, row, branch, CLEAN|DIRTY|GONE, LIVE|LIVE?|-, what to do`. A removable tree carries its removal command. `EMPTY-NEW` marks a builder's brand-new tree (its tip is on main, but nobody has started): never offered. A count line ends the output.
+- **Added: `scripts/work-tree-remove.sh [--dry-run] <tree>`** removes ONE tree through the same verdict as the poll (`worktree_removal_blocker`, then `worktree_remove_clean`; never `--force`). It refuses a path git does not list for the project, the main checkout, the tree it runs in, a detached tree, a tip not on the default branch, an EMPTY-NEW tree, a tracked change, an untracked file, an ignored file that is not a cache, a live session or process in it, a recent file and a locked tree; a refusal writes no log line.
+- **Added: one removal log line** (`work-tree-removals.log` in the kit state home: UTC time, path, branch, tip sha, who = `seat-merge` or `work-tree-remove`). `seat-merge.sh` writes it too; its output is unchanged.
+- **Changed (key on): `seat-merge.sh` names the row's other trees** (`other trees of this row still stand: ...`, never removed) and takes the empty row folder with the last tree. **`retro-worktrees.sh` removes nothing**: it names each tree for the seat with `landed|not landed, CLEAN|DIRTY`. Key off: both behave as before, byte for byte.
+- **Fixed (new code only): `git reflog | grep -q` under `set -o pipefail`** read grep's early exit as "no commit", so a landed tree could read EMPTY-NEW; the empty-tree rule (moved from `retro-worktrees.sh` into `lib-builder-worktree.sh`, `bw_empty_fresh_reason`) reads the reflog into a variable first.
+- **Changed: the live-session check attributes a folder to the deepest tree** (`bw_live_in`): a session in a tree nested inside the main checkout does not mark the checkout or a neighbor tree.
+- **Fixed after the READ:** the poll and the command run every git read with `GIT_OPTIONAL_LOCKS=0` (the blocker's `git status` no longer rewrites a live session's index or takes its lock); the blocker compares against origin's default branch (`origin/HEAD`'s target, `origin/main` without one), so a repo on `develop` or `master` gets a true answer; the removal log has ONE place for `seat-merge.sh` and `work-tree-remove.sh` (`bw_removal_log_dir`: the runtime-dir override's parent, else the kit home); a session-helper failure is pinned to offer nothing and refuse.
+- Tests: `tests/work-trees-poll.test.sh` (new), nested-tree pins in `tests/live-sessions.test.sh`, removal-log and key pins in `tests/seat-merge.test.sh`. The install lists (`bootstrap.sh`, kit-init) do not carry the new scripts yet: that is piece 5.
+
 ## 0.25.11 - 2026-12-25
 
 **The makers and readers use the `.work/` layout, R3 of the work folder row** (follows the team key `work_layout: enforced`, default off; a project that does nothing sees no change, byte for byte)

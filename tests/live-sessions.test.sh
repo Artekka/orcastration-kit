@@ -100,5 +100,22 @@ mkdir -p "$EMPTYP/555"; ln -s "$WT" "$EMPTYP/555/cwd"; : > "$L"
 has "a process whose cwd is inside the tree keeps it (fake /proc)" "a process (pid 555) has its cwd inside it" "$(blk BW_PROC_ROOT="$EMPTYP" BW_LIVE_SESSIONS_FILE="$L")"
 eq "BW_EXEMPT_PIDS: the caller's own process does not keep it" "" "$(blk BW_PROC_ROOT="$EMPTYP" BW_LIVE_SESSIONS_FILE="$L" BW_EXEMPT_PIDS=555)"
 
+# ── C. nested trees (the .work layout puts trees INSIDE the main checkout): a cwd in tree A marks only tree A ──────────────────
+mkdir -p "$SB/work/.work/trees/rows/R1"
+G -C "$SB/work" worktree add -q -b row/na "$SB/work/.work/trees/rows/R1/a" origin/main; G -C "$SB/work" worktree add -q -b row/nb "$SB/work/.work/trees/rows/R1/b" origin/main
+find "$SB/work/.work" -type f -not -path '*/.git/*' -exec touch -d '3 hours ago' {} + 2>/dev/null
+NA="$(cd "$SB/work/.work/trees/rows/R1/a" && pwd -P)"; NB="$(cd "$SB/work/.work/trees/rows/R1/b" && pwd -P)"; MAINP="$(cd "$SB/work" && pwd -P)"
+nblk() { (cd "$SB/work" && env BW_PROC_ROOT="$EMPTYP" BW_LIVE_SESSIONS_FILE="$L" bash -c '. "$0" && worktree_removal_blocker "$1" "$2" ""' "$LIB" "$1" "$2" 2>/dev/null); }
+live() { (cd "$SB/work" && bash -c '. "$0"; _BW_SESSIONS_CACHE=$(cat "$2"); bw_live_in "$1"' "$LIB" "$1" "$L"); }
+: > "$L"; printf '5151\t%s/src\n' "$NA" > "$L"; mkdir -p "$NA/src"
+has "nested: a session in tree A keeps tree A" "a live session (pid 5151) stands in it" "$(nblk "$NA" row/na)"
+eq "nested: and does not keep its neighbor tree B" "" "$(nblk "$NB" row/nb)"
+eq "nested: bw_live_in marks A" LIVE "$(live "$NA")"; eq "nested: bw_live_in does not mark B" "-" "$(live "$NB")"; eq "nested: bw_live_in does not mark the parent checkout" "-" "$(live "$MAINP")"
+printf '5151\t%s\n' "$MAINP" > "$L"
+eq "nested: a session in the parent checkout does not mark a tree inside it" "-" "$(live "$NA")"; eq "nested: nor keep it" "" "$(nblk "$NA" row/na)"
+printf '5151\t%sx/sub\n' "$NA" > "$L"; mkdir -p "${NA}x/sub"; eq "nested: bw_live_in: a folder whose name starts like the tree (A + x) does not mark it" "-" "$(live "$NA")"
+printf '5151\t?\n' > "$L"; eq "nested: a session that cannot be read may stand in any tree" "LIVE?" "$(live "$NA")"
+eq "nested: no cache at all is LIVE?, never a quiet -" "LIVE?" "$(cd "$SB/work" && bash -c '. "$0"; unset _BW_SESSIONS_CACHE; bw_live_in "$1"' "$LIB" "$NA")"
+
 echo "live-sessions: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
