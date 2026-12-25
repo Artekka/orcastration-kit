@@ -102,7 +102,7 @@ refused "not a repo" 1 "not inside a git" "$NG" row X
 # F. work_find: the new path, else the old scratch path (read fallback), else the new path. It never makes anything.
 OLD="$H/.orcastration-kit/scratch/2026/December"
 want "find: nothing exists" "$W/rows/ORCA9-1" "$R" --find row ORCA9-1
-mkdir -p "$OLD/ORCA9-1" "$OLD/seat/Orca"
+mkdir -p "$OLD/ORCA9-1" "$H/.orcastration-kit/scratch/seat/Orca"
 want "find: only the old row folder" "$OLD/ORCA9-1" "$R" --find row ORCA9-1
 want "find: a file of the old row folder" "$OLD/ORCA9-1/verdict.md" "$R" --find row ORCA9-1 verdict.md
 want "find: only the old seat folder" "$H/.orcastration-kit/scratch/seat/Orca" "$R" --find seat Orca
