@@ -32,14 +32,14 @@ Marks: self-report at the PROMPT mark, hand the terminal over by the HANDOVER ma
     1M window (>= 500K)       -> 350,000 / 400,000 (absolute); a project moves them with `context_marks: 500k/600k` in its
                                  docs/orchestration/ORCHESTRATION.md team block (read from the main checkout of the project
                                  holding the current directory; the 200K and in-between marks never move)
-    200K window (every Haiku) -> 120,000 / 150,000 (60% / 75% of the window)
+    200K window               -> 120,000 / 150,000 (60% / 75% of the window)
     anything in between       -> 60% / 75% of the window, capped at the 1M marks
 Why the small window is not 70% / 80%: a seat on a ~200K window died at 175,725 tokens with no
 handover, so a 160K handover leaves too little margin for the retro itself.
 
 Which window? Never the transcript's model string for Opus or Sonnet: both come in 200K and 1M and
-record the same string. The one safe model rule only ever LOWERS the window: Haiku has no 1M
-variant, so a `haiku` model string means 200K. --window (what your env block says) beats everything;
+record the same string. The one safe model rule only ever LOWERS the window: Haiku 4.5 and older have no 1M
+variant, so that model string means 200K (Haiku 5.5 has the 1M window). --window (what your env block says) beats everything;
 with none of those the window is UNKNOWN and BOTH sets of marks are printed.
 Transcripts live at ~/.claude/projects/<slug>/<uuid>.jsonl, where <slug> is the session's
 working directory with every non-alphanumeric character replaced by '-'.
@@ -111,13 +111,13 @@ def resolve_window(model, peak, stated):
     """(window or None, how it was known). Evidence, not a lookup table: see the module docstring."""
     if stated:
         return stated, STATED_HOW
+    if launched_window.small_haiku(model) and peak <= SMALL_WINDOW:
+        return SMALL_WINDOW, "model is Haiku 4.5 or older, which has only a 200K window"
     # A launched 200K is overruled by a proven-larger peak (a /model switch inside the session is not in argv); a launched 1M stands.
     if LAUNCHED and not (LAUNCHED <= SMALL_WINDOW and peak > SMALL_WINDOW):
         return LAUNCHED, "LAUNCHED with this window (read from this session's own claude --model argument)"
     if peak > SMALL_WINDOW:
         return LARGE_WINDOW, f"PROVEN: this session already reached {peak:,}"
-    if model and "haiku" in model.lower():
-        return SMALL_WINDOW, "model is Haiku, which has only a 200K window"
     return None, "UNKNOWN"
 
 
@@ -209,7 +209,7 @@ def report(path, stated):
     _code, verdict = verdict_of(window, peak, final, too_long, recovered, wall_at)
 
     print(f"session   {uuid}")
-    print(f"model     {model}   (names the window only for Haiku)")
+    print(f"model     {model}   (names the window only for Haiku 4.5 and older)")
     print(f"window    {window_note}")
     print(f"current   {final:,}")
     print(f"peak      {peak:,}   over {turns} assistant turns")

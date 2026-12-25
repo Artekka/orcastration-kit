@@ -14,8 +14,8 @@ forgotten without adding a line to every tool call.
 Opt-in: silent unless the repo's main checkout carries docs/orchestration/.kit-hooks AND
 docs/orchestration/ORCHESTRATION.md says `ctx_guard: on`. Window: `context_window: 1m|200k` there
 (when that line is absent: the window this session was launched with, read from its own `claude --model` argument by
-scripts/launched_window.py, only when this hook's claude ancestor IS this session; else 1m). A transcript naming a Haiku
-model is always 200K, and a fill above 200K is never judged on the 200K marks (a /model switch is not in argv).
+scripts/launched_window.py, only when this hook's claude ancestor IS this session; else 1m). A transcript naming Haiku 4.5
+or older is always 200K, and a fill above 200K is never judged on the 200K marks (a /model switch is not in argv).
 `context_marks: <report>/<handover>` there (for example `500k/600k`) moves the 1M marks of that project (warn = report - 50K);
 no key, or a malformed one (one warning line, today's marks), changes nothing; the 200K marks never move. The key is read by
 scripts/ctx_marks.py, the same file scripts/ctx-fill.py loads.
@@ -155,14 +155,28 @@ def config(cwd):
     return bool(ON.search(text)), bool(w and w.group(1).lower() in ("200k", "200000")), bool(w), override, warning
 
 
+def _launched_window():
+    """scripts/launched_window.py, loaded by path."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "launched_window.py")
+    spec = importlib.util.spec_from_file_location("launched_window", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def small_haiku(model):
+    """True when the transcript names a Haiku with no 1M window (4.5 or older)."""
+    try:
+        return "haiku" in model.lower() and _launched_window().small_haiku(model)
+    except Exception:
+        return False
+
+
 def launched_small(session_id):
     """True / False = this session was launched with a 200K / 1M window; None = not known (no claude ancestor that is this session)."""
     try:
-        import importlib.util
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "launched_window.py")
-        spec = importlib.util.spec_from_file_location("launched_window", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        mod = _launched_window()
         lw = mod.from_env()
         return (lw["window"] == "200k") if mod.owns(lw, session_id) else None
     except Exception:
@@ -227,7 +241,7 @@ def main():
         fill, model = last_usage(path)
         fits = fill <= MARKS["small"]["wall"]
         launched = None if declared else launched_small(hook.get("session_id") or os.path.basename(path)[:-6])
-        small = small_window or (launched is True and fits) or ("haiku" in model.lower() and fits)
+        small = small_window or (launched is True and fits) or (small_haiku(model) and fits)
         m = MARKS["small"] if small else large_marks(override)
         if fill < m["warn"]:
             return

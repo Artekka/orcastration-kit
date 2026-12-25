@@ -9,8 +9,10 @@ FIRST `claude` ancestor of the caller. No file: a live process cannot be stale, 
 Rules:
   * walk ppid from the start pid; the first ancestor whose argv[0] is `claude` answers, even with no --model (a nested claude
     or a subagent never reads its grandparent);
-  * `--model <tag>` and `--model=<tag>`; a tag ending `[1m]` is 1m, any other explicit tag is 200k; no flag, no value or no
-    claude ancestor is None (callers keep refusing to guess);
+  * `--model <tag>` and `--model=<tag>`; a model that runs at 1M by default (NATIVE_1M; a bare alias tracks the newest model)
+    is 1m with or without the suffix; an older one is 1m only with `[1m]`, Haiku before 5 never; an unknown name with no
+    suffix is 200k; no flag, no value or no claude ancestor is None (callers keep refusing to guess);
+  * CLAUDE_CODE_DISABLE_1M_CONTEXT=1 in the session's environment makes every model 200k;
   * the proc root is a parameter (tests pass a fake tree); callers read it from LAUNCHED_WINDOW_PROC_ROOT and the start pid
     from LAUNCHED_WINDOW_START_PID (test seams; defaults /proc and the caller's own pid).
 
@@ -20,6 +22,7 @@ Usage: launched_window.py [--proc-root DIR] [--pid N]   prints {"window": "1m"|"
 """
 import json
 import os
+import re
 import sys
 
 DEFAULT_PROC = "/proc"
@@ -67,10 +70,34 @@ def model_from_argv(argv):
     return found
 
 
+# The first version of each family that runs with the 1M window by default, no `[1m]` suffix needed
+# (code.claude.com/docs/en/model-config, "Extended context", read 2026-12-22).
+NATIVE_1M = {"opus": (4, 7), "sonnet": (5, 0), "haiku": (5, 0), "fable": (0, 0), "mythos": (0, 0)}
+MODEL_ID = re.compile(r"(opus|sonnet|haiku|fable|mythos)(?:-(\d{1,2})(?!\d)(?:-(\d{1,2})(?!\d))?)?")
+
+
+def native_1m(name):
+    """True / False = this model id or alias runs at 1M by default / does not; None = not a model name this file knows."""
+    low = name.lower()
+    m = MODEL_ID.search(low)
+    if not m:
+        return None
+    if re.search(r"claude-[1-3]\b", low):
+        return False  # the old order, claude-3-5-haiku-<date>
+    if not m.group(2):
+        return True   # a bare alias tracks the newest model of its family
+    return (int(m.group(2)), int(m.group(3) or 0)) >= NATIVE_1M[m.group(1)]
+
+
+def small_haiku(name):
+    """True for a Haiku that has no 1M window at all (4.5 and older): its name alone proves 200K."""
+    return "haiku" in (name or "").lower() and native_1m(name) is False
+
+
 def window_of_tag(tag):
-    if "haiku" in tag.lower():
-        return "200k"  # Haiku has no 1M variant, so a [1m] suffix on it is still 200K
-    return "1m" if tag.lower().endswith("[1m]") else "200k"
+    if small_haiku(tag):
+        return "200k"  # no 1M variant, so a [1m] suffix on it is still 200K
+    return "1m" if native_1m(tag) or tag.lower().endswith("[1m]") else "200k"
 
 
 def _registry_id(config_dir, pid):
@@ -99,8 +126,9 @@ def launched_window(proc_root=DEFAULT_PROC, pid=None, config_dir=None):
             tag = model_from_argv(argv)
             cfg = config_dir or _env_value(proc_root, cur, "CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
             reg_id = _registry_id(os.path.expanduser(cfg), cur)
+            off = _env_value(proc_root, cur, "CLAUDE_CODE_DISABLE_1M_CONTEXT") or os.environ.get("CLAUDE_CODE_DISABLE_1M_CONTEXT")
             return {
-                "window": window_of_tag(tag) if tag else None,
+                "window": ("200k" if off in ("1", "true") else window_of_tag(tag)) if tag else None,
                 "tag": tag,
                 "pid": cur,
                 "session_id": reg_id,
