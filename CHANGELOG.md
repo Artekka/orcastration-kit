@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.6 - 2026-12-24
 
 **The recycle live-shell check no longer misses a live shell** (no key, no new setting)
 - **Fixed: `launch_live_shells` (`scripts/lib-launch.sh`) could report a live shell as none,** so `recycle-sibling.sh` went past its refusal and `tests/recycle-safety.test.sh` failed now and then (S1, S2). The causes below are inferred and each was forced with a fake `ps`; no natural miss was captured. (1) The shell's identity was `ps -o lstart=`, which follows the wall clock and reads differently after a clock step: now `/proc/<pid>/stat` field 22 (`lstart` only without /proc). (2) An empty first look returned at once: now the wait and the second look always run, and a shell the first look missed counts if /proc says it is older than the gap. (3) A missing `ps` etime dropped the shell: with /proc it no longer does. (4) A shell the first look listed that the second look missed counts while /proc shows the same process (same start time) alive. (5) A `ps` that FAILS in either look fails closed: `recycle-sibling.sh` refuses (exit 3, "the process list could not be read") unless `--force`. Pinned by new cases S17 to S22.
