@@ -121,6 +121,8 @@ aside_name() {
   local dir="$1" base="${2%.exe}" old n=1
   old="$(head -n1 "$dir/VERSION.txt" 2>/dev/null | tr -d '\r' | sed -n 's/.*(\([^() ]*\))[[:space:]]*$/\1/p')"
   old="${old:-unknown}"
+  # the id becomes part of a file name: only plain characters, and never ".." (a "/" or ".." would make a path)
+  case "$old" in *[!A-Za-z0-9._-]*|*..*) old=unknown ;; esac
   while [ -e "$dir/$base.old-$old-$n.exe" ]; do n=$((n + 1)); done
   echo "$dir/$base.old-$old-$n.exe"
 }

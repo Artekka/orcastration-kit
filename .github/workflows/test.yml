@@ -16,6 +16,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The suite is two parallel jobs, because one job crossed the 30-minute limit (canceled at 30:00 on two runs; the one pass took
+  # 29:33). Measured on the runner after the split (run 51752553045): this job 23.0 min, the next job 15.3 min, so the margin here is
+  # about 7 min of the 30. no-real-tmux.test.sh alone takes about 15 min (its second half runs every launcher suite again with a fake
+  # tmux). tests/run-select.test.sh pins that the next job runs exactly what this one skips.
+  # Known cost, a candidate for its own change: the double run inside no-real-tmux.test.sh.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -26,9 +31,21 @@ jobs:
       # ubuntu-latest already has what the suite needs: bash, git, awk, python3, pgrep, flock, timeout.
       # The status HUD's TypeScript suite needs the claude CLI, which CI does not have, so run.sh skips it
       # and says so in the log (run it locally with: claude plugin test plugins/status-hud).
-      - name: Run tests/run.sh
+      - name: Run tests/run.sh without no-real-tmux
         shell: bash
-        run: bash tests/run.sh
+        run: KIT_TEST_SKIP=no-real-tmux.test.sh bash tests/run.sh
+
+  # 15.3 min (measured, run 51752553045). Only the file the job above skips.
+  test-no-real-tmux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run no-real-tmux.test.sh only
+        shell: bash
+        run: KIT_TEST_ONLY=no-real-tmux.test.sh bash tests/run.sh
 
   # The Orcastration Station (station/): its own gate (privacy checks, fmt, clippy, tests, Windows cross-check). This is
   # the ONLY place Rust is built for the kit: no build runs on a maintainer's machine. Read-only token, no secrets, and
