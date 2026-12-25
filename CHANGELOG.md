@@ -2,6 +2,13 @@
 
 Newest first.
 
+## Unreleased
+
+**Nine tests that held a wall-clock bound prove the order of events instead** (tests only: no line under `scripts/` or `hooks/` changes; the same cure as `disk-sweep` r1 F2 in 0.25.13, for the same cause: a bound in seconds is a bound on machine speed, and a busy machine turned it red)
+- **Changed: a hung child, a limit, a cap and a stop are proved by a log, not a clock.** `worktree-guard-work` (a hung git), `bottleneck-watch` (a hung tmux and a hung capture-pane), `nightly` (R4, the stop of a run), `job-run` (the running-time limit), `capped-run` (the timeout), `seat-merge` (T22, a signal ends the run) and the `disk-sweep` SessionStart hook. Each fake child logs `start`, sleeps a finite 30 or 60 s and would log `done` only if nobody ended it, so a script that lost its limit goes red instead of hanging. The TERM trap is the fake's first line, and counts compare with at least. The limit values stay pinned: the `bottleneck-watch` shim logs every `timeout` argument, `capped-run` also pins the cap the watchdog names.
+- **Changed: the `disk-sweep` hook proof uses the real launch path.** The old line timed a hook that ran its launcher in the foreground (the test seam), so it could never have caught a hook that waits for the sweep. The new case starts a long fake sweep through the real detach and checks the hook returned while it had not logged `done`.
+- **Fixed: `bottleneck-watch.test.sh` had no `eq` helper** (a use of it would have run as an unknown command and still counted as a pass).
+
 ## 0.25.16 - 2026-12-25
 
 **The work folder, piece 6 part A: detached trees leave, closed rows are archived** (all under the team key `work_layout: enforced`; key off = as before, byte for byte)
