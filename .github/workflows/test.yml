@@ -17,9 +17,9 @@ concurrency:
 
 jobs:
   # The suite is two parallel jobs, because one job crossed the 30-minute limit (canceled at 30:00 on two runs; the one pass took
-  # 29:33). Measured on the runner from those two runs: no-real-tmux.test.sh alone takes about 15 min (its second half runs every
-  # launcher suite again with a fake tmux), so this job is about 14.5 min (30 minus 15, an estimate: the end of those runs was cut off)
-  # and the next job is about 15 min. tests/run-select.test.sh pins that the next job runs exactly what this one skips.
+  # 29:33). Measured on the runner after the split (run 51752553045): this job 23.0 min, the next job 15.3 min, so the margin here is
+  # about 7 min of the 30. no-real-tmux.test.sh alone takes about 15 min (its second half runs every launcher suite again with a fake
+  # tmux). tests/run-select.test.sh pins that the next job runs exactly what this one skips.
   # Known cost, a candidate for its own change: the double run inside no-real-tmux.test.sh.
   test:
     runs-on: ubuntu-latest
@@ -35,7 +35,7 @@ jobs:
         shell: bash
         run: KIT_TEST_SKIP=no-real-tmux.test.sh bash tests/run.sh
 
-  # About 15 min (measured: 15.0 min in the same two runs). Only the file the job above skips.
+  # 15.3 min (measured, run 51752553045). Only the file the job above skips.
   test-no-real-tmux:
     runs-on: ubuntu-latest
     timeout-minutes: 30
