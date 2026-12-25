@@ -130,6 +130,7 @@ dgwant 0 "key on: relative path inside trees" "$R" "git worktree add .work/trees
 dgwant 2 "key on: a sibling folder"         "$R" "git worktree add ../proj-s1 -b k5"
 dgwant 2 "key on: --detach loose in the parent" "$R" "git worktree add --detach $P/loose"
 dgwant 2 "key on: inside .work but not in trees" "$R" "git worktree add $W/rows/ROW2/S4 -b k6"
+dgwant 2 "key on: a folder that only starts like trees (trees-x)" "$R" "git worktree add $W/trees-x/S -b k20"
 dgwant 2 "key on: .. leaving trees"         "$R" "git worktree add $W/trees/../x -b k7"
 dgwant 2 "key on: git -C from another cwd"  "$TMP" "git -C $R worktree add $P/loose2 -b k8"
 dgwant 2 "key on: after a cd and &&"        "$TMP" "cd $R && git worktree add ../loose3 -b k9"
@@ -173,6 +174,12 @@ conf "work_layout: advised"
 a="$(cd "$R" && bash -c '. "$1" && work_layout_enforced && echo on || echo off' _ "$LIB")"
 b="$(cd "$R" && python3 -I -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("w",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print("on" if m.layout_enforced() else "off")' "$PYL")"
 eq "layout key advised (shell)" off "$a"; eq "layout key advised (python)" off "$b"
+for v in "work_layout: on" "# work_layout: enforced" "work_layout: advised"; do
+  conf "$v"
+  a="$(cd "$R" && bash -c '. "$1" && work_layout_enforced && echo on || echo off' _ "$LIB")"
+  b="$(cd "$R" && python3 -I -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("w",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print("on" if m.layout_enforced() else "off")' "$PYL")"
+  eq "layout key [$v] (shell)" off "$a"; eq "layout key [$v] (python)" off "$b"
+done
 conf "worktrees: enforced"
 
 echo "worktree-guard-work: $pass passed, $fail failed"
