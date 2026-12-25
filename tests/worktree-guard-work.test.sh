@@ -212,6 +212,28 @@ r="$(dg "$R" "git worktree move $T ../dump")"; has "move refusal names the helpe
 conf "worktrees: enforced"
 dgwant 0 "key off: move out"                "$R" "git worktree move $T ../dump"
 conf "worktrees: enforced" "work_layout: enforced"
+# O3 : a tree INSIDE trees/ must have a shape the helper makes: rows/<row>/<session>, trains/<n>, cloud/<row>-<kind>, export, nightly.
+dgwant 2 "O3 key on: a tree loose in trees/"          "$R" "git worktree add $W/trees/loose -b o1"
+dgwant 2 "O3 key on: --detach, relative, loose"       "$R" "git worktree add --detach .work/trees/loose2"
+dgwant 2 "O3 key on: rows/<row> with no session"      "$R" "git worktree add $W/trees/rows/ROW2 -b o2"
+dgwant 2 "O3 key on: a tree inside a session folder"  "$R" "git worktree add $W/trees/rows/ROW2/S2/x -b o3"
+dgwant 2 "O3 key on: the trees folder itself"         "$R" "git worktree add $W/trees -b o4"
+dgwant 2 "O3 key on: trees/trains/<n>/x"              "$R" "git worktree add $W/trees/trains/7/x -b o5"
+dgwant 2 "O3 key on: trees/rows alone"                "$R" "git worktree add $W/trees/rows -b o6"
+dgwant 2 "O3 key on: a move to a loose place"         "$R" "git worktree move $T $W/trees/loose3"
+dgwant 2 "O3 key on: add inside the shape, then move loose" "$R" "git worktree add $W/trees/rows/ROW5/X -b o7 && git worktree move $W/trees/rows/ROW5/X $W/trees/loose4"
+dgwant 0 "O3 key on: trees/trains/<n>"                "$R" "git worktree add $W/trees/trains/7 -b o8"
+dgwant 0 "O3 key on: trees/export"                    "$R" "git worktree add --detach $W/trees/export"
+dgwant 0 "O3 key on: trees/nightly"                   "$R" "git worktree add --detach $W/trees/nightly"
+dgwant 0 "O3 key on: rows/<row>/<session>-<kind>"     "$R" "git worktree add $W/trees/rows/ROW2/S2-kit -b o9"
+dgwant 0 "O3 key on: the override prefix still allows a loose tree" "$R" "ALLOW_WORK_LAYOUT=1 git worktree add $W/trees/loose5 -b o10"
+r="$(dg "$R" "git worktree add $W/trees/loose -b o1")"
+has "O3 the refusal names the shape and the helper" "trees/rows/<row>/<session>" "$r"; has "O3 and the make command" "--make tree row <row> <session>" "$r"; has "O3 and says the place is inside trees but not a shape" "not a shape the helper makes" "$r"
+has "O3 and names the escape" "ALLOW_WORK_LAYOUT=1" "$r"
+r="$(dg "$R" "git worktree add ../proj-s1 -b k5")"; case "$r" in *"not a shape"*) bad "O3 the outside-trees text must not change" ;; *) ok ;; esac
+conf "worktrees: enforced"
+dgwant 0 "O3 key off: a loose tree in trees/ passes (as before)" "$R" "git worktree add $W/trees/loose6 -b o11"
+conf "worktrees: enforced" "work_layout: enforced"
 
 # L3. The overrides: only ALLOW_WORK_LAYOUT turns the layout check off, never ALLOW_DISCARD (prefix or environment); a link inside
 #     trees that points out is refused (the target is resolved); a work root reached through a link is judged by where it lives.

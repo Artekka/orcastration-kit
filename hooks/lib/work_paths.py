@@ -195,7 +195,7 @@ def work_path(kind, *a):
 
 
 def work_find(kind, *a):
-    """row <row> [file] | seat <ref>: the new path if it exists, else the old scratch path, else the new path."""
+    """row <row> [file] | seat <ref>: the new path if it exists, else (a row) its archived folder, else the old scratch path, else the new path."""
     scratch = os.environ.get("HOME", "") + "/.orcastration-kit/scratch"
     a = list(a)
     fil = None
@@ -207,6 +207,17 @@ def work_find(kind, *a):
         if fil is not None:
             check_name(fil)
             check_cap(new + "/" + fil)
+        if not os.path.exists(new):
+            # a row the seat archived (scripts/work-archive.sh): <root>/archive/<yyyy-mm>/<row>, the newest month first (names sort by month)
+            arch = os.path.join(work_root(), "archive")
+            try:
+                months = sorted(os.listdir(arch))
+            except OSError:
+                months = []
+            for mo in months:
+                c = os.path.join(arch, mo, a[0])
+                if os.path.isdir(c):
+                    new = c
         if not os.path.exists(new):
             best = None
             try:

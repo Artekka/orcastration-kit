@@ -80,9 +80,12 @@ if [ "$mode" = evdir ] || [ "$mode" = verdict ]; then
   sha12="$(printf '%s' "${sha:0:12}" | tr 'A-F' 'a-f')"
   pat="${evkey//<YYYY>/*}"; pat="${pat//<Month>/*}verdict-$sha12"; [ "${#sha12}" -lt 12 ] && pat="$pat*"   # 7 to 11 characters: a prefix of the 12-character name
   pat="$pat.md"
-  if [ -n "$wl_new" ]; then   # the layout is on: the helper's row folder first (it wins when both hold a verdict), then the old scratch folders
-    newpat="$wl_new/verdict-$sha12"; [ "${#sha12}" -lt 12 ] && newpat="$newpat*"; newpat="$newpat.md"
-    if found="$(compgen -G "$newpat" | head -1)" && [ -n "$found" ]; then echo "$found"; exit 0; fi
+  if [ -n "$wl_new" ]; then   # the layout is on: the helper's row folder first (it wins when both hold a verdict), then an archived folder, then the old scratch folders
+    for wl_try in "$wl_new" "$wl_dir"; do
+      [ -n "$wl_try" ] || continue
+      newpat="${wl_try%/}/verdict-$sha12"; [ "${#sha12}" -lt 12 ] && newpat="$newpat*"; newpat="$newpat.md"
+      if found="$(compgen -G "$newpat" | head -1)" && [ -n "$found" ]; then echo "$found"; exit 0; fi
+    done
   fi
   if found="$(compgen -G "$pat" | head -1)" && [ -n "$found" ]; then echo "$found"; exit 0; fi
   echo "NO VERDICT for $row at $sha12: searched $pat on $(hostname 2>/dev/null || echo unknown) (a verdict on another machine is not searched)"

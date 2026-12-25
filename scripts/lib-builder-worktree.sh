@@ -260,20 +260,24 @@ bw_state_of_reason() {
 # bw_empty_fresh_reason <path> <branch>: prints why a young empty worktree (no commit of its own: a builder has not started) is kept, or
 # nothing. $RETRO_EMPTY_KEEP_HOURS (default 24). Moved here from retro-worktrees.sh so the poll and the removal command share it.
 bw_empty_fresh_reason() {
-  local path=$1 br=$2 hours="${RETRO_EMPTY_KEEP_HOURS:-24}" gd made age rl
+  local path=$1 br=$2 hours="${RETRO_EMPTY_KEEP_HOURS:-24}" gd made age rl what
+  what="branch $br"; [ "$br" != "(detached)" ] || what="detached tree"
   [[ "$hours" =~ ^[0-9]+$ ]] || hours=24
   [ "$hours" -gt 0 ] && [ -d "$path" ] || return 0
   # the reflog goes into a variable first: `git | grep -q` under `set -o pipefail` reads grep's early exit (git's SIGPIPE, 141) as "no match"
-  rl=$(git reflog show --format=%gs "refs/heads/$br" 2>/dev/null)
-  if printf '%s\n' "$rl" | grep -qE '^(commit|cherry-pick|revert|merge|am|pull)([ :(]|$)'; then return 0; fi
+  # a detached tree has no branch reflog: only its age counts (the word "branch" in the messages below becomes "detached tree")
+  if [ "$br" != "(detached)" ]; then
+    rl=$(git reflog show --format=%gs "refs/heads/$br" 2>/dev/null)
+    if printf '%s\n' "$rl" | grep -qE '^(commit|cherry-pick|revert|merge|am|pull)([ :(]|$)'; then return 0; fi
+  fi
   gd=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || gd=""
   made=""; [ -n "$gd" ] && { made=$(stat -c %Y "$gd/commondir" 2>/dev/null) || made=$(stat -f %m "$gd/commondir" 2>/dev/null) || made=""; }
   if ! [[ "$made" =~ ^[0-9]+$ ]]; then
-    echo "branch $br has no commit of its own and the age of the worktree could not be read (an empty tree is kept for $hours h: it waits for its builder)"; return 0
+    echo "$what has no commit of its own and the age of the worktree could not be read (an empty tree is kept for $hours h: it waits for its builder)"; return 0
   fi
   age=$(( ($(date +%s) - made) / 3600 ))
   [ "$age" -ge "$hours" ] && return 0
-  echo "branch $br has no commit of its own and the worktree was made $age h ago (an empty tree is kept for $hours h: it waits for its builder)"
+  echo "$what has no commit of its own and the worktree was made $age h ago (an empty tree is kept for $hours h: it waits for its builder)"
 }
 # bw_removal_log_dir: where the removal log lives, decided in ONE place for seat-merge.sh and scripts/work-tree-remove.sh alike:
 # $KIT_REMOVAL_LOG_DIR (tests), else the parent of the runtime-dir override seat-merge honors (SEAT_MERGE_RUNTIME_DIR, then
@@ -335,18 +339,43 @@ bw_live_in() {
   done <<< "$_BW_SESSIONS_CACHE"
   [ "$any" = 1 ] && echo 'LIVE?' || echo '-'
 }
+# bw_layout_on: true when the project turned the .work layout on (team key `work_layout: enforced`, lib-work.sh beside this file; a
+# project copy without lib-work.sh reads as off). Asked once per process: the poll asks it for every tree. Key off = the old verdicts.
+bw_layout_on() {
+  if [ -z "${_BW_LAYOUT:-}" ]; then
+    _BW_LAYOUT=0
+    if [ -r "$_BW_DIR/lib-work.sh" ] && ( . "$_BW_DIR/lib-work.sh" && work_layout_enforced ) 2>/dev/null; then _BW_LAYOUT=1; fi
+  fi
+  [ "$_BW_LAYOUT" = 1 ]
+}
 # bw_tree_verdict <path> <branch> <head sha> <exempt tree>: the ONE verdict the poll prints and the removal command acts on, so they
 # never disagree. Sets BW_STATE (CLEAN, DIRTY or GONE), BW_LANDED (1 when <head> is an ancestor of the default branch), and BW_REASON:
 # empty = this tree may be removed; else the first thing that forbids it (a detached HEAD, a tip not on the default branch, an empty
 # tree no builder has started in, then worktree_removal_blocker's own reason). Run inside the repo, the main checkout never reaches it.
+# A DETACHED tree (a read sandbox, a merge tree) is judged only with the layout key on: it has no branch to check, so "landed" means its
+# HEAD is an ancestor of the default ref; every other check of the blocker still runs, the nightly tree is refused by name (the nightly
+# run owns it), and a tree younger than the empty-tree age is kept. Key off: refused as before ("remove it by hand").
 bw_tree_verdict() {
-  local path=$1 br=$2 head=$3 exempt=${4:-} def why why2
+  local path=$1 br=$2 head=$3 exempt=${4:-} def why why2 isdet=0
   BW_STATE=CLEAN; BW_LANDED=0; BW_REASON=""
   def=$(bw_default_ref)
   if [ -n "$head" ] && git merge-base --is-ancestor "$head" "$def" 2>/dev/null; then BW_LANDED=1; fi
+  if [ "$br" = "(detached)" ] || [ -z "$br" ]; then isdet=1; fi
+  if [ "$isdet" = 1 ] && bw_layout_on; then
+    why=$(worktree_removal_blocker "$path" "" "$exempt" detached)
+    BW_STATE=$(bw_state_of_reason "$why")
+    case "$path" in */trees/nightly) BW_REASON="it is the nightly tree: the nightly run owns it (detached at $def on purpose)"; return 0 ;; esac
+    if [ "$BW_LANDED" != 1 ]; then BW_REASON="its tip is not on $def"; return 0; fi
+    if [ "$BW_STATE" != GONE ]; then
+      why2=$(bw_empty_fresh_reason "$path" "(detached)")
+      [ -z "$why2" ] || { BW_REASON="EMPTY-NEW: $why2"; return 0; }
+    fi
+    BW_REASON=$why
+    return 0
+  fi
   why=$(worktree_removal_blocker "$path" "$br" "$exempt")
   BW_STATE=$(bw_state_of_reason "$why")
-  if [ "$br" = "(detached)" ] || [ -z "$br" ]; then BW_REASON="detached HEAD: no branch to check, remove it by hand if you must"; return 0; fi
+  if [ "$isdet" = 1 ]; then BW_REASON="detached HEAD: no branch to check, remove it by hand if you must"; return 0; fi
   if [ "$BW_LANDED" != 1 ]; then BW_REASON="its tip is not on $def"; return 0; fi
   if [ "$BW_STATE" != GONE ]; then
     why2=$(bw_empty_fresh_reason "$path" "$br")

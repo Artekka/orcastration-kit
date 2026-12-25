@@ -117,7 +117,7 @@ fi
 
 # 4. the scripts the layout needs, in the project's scripts/ folder
 MAN="${KIT_COPY_HASHES:-$KIT/scripts/kit-copy-hashes.txt}"
-need="lib-work.sh work-path.sh work-trees-poll.sh work-tree-remove.sh lib-builder-worktree.sh lib-kit-home.sh live_session_cwds.py"
+need="lib-work.sh work-path.sh work-trees-poll.sh work-tree-remove.sh work-archive.sh lib-builder-worktree.sh lib-kit-home.sh live_session_cwds.py"
 readers="seat-merge.sh retro-worktrees.sh nightly-main.sh"
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 leftkey=""
@@ -150,7 +150,7 @@ for f in $need $readers; do
     fi
   fi
   case "$f" in
-    seat-merge.sh|retro-worktrees.sh|nightly-main.sh|lib-builder-worktree.sh|live_session_cwds.py|lib-work.sh|work-path.sh|work-trees-poll.sh|work-tree-remove.sh)
+    seat-merge.sh|retro-worktrees.sh|nightly-main.sh|lib-builder-worktree.sh|live_session_cwds.py|lib-work.sh|work-path.sh|work-trees-poll.sh|work-tree-remove.sh|work-archive.sh)
       tl=": the key will read as off for this script until it is updated" ; leftkey=1 ;;
     *) tl="" ;;
   esac

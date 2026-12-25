@@ -416,6 +416,18 @@ sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"
 eq "T29b key on: the last tree of the row takes its empty row folder" no "$([ -d "$SB/x/trees/rows/R1" ] && echo yes || echo no)"; eq "T29b key on: the parent folders stay" yes "$([ -d "$SB/x/trees/rows" ] && echo yes || echo no)"
 keyon_sandbox; G -C "$SB/merge" worktree add -q "$SB/bw" -b feat origin/feat; sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"
 eq "T29b key on, a tree outside trees/rows: no layout line" "" "$(grep 'other trees of this row' "$SB/out")"; has "T29b and it is removed as before" "removed builder worktree" "$OUT"
+# T29c : the last tree of a row is gone and the row has a folder of its own: ONE hint line names the archive command and never runs it
+keyon_sandbox; mkdir -p "$SB/x/trees/rows/R1" "$SB/x/rows/R1"; echo v > "$SB/x/rows/R1/verdict.md"; G -C "$SB/merge" worktree add -q "$SB/x/trees/rows/R1/s1" -b feat origin/feat
+sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"
+eq "T29c key on: ONE hint line" 1 "$(grep -c 'work-archive.sh' "$SB/out")"
+has "T29c the hint names the row and the command" "seat-merge: row R1 has no tree left: when it is closed, bash scripts/work-archive.sh R1 moves its folder to archive/ (a dry run first)" "$OUT"
+eq "T29c it is never run: the row folder is where it was, whole" "v" "$(cat "$SB/x/rows/R1/verdict.md" 2>/dev/null)"; eq "T29c and no archive folder was made" no "$([ -e "$SB/x/archive" ] && echo yes || echo no)"
+keyon_sandbox; mkdir -p "$SB/x/trees/rows/R1" "$SB/x/rows/R1"; G -C "$SB/merge" worktree add -q "$SB/x/trees/rows/R1/s1" -b feat origin/feat; G -C "$SB/merge" worktree add -q "$SB/x/trees/rows/R1/s2" -b other origin/main
+sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"; eq "T29c another tree of the row still stands: no hint" 0 "$(grep -c 'work-archive.sh' "$SB/out")"
+keyon_sandbox; mkdir -p "$SB/x/trees/rows/R1"; G -C "$SB/merge" worktree add -q "$SB/x/trees/rows/R1/s1" -b feat origin/feat
+sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"; eq "T29c no row folder of its own: no hint" 0 "$(grep -c 'work-archive.sh' "$SB/out")"
+sandbox; branch feat src/b.txt new; G -C "$SB/merge" fetch -q; mkdir -p "$SB/x/trees/rows/R1" "$SB/x/rows/R1"; G -C "$SB/merge" worktree add -q "$SB/x/trees/rows/R1/s1" -b feat origin/feat
+sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"; eq "T29c key off: no hint" 0 "$(grep -c 'work-archive.sh' "$SB/out")"
 
 # 30. a conflict ONLY on generated paths (the `generated:` list, read before the merge) is resolved: main's copy, then the generator
 # rebuilds it in its own commit; the checks run on that tree. Anything else conflicting, a generator that fails or writes an unlisted

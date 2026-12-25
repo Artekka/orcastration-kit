@@ -247,5 +247,70 @@ rm -rf "$SB/home/.orcastration-kit"; tree "$SB/h1" h/one 1; out="$(cd "$SB/work"
 eq "E4 the command under an override logs where seat-merge would" 1 "$(wc -l < "$SB/work-tree-removals.log" | tr -d ' ')"; eq "E4 and not in the kit home" no "$([ -e "$SB/home/.orcastration-kit" ] && echo yes || echo no)"
 eq "E4 seat-merge.sh no longer picks its own log dir" 0 "$(grep -c 'KIT_REMOVAL_LOG_DIR' "$ROOT/scripts/seat-merge.sh")"
 
+# ── F. detached landed trees: removable only with the team key `work_layout: enforced`; key off = as before ───
+# dtree <path> [age: old|new]: a worktree DETACHED at origin/main. old (default): files age 3 hours and the worktree 3 days, so the idle and 24 h
+# checks pass. Sets TREE.
+dtree() {
+  local path=$1 age=${2:-old}
+  mkdir -p "$(dirname "$path")"
+  G -C "$SB/work" worktree add -q --detach "$path" origin/main
+  if [ "$age" = old ]; then
+    find "$path" -type f -not -path '*/.git/*' -exec touch -d '3 hours ago' {} + 2>/dev/null
+    touch -d '3 days ago' "$SB/work/.git/worktrees/$(basename "$path")/commondir" 2>/dev/null
+  fi
+  TREE="$path"
+}
+# thash <tree>: the tree's whole state (git status incl. ignored, HEAD, every file's hash), so "touches nothing" is a state compare
+thash() { (cd "$1" && { git status --porcelain --ignored=matching; git rev-parse HEAD; find . -path ./.git -prune -o -type f -print | LC_ALL=C sort | xargs -r sha1sum; } 2>&1 | sha1sum); }
+# drefused <label> <path> <fragment>: refused, exit 2, the fragment named, the tree byte-identical, no log line
+drefused() {
+  local label=$1 path=$2 frag=$3 before h0 h1 out; before=$(nlog); h0=$(thash "$path")
+  out="$(rmv "$path")"; h1=$(thash "$path")
+  has "$label: refused" "work-tree-remove: refused" "$out"; has "$label: exit 2" "rc=2" "$out"; has "$label: names why" "$frag" "$out"
+  eq "$label: the tree is byte-identical" "$h0" "$h1"; eq "$label: no log line" "$before" "$(nlog)"
+}
+# F1 key on: a clean, idle, landed, detached tree is listed as removable, the command removes it and logs it with branch (detached)
+sandbox; keyon; dtree "$SB/work/.work/trees/rows/R1/s1"; a="$TREE"; out="$(poll)"; l="$(line_of "$a" "$out")"
+has "F1 the poll offers a landed detached tree" "$(printf '%s\tR1\t(detached)\tCLEAN\t-\tremovable: bash scripts/work-tree-remove.sh' "$a")" "$l"
+has "F1 the count" "work-trees-poll: 1 landed trees, 1 removable, 0 kept" "$out"
+out="$(rmv --dry-run "$a")"; has "F1 --dry-run would remove it" "would remove $a" "$out"; [ -d "$a" ] && ok || bad "F1 dry run removed it"
+out="$(rmv "$a")"; has "F1 the command removes it" "work-tree-remove: removed $a" "$out"; [ ! -e "$a" ] && ok || bad "F1 still there"
+eq "F1 one log line, branch (detached)" "(detached)" "$(cut -f3 "$(LOG)")"; eq "F1 who" "work-tree-remove" "$(cut -f5 "$(LOG)")"
+eq "F1 git no longer lists it" 1 "$(git -C "$SB/work" worktree list | wc -l | tr -d ' ')"
+# F2 key off (also: any value but enforced): the old verdict, word for word
+sandbox; dtree "$SB/f2"; out="$(poll)"; l="$(line_of "$SB/f2" "$out")"
+has "F2 key off: the old reason" "detached HEAD: no branch to check, remove it by hand if you must" "$l"; hasnt "F2 key off: never offered" "removable:" "$l"
+drefused "F2 key off: the command" "$SB/f2" "detached HEAD: no branch to check, remove it by hand if you must"
+sandbox; mkdir -p "$SB/work/docs/orchestration"; printf 'work_layout: advised\n' > "$SB/work/docs/orchestration/ORCHESTRATION.md"; dtree "$SB/f2b"
+drefused "F2 advised is key off" "$SB/f2b" "detached HEAD: no branch to check"
+# F3 not landed: a detached tree whose HEAD holds a commit origin/main lacks is refused and named; the poll does not list it (as for every tree)
+sandbox; keyon; dtree "$SB/f3"; echo y > "$SB/f3/y.txt"; G -C "$SB/f3" add .; G -C "$SB/f3" commit -q -m own; find "$SB/f3" -type f -not -path '*/.git/*' -exec touch -d '3 hours ago' {} +
+hasnt "F3 the poll does not list an unlanded detached tree" "$SB/f3" "$(poll)"; drefused "F3 not landed" "$SB/f3" "its tip is not on origin/main"
+# F4 to F10: each thing git would lose, or a session would miss, refuses by name and touches nothing
+sandbox; keyon; dtree "$SB/f4"; echo more >> "$SB/f4/README.md"; drefused "F4 tracked change" "$SB/f4" "uncommitted or untracked"
+sandbox; keyon; dtree "$SB/f5"; echo n > "$SB/f5/notes.txt"; drefused "F5 untracked file" "$SB/f5" "notes.txt"
+sandbox; keyon; dtree "$SB/f6"; echo k > "$SB/f6/secret.env"; drefused "F6 ignored non-cache file" "$SB/f6" "ignored file that is not rebuildable"
+sandbox; keyon; dtree "$SB/f7"; mkdir -p "$SB/f7/deep"; session 701 "$SB/f7/deep"; drefused "F7 live session in a subfolder" "$SB/f7" "live session"
+sandbox; keyon; dtree "$SB/f8" new; find "$SB/f8" -type f -not -path '*/.git/*' -exec touch -d '3 hours ago' {} +; drefused "F8 made under 24 h ago" "$SB/f8" "detached tree"
+sandbox; keyon; dtree "$SB/f9"; touch "$SB/f9/README.md"; drefused "F9 a file changed in the last 30 min" "$SB/f9" "a file changed in the last"
+sandbox; keyon; dtree "$SB/f10"; G -C "$SB/work" worktree lock "$SB/f10"; drefused "F10 a locked tree (never --force)" "$SB/f10" "git refused to remove it"
+sandbox; keyon; dtree "$SB/f11"; git -C "$SB/f11" update-index --skip-worktree README.md; drefused "F11 a skip-worktree file" "$SB/f11" "skip-worktree"
+# F12 the nightly tree is owned by the nightly run: refused BY NAME even when clean, idle and landed; the poll says the same
+sandbox; keyon; dtree "$SB/work/.work/trees/nightly"; n="$TREE"; drefused "F12 the nightly tree" "$n" "nightly"
+l="$(line_of "$n" "$(poll)")"; has "F12 the poll keeps it, naming nightly" "nightly" "$l"; hasnt "F12 never offered" "removable:" "$l"
+# F13 the main checkout and the tree the command runs in stay refused (key on)
+sandbox; keyon; drefused "F13 the main checkout" "$SB/work" "main checkout"
+dtree "$SB/f13"; out="$(cd "$SB/f13" && bash "$RM" "$SB/f13" 2>&1; echo "rc=$?")"; has "F13 the tree it runs in" "rc=2" "$out"; [ -d "$SB/f13" ] && ok || bad "F13 removed itself"
+# F14 the poll and the command agree on a mix (key on)
+sandbox; keyon; dtree "$SB/m1"; dtree "$SB/m2"; echo n > "$SB/m2/n.txt"; dtree "$SB/m3"; mkdir -p "$SB/m3/s"; session 702 "$SB/m3/s"; tree "$SB/m4" m/branch 1
+out="$(poll)"
+for p in m1 m2 m3 m4; do
+  l="$(line_of "$SB/$p" "$out")"; r="$(rmv --dry-run "$SB/$p")"
+  case "$l" in *removable:*) has "F14 $p: poll removable = command would remove" "would remove" "$r" ;; *) has "F14 $p: poll kept = command refused" "refused" "$r" ;; esac
+done
+has "F14 only the clean detached tree and the clean branch tree are removable" "work-trees-poll: 4 landed trees, 2 removable, 2 kept" "$out"
+# F15 key on does not change a BRANCH tree's verdict (the same line as key off)
+sandbox; tree "$SB/b1" b/one 1; k0="$(line_of "$SB/b1" "$(poll)")"; keyon; k1="$(line_of "$SB/b1" "$(poll)")"; eq "F15 a branch tree reads the same with the key on" "$k0" "$k1"
+
 echo "work-trees-poll: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
