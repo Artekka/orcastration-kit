@@ -2,9 +2,9 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.13 - 2026-12-25
 
-- **Fixed (test only): `tests/disk-sweep.test.sh` case r1 F2 no longer fails under load.** It bounded the whole sweep at 15 s while the sweep's own git work takes 5 s idle and 18+ s on a busy core, so a loaded machine failed it with nothing wrong in the sweep. The fake docker now logs `start`, `term` and `done`; the case asserts every started call was killed by the sweep's timeout, none ran to its end, no sleep is left behind, and the sweep still ends clean. No wall-clock number remains. Proven red by two mutants (the timeout removed; the timeout raised to 600 s), idle and on a busy core.
+- **Fixed (test only): `tests/disk-sweep.test.sh` case r1 F2 no longer fails under load.** It bounded the whole sweep at 15 s while the sweep's own git work takes 5 s idle and 18+ s on a busy core, so a loaded machine failed it with nothing wrong in the sweep. The fake docker now logs `start`, `term` and `done`; the case asserts every started call was killed by the sweep's timeout, none ran to its end, no sleep is left behind, and the sweep still ends clean. No wall-clock number remains. Proven red by three mutants: the timeout removed, the timeout raised to 600 s, and `KIT_SWEEP_DOCKER_TIMEOUT` ignored (default 30). A fake `timeout` on PATH logs the limit each docker call gets, so the third needs no clock; the fake docker traps TERM first, and the limit check allows a TERM that lands before its `start` line.
 
 ## 0.25.12 - 2026-12-25
 
