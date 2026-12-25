@@ -339,6 +339,20 @@ bw_live_in() {
   done <<< "$_BW_SESSIONS_CACHE"
   [ "$any" = 1 ] && echo 'LIVE?' || echo '-'
 }
+# bw_detached_reflog_reason <path> <default ref>: a DETACHED tree keeps its own HEAD reflog inside the tree's git folder, so a commit made in
+# it and then left by `checkout --detach` is held by nothing else: removing the tree would lose it. Prints why the tree is kept (the first
+# commit of its HEAD reflog that is not on the default ref, or that the reflog cannot be read or is empty: git prints nothing and exits 0 for
+# a missing or damaged one, so the check is on what it printed), or nothing when every commit in it is on the default ref.
+bw_detached_reflog_reason() {
+  local path=$1 def=$2 rl h
+  if ! rl=$(git -C "$path" reflog show HEAD --format=%H 2>/dev/null) || [ -z "$rl" ]; then
+    echo "its HEAD reflog could not be read (or is empty), so a commit only it holds cannot be ruled out"; return 0
+  fi
+  while IFS= read -r h; do
+    [ -n "$h" ] || continue
+    git merge-base --is-ancestor "$h" "$def" 2>/dev/null || { echo "its HEAD reflog holds commit ${h:0:12}, which is not on $def (removing the tree would lose it)"; return 0; }
+  done <<< "$rl"
+}
 # bw_layout_on: true when the project turned the .work layout on (team key `work_layout: enforced`, lib-work.sh beside this file; a
 # project copy without lib-work.sh reads as off). Asked once per process: the poll asks it for every tree. Key off = the old verdicts.
 bw_layout_on() {
@@ -353,7 +367,7 @@ bw_layout_on() {
 # empty = this tree may be removed; else the first thing that forbids it (a detached HEAD, a tip not on the default branch, an empty
 # tree no builder has started in, then worktree_removal_blocker's own reason). Run inside the repo, the main checkout never reaches it.
 # A DETACHED tree (a read sandbox, a merge tree) is judged only with the layout key on: it has no branch to check, so "landed" means its
-# HEAD is an ancestor of the default ref; every other check of the blocker still runs, the nightly tree is refused by name (the nightly
+# HEAD is an ancestor of the default ref AND every commit of its own HEAD reflog is too; every other check of the blocker still runs, the nightly tree is refused by name (the nightly
 # run owns it), and a tree younger than the empty-tree age is kept. Key off: refused as before ("remove it by hand").
 bw_tree_verdict() {
   local path=$1 br=$2 head=$3 exempt=${4:-} def why why2 isdet=0
@@ -367,6 +381,8 @@ bw_tree_verdict() {
     case "$path" in */trees/nightly) BW_REASON="it is the nightly tree: the nightly run owns it (detached at $def on purpose)"; return 0 ;; esac
     if [ "$BW_LANDED" != 1 ]; then BW_REASON="its tip is not on $def"; return 0; fi
     if [ "$BW_STATE" != GONE ]; then
+      why2=$(bw_detached_reflog_reason "$path" "$def")
+      [ -z "$why2" ] || { BW_REASON=$why2; return 0; }
       why2=$(bw_empty_fresh_reason "$path" "(detached)")
       [ -z "$why2" ] || { BW_REASON="EMPTY-NEW: $why2"; return 0; }
     fi

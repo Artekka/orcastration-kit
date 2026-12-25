@@ -4,7 +4,7 @@
 # The same verdict as the poll (bw_tree_verdict in scripts/lib-builder-worktree.sh), then `git worktree remove` (never --force) through
 # worktree_remove_clean, then ONE line in the removal log (work-tree-removals.log in the kit state home: time, path, branch, tip, who =
 # work-tree-remove). Refused, with one line and exit 2, nothing touched, no log line: a path git does not list for this project (a tree
-# outside the project, a plain folder), the main checkout, the tree this ran in, a detached tree, a tip not on origin's default branch
+# outside the project, a plain folder), the main checkout, the tree this ran in, a detached tree is refused unless work_layout: enforced (then it is judged by its HEAD and every commit of its HEAD reflog, and the nightly tree is refused), a tip not on origin's default branch
 # (a branch that moved after the merge), an EMPTY-NEW tree, and everything worktree_removal_blocker refuses (tracked change, untracked
 # file, an ignored file that is not a cache, a live session or process in it, a recent file, commits not on origin/main).
 # --dry-run prints "would remove <path>" or the refusal and removes nothing. Exit 0 = removed (or would be), 2 = refused or bad call.

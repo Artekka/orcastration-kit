@@ -94,9 +94,18 @@ dst="$arch/$month/$row"
 { [ ! -e "$dst" ] && [ ! -L "$dst" ]; } || refuse "the target $dst exists"
 
 if [ "$apply" = 0 ]; then echo "work-archive: would move $rowdir to $dst (a dry run: add --apply to move it)"; exit 0; fi
-mkdir -p -- "$arch/$month" || refuse "cannot make $arch/$month"
 dev_of() { stat -c %d "$1" 2>/dev/null || stat -f %d "$1" 2>/dev/null; }
-[ "$(dev_of "$rowdir")" = "$(dev_of "$arch/$month")" ] || refuse "$rowdir and $arch/$month are on different filesystems (the move is one rename; it never copies and deletes)"
-mv -n -- "$rowdir" "$dst" || refuse "mv failed"
+# the folder this run makes is removed again (empty) by any refusal that follows, so a refusal touches nothing
+made_arch=0; made_month=0
+[ -d "$arch" ] || made_arch=1
+[ -d "$arch/$month" ] || made_month=1
+undo() { [ "$made_month" = 1 ] && rmdir -- "$arch/$month" 2>/dev/null; [ "$made_arch" = 1 ] && rmdir -- "$arch" 2>/dev/null; return 0; }
+refuse_undo() { undo; refuse "$1"; }
+# the filesystem of the nearest folder that exists, checked BEFORE anything is made
+near="$arch/$month"; while [ ! -e "$near" ]; do near=$(dirname "$near"); done
+[ "$(dev_of "$rowdir")" = "$(dev_of "$near")" ] || refuse "$rowdir and $near are on different filesystems (the move is one rename; it never copies and deletes)"
+mkdir -p -- "$arch/$month" || refuse_undo "cannot make $arch/$month"
+[ "$(dev_of "$rowdir")" = "$(dev_of "$arch/$month")" ] || refuse_undo "$rowdir and $arch/$month are on different filesystems (the move is one rename; it never copies and deletes)"
+mv -n -- "$rowdir" "$dst" || refuse_undo "mv failed"
 { [ -d "$dst" ] && [ ! -e "$rowdir" ]; } || { echo "work-archive: the move did not leave $dst in place of $rowdir; check both" >&2; exit 2; }
 echo "work-archive: moved $rowdir to $dst"

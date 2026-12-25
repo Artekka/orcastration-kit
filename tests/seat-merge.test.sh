@@ -422,6 +422,13 @@ sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"
 eq "T29c key on: ONE hint line" 1 "$(grep -c 'work-archive.sh' "$SB/out")"
 has "T29c the hint names the row and the command" "seat-merge: row R1 has no tree left: when it is closed, bash scripts/work-archive.sh R1 moves its folder to archive/ (a dry run first)" "$OUT"
 eq "T29c it is never run: the row folder is where it was, whole" "v" "$(cat "$SB/x/rows/R1/verdict.md" 2>/dev/null)"; eq "T29c and no archive folder was made" no "$([ -e "$SB/x/archive" ] && echo yes || echo no)"
+# T29c "never run": a copy of the scripts folder where work-archive.sh is a tracer that records any call (any arguments). The hint prints (the file is
+# beside the copy of seat-merge.sh) and the tracer must stay untouched: a seat-merge that calls the command leaves its mark.
+keyon_sandbox; mkdir -p "$SB/x/trees/rows/R1" "$SB/x/rows/R1"; echo v > "$SB/x/rows/R1/verdict.md"; G -C "$SB/merge" worktree add -q "$SB/x/trees/rows/R1/s1" -b feat origin/feat
+cp -r "$ROOT/scripts" "$SB/kc"; printf '#!/usr/bin/env bash\necho "called $*" >> "%s/archive-called"\n' "$SB" > "$SB/kc/work-archive.sh"; SM_SAVE=$SM; SM="$SB/kc/seat-merge.sh"
+sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"; SM=$SM_SAVE
+has "T29c tracer: the hint printed (the copy of the command sits beside seat-merge.sh)" "bash scripts/work-archive.sh R1" "$OUT"
+eq "T29c tracer: seat-merge never called work-archive.sh (no mark)" no "$([ -e "$SB/archive-called" ] && echo yes || echo no)"
 keyon_sandbox; mkdir -p "$SB/x/trees/rows/R1" "$SB/x/rows/R1"; G -C "$SB/merge" worktree add -q "$SB/x/trees/rows/R1/s1" -b feat origin/feat; G -C "$SB/merge" worktree add -q "$SB/x/trees/rows/R1/s2" -b other origin/main
 sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"; eq "T29c another tree of the row still stands: no hint" 0 "$(grep -c 'work-archive.sh' "$SB/out")"
 keyon_sandbox; mkdir -p "$SB/x/trees/rows/R1"; G -C "$SB/merge" worktree add -q "$SB/x/trees/rows/R1/s1" -b feat origin/feat

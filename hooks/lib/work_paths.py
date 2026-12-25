@@ -215,6 +215,8 @@ def work_find(kind, *a):
             except OSError:
                 months = []
             for mo in months:
+                if mo.startswith("."):
+                    continue  # a hidden folder holds no month (the shell glob skips dot names too)
                 c = os.path.join(arch, mo, a[0])
                 if os.path.isdir(c):
                     new = c

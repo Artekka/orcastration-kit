@@ -60,6 +60,9 @@ refused() {
   done
 }
 
+# the command is executable, in the file system and in git (the install makes it executable too: docs-pins pins both install lists)
+[ -x "$ARCH" ] && ok || bad "work-archive.sh is not executable"
+eq "work-archive.sh is committed with mode 100755" 100755 "$(git -C "$ROOT" ls-files -s -- scripts/work-archive.sh | cut -d' ' -f1)"
 # ── A. the move ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 sandbox; mkrow R1 "2026-03-10 12:00"; h=$(thash "$W/rows/R1"); out="$(arch R1)"
 has "A1 the default is a dry run: it says what it would move" "work-archive: would move $W/rows/R1 to $W/archive/2026-03/R1" "$out"; has "A1 and says how to move" "--apply" "$out"; has "A1 exit 0" "rc=0" "$out"
@@ -75,7 +78,6 @@ out="$(arch R1)"; has "A3 the dry run says the same" "nothing to move: already i
 sandbox; mkrow R2 "2026-03-10 12:00"; out="$(arch --apply --month 2026-11 R2)"; has "A4 --month names the folder" "$W/archive/2026-11/R2" "$out"; [ -d "$W/archive/2026-11/R2/sub" ] && ok || bad "A4 not moved"
 for bm in 2026-13 2026-00 26-11 2026-1 nov "2026-11/x" ""; do sandbox; mkrow R2; h=$(thash "$W"); out="$(arch --month "$bm" R2)"; has "A5 a bad month [$bm] is refused" "rc=2" "$out"; eq "A5 [$bm] touches nothing" "$h" "$(thash "$W")"; done
 # an empty row folder: this month
-sandbox; mkdir -p "$W/rows/R3"; out="$(arch --apply R3)"; has "A6 an empty row folder goes to this month" "$W/archive/$(date +%Y-%m)/R3" "$out"
 # the archive keeps another row's month folder
 sandbox; mkrow R4 "2026-02-10 12:00"; mkrow R5 "2026-02-12 12:00"; arch --apply R4 >/dev/null; arch --apply R5 >/dev/null
 eq "A7 two rows in one month folder" "R4 R5" "$(ls "$W/archive/2026-02" | tr '\n' ' ' | sed 's/ $//')"
@@ -117,6 +119,23 @@ sandbox; mkrow R1 "2026-03-10 12:00"; mkdir -p "$W/archive/2026-11"; echo keep >
 # not inside a repository
 out="$(cd "$SB" && bash "$ARCH" R1 2>&1; echo "rc=$?")"; has "B13 outside a git repository" "rc=2" "$out"
 
+# F3: the refusals that come AFTER the folder checks (another filesystem, a failing mv) leave no empty archive/<month> behind.
+# A fake `stat` reports another device for any path with "archive" in it; a fake `mv` fails. They sit first on PATH for the one call.
+REALSTAT="$(command -v stat)"; REALMV="$(command -v mv)"
+fakes() { mkdir -p "$SB/fakebin"
+  printf '#!/bin/sh\ncase "$*" in *%%d*) for a in "$@"; do case "$a" in *archive*) echo 99999; exit 0 ;; esac; done ;; esac\nexec "%s" "$@"\n' "$REALSTAT" > "$SB/fakebin/stat"
+  printf '#!/bin/sh\nexit 1\n' > "$SB/fakebin/mv"; chmod +x "$SB/fakebin/stat" "$SB/fakebin/mv"; }
+sandbox; mkrow R1 "2026-03-10 12:00"; fakes; h0=$(thash "$W"); out="$(cd "$SB/work" && PATH="$SB/fakebin:$PATH" bash "$ARCH" --apply R1 2>&1; echo "rc=$?")"; h1=$(thash "$W")
+has "A9 another filesystem: refused, naming it" "different filesystems" "$out"; has "A9 exit 2" "rc=2" "$out"; eq "A9 the work folder is byte-identical (no empty archive/<month>)" "$h0" "$h1"
+[ ! -e "$W/archive" ] && ok || bad "A9 left archive/ behind"
+sandbox; mkrow R1 "2026-03-10 12:00"; fakes; rm "$SB/fakebin/stat"; h0=$(thash "$W"); out="$(cd "$SB/work" && PATH="$SB/fakebin:$PATH" bash "$ARCH" --apply R1 2>&1; echo "rc=$?")"; h1=$(thash "$W")
+has "A9 a failing mv: refused" "mv failed" "$out"; eq "A9 the work folder is byte-identical (no empty archive/<month>)" "$h0" "$h1"
+sandbox; mkrow R1 "2026-03-10 12:00"; mkdir -p "$W/archive/2026-01/OTHER"; fakes; rm "$SB/fakebin/stat"; h0=$(thash "$W"); (cd "$SB/work" && PATH="$SB/fakebin:$PATH" bash "$ARCH" --apply R1 >/dev/null 2>&1); h1=$(thash "$W")
+eq "A9 another month's folder stays, and nothing else changes" "$h0" "$h1"
+# A6 (NIT): the empty row folder goes to THIS month: the month read before and after the run, so a month change during it cannot fail the test
+sandbox; mkdir -p "$W/rows/R3"; m0=$(date +%Y-%m); out="$(arch --apply R3)"; m1=$(date +%Y-%m)
+case "$out" in *"$W/archive/$m0/R3"*|*"$W/archive/$m1/R3"*) ok ;; *) bad "A6 empty row folder: neither $m0 nor $m1 in: $out" ;; esac
+
 # ── C. the readers follow the move ───────────────────────────────────────────────────────────────────────────────────────────
 # both languages answer the same: the new path when it exists, else the archived folder (newest month first), else the old scratch folder, else the new path
 find2() {  # <dir> <args...>: shell and Python twin, same answer
@@ -142,6 +161,11 @@ sandbox; mkdir -p "$SB/home/.orcastration-kit/scratch/2026/November/R9" "$W/arch
 rc=0" "$FOUND"
 rm -rf "$W/archive"; find2 "$SB/work" row R9; eq "C6 no archive: the old scratch folder, as before" "$SB/home/.orcastration-kit/scratch/2026/November/R9
 rc=0" "$FOUND"
+# F4: a row under a HIDDEN folder of archive/ is found by neither twin (the shell glob skips dot names; the Python twin skips them too)
+sandbox; mkdir -p "$W/archive/.old/R1"; find2 "$SB/work" row R1; eq "C9 a hidden folder holds the row: neither twin finds it (the new path)" "$W/rows/R1
+rc=0" "$FOUND"
+mkdir -p "$W/archive/2026-02/R1"; find2 "$SB/work" row R1; eq "C9 a visible month beside it still wins" "$W/archive/2026-02/R1
+rc=0" "$FOUND"
 # the key does not matter to the reader (a project that turned it off after archiving still finds the folder)
 sandbox; mkrow R1 "2026-03-10 12:00"; arch --apply R1 >/dev/null; keyoff; find2 "$SB/work" row R1; eq "C7 key off: the archived folder is still found" "$W/archive/2026-03/R1
 rc=0" "$FOUND"
@@ -156,7 +180,9 @@ out="$(cd "$SB/work" && bash "$BRIEF" --verdict R1 ffffffffffff 2>&1)"; has "C8 
 # ── D. the sweep reports archive/ and removes nothing ──────────────────────────────────────────────────────────────────────────
 SWEEP="$ROOT/scripts/disk-sweep.sh"
 # every outside thing is a seam into the sandbox (the temp folder, docker, df, the report folder): nothing on this host is read or removed
-sweep() { (cd "$SB/work" && env HOME="$SB/home" KIT_SWEEP_TMP="$SB/tmp" KIT_SWEEP_DOCKER="$SB/no-such-docker" KIT_SWEEP_DF="$SB/fakedf" KIT_SWEEP_REPORT_DIR="$SB/reports" KIT_SWEEP_DISK_PCT=10 bash "$SWEEP" --repo "$SB/work" "$@" 2>&1; echo "rc=$?"); }
+# `env -i`: NO variable of the caller reaches the sweep (KIT_SWEEP_SCRATCH, _SHM, _TEST_TMP_PREFIXES, _RM, _PROTECTED, ... would aim an --apply
+# sweep at a host path); the case D6 below proves it with a bait folder.
+sweep() { (cd "$SB/work" && env -i PATH="$PATH" HOME="$SB/home" KIT_SWEEP_TMP="$SB/tmp" KIT_SWEEP_DOCKER="$SB/no-such-docker" KIT_SWEEP_DF="$SB/fakedf" KIT_SWEEP_REPORT_DIR="$SB/reports" KIT_SWEEP_DISK_PCT=10 bash "$SWEEP" --repo "$SB/work" "$@" 2>&1; echo "rc=$?"); }
 sandbox; mkrow R1 "2026-03-10 12:00"; mkrow R2 "2026-05-10 12:00"; arch --apply R1 >/dev/null; arch --apply R2 >/dev/null
 h=$(thash "$W/archive"); out="$(sweep --apply)"
 has "D1 key on: the sweep reports the archive (rows, size, oldest month)" "work archive: $W/archive holds 2 rows" "$out"; has "D1 the oldest month" "oldest 2026-03" "$out"
@@ -166,6 +192,11 @@ out="$(sweep)"; has "D2 the dry run reports it too" "work archive: $W/archive ho
 # nothing archived: no section; key off: no section (the output stays as before)
 sandbox; out="$(sweep)"; hasnt "D3 no archive folder: no section" "work archive" "$out"
 sandbox; mkrow R1 "2026-03-10 12:00"; arch --apply R1 >/dev/null; keyoff; out="$(sweep)"; hasnt "D4 key off: no section" "work archive" "$out"
+# D6 a hostile caller environment: KIT_SWEEP_SCRATCH points at a bait folder holding an old node_modules (the scratch rule would remove it). The sweep
+# must not see the variable, so the bait is untouched after --apply.
+sandbox; mkrow R1 "2026-03-10 12:00"; arch --apply R1 >/dev/null; mkdir -p "$SB/bait/job/node_modules/p"; echo b > "$SB/bait/job/node_modules/p/f"; find "$SB/bait" -exec touch -d '60 days ago' {} + 2>/dev/null
+out="$(KIT_SWEEP_SCRATCH="$SB/bait" sweep --apply)"; [ -f "$SB/bait/job/node_modules/p/f" ] && ok || bad "D6 the caller's KIT_SWEEP_SCRATCH reached the sweep and it removed the bait"
+has "D6 and the sweep still reported the archive" "work archive:" "$out"
 # a project that keeps .work outside the checkout (work_root: absolute) is read the same way
 sandbox; mkdir -p "$SB/ext"; printf 'work_layout: enforced\nwork_root: %s\n' "$SB/ext" > "$SB/work/docs/orchestration/ORCHESTRATION.md"; mkdir -p "$SB/ext/archive/2026-01/R1"; echo a > "$SB/ext/archive/2026-01/R1/f"
 out="$(sweep --apply)"; has "D5 an absolute work_root" "work archive: $SB/ext/archive holds 1 rows" "$out"; [ -f "$SB/ext/archive/2026-01/R1/f" ] && ok || bad "D5 removed"

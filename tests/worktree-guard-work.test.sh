@@ -222,6 +222,8 @@ dgwant 2 "O3 key on: trees/trains/<n>/x"              "$R" "git worktree add $W/
 dgwant 2 "O3 key on: trees/rows alone"                "$R" "git worktree add $W/trees/rows -b o6"
 dgwant 2 "O3 key on: a move to a loose place"         "$R" "git worktree move $T $W/trees/loose3"
 dgwant 2 "O3 key on: add inside the shape, then move loose" "$R" "git worktree add $W/trees/rows/ROW5/X -b o7 && git worktree move $W/trees/rows/ROW5/X $W/trees/loose4"
+dgwant 2 "O3 key on: trees/cloud/<name without the -kind part>" "$R" "git worktree add $W/trees/cloud/nodash -b o12"
+dgwant 0 "O3 key on: trees/cloud/<row>-<kind>"        "$R" "git worktree add $W/trees/cloud/ROW2-build -b o13"
 dgwant 0 "O3 key on: trees/trains/<n>"                "$R" "git worktree add $W/trees/trains/7 -b o8"
 dgwant 0 "O3 key on: trees/export"                    "$R" "git worktree add --detach $W/trees/export"
 dgwant 0 "O3 key on: trees/nightly"                   "$R" "git worktree add --detach $W/trees/nightly"

@@ -336,7 +336,10 @@ def loose_in_work_trees(target, where):
     if real != trees and not real.startswith(trees + os.sep):
         return None  # outside trees: outside_work_trees' business
     parts = [x for x in real[len(trees):].split(os.sep) if x]
-    return None if parts and (parts[0], len(parts)) in TREE_SHAPES else trees
+    if not parts or (parts[0], len(parts)) not in TREE_SHAPES:
+        return trees
+    # trees/cloud/<row>-<kind>: the helper always joins the two names with a dash
+    return trees if parts[0] == "cloud" and "-" not in parts[1] else None
 
 
 def is_tracked(path):

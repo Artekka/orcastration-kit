@@ -298,6 +298,26 @@ sandbox; keyon; dtree "$SB/f11"; git -C "$SB/f11" update-index --skip-worktree R
 # F12 the nightly tree is owned by the nightly run: refused BY NAME even when clean, idle and landed; the poll says the same
 sandbox; keyon; dtree "$SB/work/.work/trees/nightly"; n="$TREE"; drefused "F12 the nightly tree" "$n" "nightly"
 l="$(line_of "$n" "$(poll)")"; has "F12 the poll keeps it, naming nightly" "nightly" "$l"; hasnt "F12 never offered" "removable:" "$l"
+# F16 (read fix round): a commit that ONLY the tree's own HEAD reflog holds (committed in the tree, then `checkout --detach origin/main`): the tree is
+# clean, landed, idle and old, but removing it loses the commit. Refused, the commit named, the tree byte-identical.
+sandbox; keyon; dtree "$SB/f16"; echo c > "$SB/f16/c.txt"; G -C "$SB/f16" add c.txt; G -C "$SB/f16" commit -q -m own; own=$(git -C "$SB/f16" rev-parse HEAD)
+G -C "$SB/f16" checkout -q --detach origin/main; find "$SB/f16" -type f -not -path '*/.git/*' -exec touch -d '3 hours ago' {} + 2>/dev/null
+eq "F16 the probe is the real case: clean, landed, and the commit is on no ref" 0 "$(git -C "$SB/work" branch -a --contains "$own" 2>/dev/null | wc -l | tr -d ' ')"
+l="$(line_of "$SB/f16" "$(poll)")"; hasnt "F16 the poll does not offer it" "removable:" "$l"; has "F16 the poll names the commit" "${own:0:12}" "$l"
+drefused "F16 a commit only the HEAD reflog holds" "$SB/f16" "HEAD reflog holds commit ${own:0:12}"
+git -C "$SB/work" cat-file -e "$own" && ok || bad "F16 the commit is gone"
+# F17 the same tree, once that commit is on the default branch (landed through a push): the reflog holds only landed commits, so it is removable
+sandbox; keyon; dtree "$SB/f17"; echo c > "$SB/f17/c.txt"; G -C "$SB/f17" add c.txt; G -C "$SB/f17" commit -q -m own; G -C "$SB/f17" push -q origin HEAD:main; G -C "$SB/work" fetch -q origin
+G -C "$SB/f17" checkout -q --detach origin/main; find "$SB/f17" -type f -not -path '*/.git/*' -exec touch -d '3 hours ago' {} + 2>/dev/null
+has "F17 every commit in the reflog is on the default branch: removable" "would remove $SB/f17" "$(rmv --dry-run "$SB/f17")"
+# F18 a reflog that cannot be read or is empty keeps the tree (git itself prints nothing and exits 0 for both, so the check is on what it printed)
+sandbox; keyon; dtree "$SB/f18"; rm -f "$SB/work/.git/worktrees/f18/logs/HEAD"; drefused "F18 the HEAD reflog is missing" "$SB/f18" "HEAD reflog"
+sandbox; keyon; dtree "$SB/f19"; echo garbage > "$SB/work/.git/worktrees/f19/logs/HEAD"; drefused "F18 the HEAD reflog is garbage" "$SB/f19" "HEAD reflog"
+# F20 key off: the reflog is not looked at (the old refusal, word for word)
+sandbox; dtree "$SB/f20"; rm -f "$SB/work/.git/worktrees/f20/logs/HEAD"; drefused "F20 key off: the old reason" "$SB/f20" "detached HEAD: no branch to check"
+# F21 the poll header and the command header say detached removal needs the key
+has "F21 the poll header says detached removal needs the key" "removing a detached tree needs work_layout: enforced" "$(sed -n 1,20p "$POLL")"
+has "F21 the command header says it too" "a detached tree is refused unless work_layout: enforced" "$(sed -n 1,20p "$RM")"
 # F13 the main checkout and the tree the command runs in stay refused (key on)
 sandbox; keyon; drefused "F13 the main checkout" "$SB/work" "main checkout"
 dtree "$SB/f13"; out="$(cd "$SB/f13" && bash "$RM" "$SB/f13" 2>&1; echo "rc=$?")"; has "F13 the tree it runs in" "rc=2" "$out"; [ -d "$SB/f13" ] && ok || bad "F13 removed itself"

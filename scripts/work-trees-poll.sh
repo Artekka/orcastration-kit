@@ -10,7 +10,7 @@
 #   last   a removable tree: the command that removes it (`bash scripts/work-tree-remove.sh <path>`); else why not
 #          (EMPTY-NEW = a builder has not started in it, left alone; a live session; a recent file; DIRTY; ...)
 # Last line: "work-trees-poll: N landed trees, R removable, K kept". Old trees outside .work/trees and nested ones both show. The main
-# checkout never shows. Not key-controlled (work_layout): it is useful before a project adopts the layout. It reads the local
+# checkout never shows. The list is not key-controlled (it is useful before a project adopts the layout), but removing a detached tree needs work_layout: enforced (key off: it is listed and kept). It reads the local
 # origin refs; run `git fetch origin` first for a fresh answer. Exit 0; 2 on a usage error or outside a git repository.
 set -uo pipefail
 # no git read here takes an optional index.lock in a tree a session may be using (git status would rewrite its index): set before the first git call
