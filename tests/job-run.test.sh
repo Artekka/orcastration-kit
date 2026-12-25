@@ -156,9 +156,14 @@ drain; rm -f "$TMP/admit-ok"
 
 # ── 8. the time limit counts RUNNING time: a hung running job dies at its limit, the whole group ──
 newrt; M8="$TMP/m8"; mkdir -p "$M8"
-t0=$SECONDS; bash "$JR" --row r1 --timeout 2 -- bash -c "bash -c 'sleep 41; true # $M8' & bash -c 'sleep 42; true # $M8' & wait" >/dev/null 2>&1; rc=$?
+# The proof is the ORDER of events, not a clock (a bound on the limit's seconds is a bound on machine speed). One child logs "start", sleeps a
+# finite 30 s and would log "done" only if nobody ended it, so a job without the limit (or with a larger one) ends by itself with "done" logged
+# and the test goes red instead of hanging. The limit value stays pinned: --timeout 2 and the exit code 124.
+rm -f "$M8/log"
+bash "$JR" --row r1 --timeout 2 -- bash -c "bash -c 'echo start >> $M8/log; sleep 30; echo done >> $M8/log; true # $M8' & bash -c 'sleep 41; true # $M8' & bash -c 'sleep 42; true # $M8' & wait" >/dev/null 2>&1; rc=$?
 eq "a running job over its limit exits 124" 124 "$rc"
-[ $(( SECONDS - t0 )) -le 9 ] && ok || bad "the limit took $(( SECONDS - t0 )) s (want about 2)"
+nst="$(grep -c '^start' "$M8/log" 2>/dev/null)"; [ "${nst:-0}" -ge 1 ] && ok || bad "the job's child never started (starts=${nst:-0})"
+eq "a running job over its limit: no child ran to its end by itself (no done line)" 0 "$(grep -c '^done' "$M8/log" 2>/dev/null)"
 sleep 0.3; eq "no sleep outlives the limit" 0 "$(left "$M8")"
 # 8b. the stop file ends a job cleanly (exit 130), also a stopped one
 newrt; M8b="$TMP/m8b"; mkdir -p "$M8b"

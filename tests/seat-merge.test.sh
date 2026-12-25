@@ -278,15 +278,15 @@ for sg in TERM:143 INT:130 HUP:129; do
   # background job of a non-interactive shell starts with it ignored, and an ignored signal cannot be trapped) and writes the script's pid.
   rm -f "$SB/rc" "$SB/scr.pid"
   ( env HOME="$SB/home" PATH="$SB/bin:$PATH" SEAT_MERGE_REPO="$SB/merge" SEAT_MERGE_RUNTIME_DIR="$SB/rt" SEAT_MERGE_ALLOW_SHARED_CHECKOUT=1 SEAT_MERGE_FORMAT_CMD=true \
-      SEAT_MERGE_CHECKS="slow | * | echo 'FAIL-line from the check'; echo \$\$ > $SB/chk.pid; sleep 60" \
+      SEAT_MERGE_CHECKS="slow | * | echo 'FAIL-line from the check'; echo \$\$ > $SB/chk.pid; sleep 60; touch $SB/chk.done" \
       python3 -c 'import signal, subprocess, sys
 p = subprocess.Popen(["bash"] + sys.argv[3:], stdin=subprocess.DEVNULL, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
 open(sys.argv[1], "w").write(str(p.pid))
 open(sys.argv[2], "w").write(str(p.wait()))' "$SB/scr.pid" "$SB/rc" "$SM" feat "$BSHA" "m" >"$SB/out" 2>"$SB/err" ) & smpid=$!; PIDS+=("$smpid")
   for _ in $(seq 1 50); do [ -s "$SB/chk.pid" ] && break; sleep 0.1; done
   chkpid=$(cat "$SB/chk.pid" 2>/dev/null); scr=$(cat "$SB/scr.pid")
-  kill -s "$name" "$scr"; t0=$SECONDS; wait "$smpid" 2>/dev/null
-  eq "T22 $name exits $want by the trap (a death by the signal would read -$((want - 128)))" "$want" "$(cat "$SB/rc")"; [ $((SECONDS - t0)) -le 5 ] && ok || bad "T22 $name took over 5 s to end the run"
+  kill -s "$name" "$scr"; wait "$smpid" 2>/dev/null
+  eq "T22 $name exits $want by the trap (a death by the signal would read -$((want - 128)))" "$want" "$(cat "$SB/rc")"; [ ! -e "$SB/chk.done" ] && ok || bad "T22 $name: the run waited for the check to end by itself"
   sleep 0.3; eq "T22 $name: the check is gone" no "$(kill -0 "$chkpid" 2>/dev/null && echo yes || echo no)"
   has "T22 $name: the log is kept" "check log kept:" "$(cat "$SB/err")"; has "T22 $name: its failure line is shown" "FAIL-line from the check" "$(cat "$SB/err")"
   eq "T22 $name: main untouched" "$before" "$(omain)"

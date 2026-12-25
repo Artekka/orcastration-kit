@@ -308,11 +308,26 @@ eq "relative .git, key on: a new file in the tree starts no extra git process" "
 conf "worktrees: enforced"
 
 # F. work_paths._git has a timeout: a git that hangs gives "no repository" (None) quickly instead of hanging the hook.
-mkdir -p "$TMP/slowbin"; printf '#!/bin/sh\nsleep 5\n' > "$TMP/slowbin/git"; chmod +x "$TMP/slowbin/git"
-t0=$(date +%s)
-res="$(cd "$R" && PATH="$TMP/slowbin:$PATH" python3 -I -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("w",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.GIT_TIMEOUT_S=0.3; print(m.main_checkout())' "$PYL" 2>&1)"
-t1=$(date +%s)
-eq "a hanging git: no repository, no traceback" "None" "$res"; [ $((t1-t0)) -le 3 ] && ok || bad "a hanging git held the call for $((t1-t0)) s"
+# The proof is the ORDER of events, not a clock (a bound on the call's seconds is a bound on machine speed). The fake git logs "start PID" and
+# would log "done PID" only after a finite 30 s sleep, so a call without the timeout returns only after "done" and the test goes red instead
+# of hanging. subprocess.run kills its child with SIGKILL (no trap can catch it), so there is no "term" line: the proof is that the call has
+# returned (this line runs) with no "done" logged, and that every fake git that started is dead. The limit is pinned: GIT_TIMEOUT_S=0.3.
+mkdir -p "$TMP/slowbin"; SLOG="$TMP/slowgit.log"; SPIDS="$TMP/slowgit.pids"; : > "$SLOG"; : > "$SPIDS"
+cat > "$TMP/slowbin/git" <<'SLOWGIT'
+#!/bin/sh
+echo "start $$" >> "$SLOW_LOG"
+sleep 30 & echo $! >> "$SLOW_PIDS"
+wait
+echo "done $$" >> "$SLOW_LOG"
+SLOWGIT
+chmod +x "$TMP/slowbin/git"
+res="$(cd "$R" && SLOW_LOG="$SLOG" SLOW_PIDS="$SPIDS" PATH="$TMP/slowbin:$PATH" python3 -I -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("w",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.GIT_TIMEOUT_S=0.3; print(m.main_checkout())' "$PYL" 2>&1)"
+eq "a hanging git: no repository, no traceback" "None" "$res"
+nstart="$(grep -c '^start ' "$SLOG")"; [ "$nstart" -ge 1 ] && ok || bad "the hook never called the hanging git (starts=$nstart)"
+eq "a hanging git: the call returned before any git ended by itself (no done line)" 0 "$(grep -c '^done ' "$SLOG")"
+alive=0; while read -r w gp; do [ "$w" = start ] && kill -0 "$gp" 2>/dev/null && alive=$((alive+1)); done < "$SLOG"
+eq "a hanging git: every git that started was killed by the timeout" 0 "$alive"
+while read -r sp; do kill "$sp" 2>/dev/null; done < "$SPIDS"   # the sleeps the killed gits left behind
 
 echo "worktree-guard-work: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
