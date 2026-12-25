@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.5 - 2026-12-24
 
 **Five skill and template lines from lessons triage delta 4** (C06, C02, C08, C17, C16; no key, no script)
 - **Skill text (C06):** `verify-feature`, `agents/verifier.md`, `orient-read` and the brief template: every all/none/never/only/every/always names its count or its source; "not shown" is never written as "no"; a builder's count or cause is quoted as the builder's.
