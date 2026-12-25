@@ -555,7 +555,16 @@ cleanup_builder_worktree() {  # $1 = branch
     local others="" d
     for d in "$rowdir"/*/; do [ -d "$d" ] && others+=" ${d%/}"; done
     if [ -n "$others" ]; then echo "seat-merge: other trees of this row still stand:$others (bash scripts/work-trees-poll.sh lists what may go)"
-    else rmdir "$rowdir" 2>/dev/null || true; fi
+    else
+      rmdir "$rowdir" 2>/dev/null || true
+      # the row has no tree left: ONE hint line for the seat (the seat runs it when the row is closed; nothing is moved here). Only when the row
+      # has a folder of its own and the command sits beside this script.
+      local rowname rootdir
+      rowname=$(basename "$rowdir"); rootdir=$(dirname "$(dirname "$(dirname "$rowdir")")")
+      if [ -f "$SEAT_MERGE_LIB/work-archive.sh" ] && [ -d "$rootdir/rows/$rowname" ]; then
+        echo "seat-merge: row $rowname has no tree left: when it is closed, bash scripts/work-archive.sh $rowname moves its folder to archive/ (a dry run first)"
+      fi
+    fi
   fi
 }
 if git branch -r --contains "$merged" | grep -qE '^[[:space:]]*origin/main$'; then

@@ -9,8 +9,8 @@
 # <root> = the project's MAIN checkout (from any tree or subfolder: git's common dir) + `work_root:` of docs/orchestration/ORCHESTRATION.md
 # (default `.work`; relative = inside the main checkout; absolute and ~/ as written; a <placeholder> = the default); env KIT_WORK_ROOT first.
 # The runtime state (gate slots, job slots, holds) is NOT here: it stays in ~/.orcastration-kit (lib-kit-home.sh), counted across projects.
-# work_find: the new path when it exists, else the OLD scratch path of the row or seat (read fallback while rows in flight live there),
-# else the new path. Callers follow the team key `work_layout: enforced` (default off), so a project that does nothing behaves as before:
+# work_find: the new path when it exists, else (a row) its folder in archive/<yyyy-mm>/ (newest month first), else the OLD scratch path of
+# the row or seat (read fallback while rows in flight live there), else the new path. Callers follow the team key `work_layout: enforced` (default off), so a project that does nothing behaves as before:
 # the hooks (R2) and the makers and readers (R3: nightly-main.sh, brief.sh, the order text).
 #
 # Exit status: 0 ok · 64 a refused name, a refused length or a bad call (one line on stderr) · 1 no git repository here.
@@ -138,7 +138,8 @@ work_path() {
   printf '%s\n' "$p"
 }
 
-# work_find row <row> [file] | seat <ref>: the new path if it exists, else the old scratch path if it exists, else the new path.
+# work_find row <row> [file] | seat <ref>: the new path if it exists, else (a row) the archived folder if there is one, else the old scratch
+# path if it exists, else the new path.
 # A file argument is appended to the chosen row folder (it need not exist); its name is checked like any name, and the new path with the
 # file must fit the 200-byte cap whichever folder is chosen. Logs, trees and archive have no old home: the new path.
 work_find() {
@@ -147,6 +148,11 @@ work_find() {
     row)  { [ "$#" -ge 2 ] && [ "$#" -le 3 ]; } || { _work_usage; return $?; }; [ "$#" -eq 3 ] && { hasfile=1; file="$3"; }
           new="$(work_path row "$2")" || return $?
           if [ "$hasfile" = 1 ]; then _work_name "$file" || return $?; _work_cap "$new/$file" || return $?; fi
+          if [ ! -e "$new" ]; then
+            # a row the seat archived (scripts/work-archive.sh): <root>/archive/<yyyy-mm>/<row>, the newest month first (names sort by month)
+            best=""; for m in "$(work_root)"/archive/*/"$2"; do [ -d "$m" ] && best="$m"; done
+            [ -n "$best" ] && new="$best"
+          fi
           if [ ! -e "$new" ]; then
             best=""; for m in "$scratch"/*/*/"$2"; do [ -d "$m" ] || continue
               if [ -z "$best" ] || [ "$m" -nt "$best" ]; then best="$m"; fi; done

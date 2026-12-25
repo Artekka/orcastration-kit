@@ -717,12 +717,34 @@ sweep_scratch() {
   done < <(find "$SCRATCH" -mindepth 2 \( -name .git -prune \) -o \( -type d \( -name node_modules -o -name 'playwright-artifacts-*' -o -name 'playwright_chromiumdev_profile-*' -o -name '.org.chromium.Chromium.*' \) -prune -print \) -o \( -type f -name index.html -print \) 2>/dev/null)
 }
 
+# ── the work archive: REPORT ONLY (a closed row's folder, moved by scripts/work-archive.sh, is never removed here) ───────────────
+# Only with the team key `work_layout: enforced`; key off prints nothing, byte for byte as before. One summary line and one `kept` line per
+# month folder. A removal by age would be a later row with its own key, `--apply` only and a dry run first; none exists today.
+sweep_work_archive() {
+  local lib="$HERE_DIR/lib-work.sh" root arch m n=0 total=0 oldest="" mkb cnt
+  [ -r "$lib" ] || return 0
+  ( . "$lib" && work_layout_key_in "$MAIN/docs/orchestration/ORCHESTRATION.md" ) 2>/dev/null || return 0
+  root=$( . "$lib" && cd "$MAIN" && work_root 2>/dev/null ) || return 0
+  arch="$root/archive"; [ -d "$arch" ] && [ ! -L "$arch" ] || return 0
+  for m in "$arch"/*/; do
+    m=${m%/}; [ -d "$m" ] || continue
+    cnt=$(find "$m" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
+    [ "$cnt" -gt 0 ] || continue
+    mkb=$(kb_of "$m"); mkb=${mkb:-0}
+    n=$((n + cnt)); total=$((total + mkb)); [ -n "$oldest" ] || oldest=$(basename "$m")
+    keep work-archive "$m" "closed rows are archived on purpose; the sweep only reports them ($cnt rows, $(( mkb / 1024 )) MB)"
+  done
+  [ "$n" -gt 0 ] || return 0
+  out "work archive: $arch holds $n rows, $(( total / 1024 )) MB, oldest $oldest (reported only; nothing here is removed)"
+}
+
 sweep_worktrees
 sweep_saves
 sweep_headless
 sweep_test_tmp
 sweep_docker
 sweep_scratch
+sweep_work_archive
 
 # ── report ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 free_after=$(free_kb)

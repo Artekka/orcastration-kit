@@ -320,6 +320,28 @@ def outside_work_trees(target, where):
     return None if real == trees or real.startswith(trees + os.sep) else trees
 
 
+# The shapes scripts/work-path.sh makes below <work_root>/trees (the parts after it): a tree anywhere else inside trees/ is a loose tree.
+TREE_SHAPES = {("rows", 3), ("trains", 2), ("cloud", 2), ("export", 1), ("nightly", 1)}
+
+
+def loose_in_work_trees(target, where):
+    """The work trees root (physical) when `work_layout: enforced` is set for the project holding `where` and `target` lies INSIDE
+    <work_root>/trees but is not a shape the helper makes (trees/rows/<row>/<session>[-kind], trees/trains/<n>, trees/cloud/<row>-<kind>,
+    trees/export, trees/nightly): a loose tree, a row folder with no session, a tree inside another one. Else None."""
+    wp = load_lib("work_paths")
+    if not where or not wp.layout_enforced(where):
+        return None
+    trees = os.path.join(os.path.realpath(wp.work_root(where)), "trees")
+    real = os.path.realpath(target)
+    if real != trees and not real.startswith(trees + os.sep):
+        return None  # outside trees: outside_work_trees' business
+    parts = [x for x in real[len(trees):].split(os.sep) if x]
+    if not parts or (parts[0], len(parts)) not in TREE_SHAPES:
+        return trees
+    # trees/cloud/<row>-<kind>: the helper always joins the two names with a dash
+    return trees if parts[0] == "cloud" and "-" not in parts[1] else None
+
+
 def is_tracked(path):
     """True when git tracks `path` (or cannot answer: fail open); False for a file outside any repo or untracked in one."""
     d, b = os.path.split(path)
@@ -511,6 +533,9 @@ def judge(sweep, command, here, depth=0):
                     trees = outside_work_trees(target, where)
                     if trees:
                         return "LAYOUT", target, trees, args[0]
+                    trees = loose_in_work_trees(target, where)
+                    if trees:
+                        return "LAYOUT-SHAPE", target, trees, args[0]
             continue
         if name == "checkout":
             target = checkout_target(args, where)
@@ -559,6 +584,19 @@ def main():
             f"discard-guard: refused `git worktree {verb}` to {wp.escape_name(target)}: this project keeps its work trees under "
             f"{wp.escape_name(trees)} (work_layout: enforced). Make the path with: "
             f'"$(bash {helper} --make tree row <row> <session>)" '
+            "(then `git worktree add <that path> -b <branch>`, or `git worktree move <tree> <that path>`); "
+            "or prefix the command with ALLOW_WORK_LAYOUT=1 if the place is intended.",
+            file=sys.stderr,
+        )
+        return 2
+    if hit and hit[0] == "LAYOUT-SHAPE":
+        _, target, trees, verb = hit
+        wp = load_lib("work_paths")
+        helper = shlex.quote(os.path.normpath(os.path.join(HERE, "..", "scripts", "work-path.sh")))
+        print(
+            f"discard-guard: refused `git worktree {verb}` to {wp.escape_name(target)}: it is inside {wp.escape_name(trees)} but not a shape "
+            "the helper makes (work_layout: enforced): trees/rows/<row>/<session>, trees/trains/<n>, trees/cloud/<row>-<kind>, trees/export "
+            f'or trees/nightly. Make the path with: "$(bash {helper} --make tree row <row> <session>)" '
             "(then `git worktree add <that path> -b <branch>`, or `git worktree move <tree> <that path>`); "
             "or prefix the command with ALLOW_WORK_LAYOUT=1 if the place is intended.",
             file=sys.stderr,
