@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.11 - 2026-12-25
 
 **The makers and readers use the `.work/` layout, R3 of the work folder row** (follows the team key `work_layout: enforced`, default off; a project that does nothing sees no change, byte for byte)
 - **Changed: `scripts/nightly-main.sh` makes its tree at `<work root>/trees/nightly` when the key is on.** The lock, the reports and `latest.txt` stay in the state home (`~/.orcastration-kit`), which every project on the machine shares. The old tree is not moved or removed: a project that turns the key on gets a new tree and the old one stays for the disk sweep. A copy of the script with no `lib-work.sh` beside it keeps today's tree, whatever the key says.
