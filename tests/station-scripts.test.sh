@@ -193,6 +193,14 @@ echo "$OUT" | grep -q 'putting the old one back' && echo "$OUT" | grep -q 'The o
 setup; onto 0   # not even the old one goes back: both files are kept and the refusal names them
 [ "$RC" -ne 0 ] && [ "$(cat "$D/observatory.old-abc1234-1.exe")" = old ] && [ "$(cat "$D/observatory.exe.new")" = new ] && ok || bad "13 both builds were not kept (rc=$RC): $(ls "$D")"
 echo "$OUT" | grep -q "there is NO $D/observatory.exe now. The old build is at $D/observatory.old-abc1234-1.exe and the new build (sha256 checked) at $D/observatory.exe.new" && ok || bad "13 the refusal does not name both files: $OUT"
+# aside_name: the build id comes from VERSION.txt and becomes part of a file NAME: a "/" or ".." in it must never make a path
+for bad_id in 'a/b' '../x' 'a..b' '/etc' 'x y'; do
+  setup; printf 'Orcastration Station 9.9.9 (%s)\ndeployed x\n' "$bad_id" > "$D/VERSION.txt"
+  got="$( . "$ROOT/station/scripts/deploy.sh"; aside_name "$D" observatory.exe )"
+  [ "$got" = "$D/observatory.old-unknown-1.exe" ] && ok || bad "13 aside_name for build id '$bad_id' is '$got', not observatory.old-unknown-1.exe"
+done
+setup; printf 'Orcastration Station 9.9.9 (v1.2_rc-3)\ndeployed x\n' > "$D/VERSION.txt"
+[ "$( . "$ROOT/station/scripts/deploy.sh"; aside_name "$D" observatory.exe )" = "$D/observatory.old-v1.2_rc-3-1.exe" ] && ok || bad "13 aside_name refused a plain build id"
 # a dry run says what it would do and touches nothing
 setup; OUT="$( ( . "$ROOT/station/scripts/deploy.sh"; DRY=1; install_one "$SB/new.exe" "$D" observatory.exe aside ) 2>&1)"; RC=$?
 [ "$RC" -eq 0 ] && echo "$OUT" | grep -q 'if that fails (the Station is open): mv .* aside' && [ "$(cat "$D/observatory.exe")" = old ] && ok || bad "13 the dry run (rc=$RC): $OUT"
