@@ -270,7 +270,10 @@ G -C "$SB/builder" add -A; G -C "$SB/builder" commit -qm "feat: self-exempt"; G 
 sm -- feat "$BSHA" "m"; eq "T21 a branch cannot exempt its own markers" 1 "$RC"; has "T21 names the file" "src/q.txt" "$ERR"
 
 # 22. TERM, INT and HUP end the run at once as 128+n, end the running check, and keep the check log
-for sg in TERM:143 INT:130 HUP:129; do
+# SEAT_MERGE_T22_REPEAT=N repeats this block N times and SEAT_MERGE_T22_SIGNALS="HUP:129" narrows it, SEAT_MERGE_T22_ONLY=1 ends the suite after it:
+# knobs for looping the block under load (ORCA340-2437); every default leaves the suite as it was.
+for _rep in $(seq 1 "${SEAT_MERGE_T22_REPEAT:-1}"); do
+for sg in ${SEAT_MERGE_T22_SIGNALS:-TERM:143 INT:130 HUP:129}; do
   name=${sg%%:*}; want=${sg##*:}
   sandbox; branch feat src/b.txt new; before=$(omain)
   # The launcher is python so the status is Python's returncode: a normal exit by the trap is +143 (130, 129), while death BY the signal is
@@ -286,12 +289,18 @@ open(sys.argv[2], "w").write(str(p.wait()))' "$SB/scr.pid" "$SB/rc" "$SM" feat "
   for _ in $(seq 1 50); do [ -s "$SB/chk.pid" ] && break; sleep 0.1; done
   chkpid=$(cat "$SB/chk.pid" 2>/dev/null); scr=$(cat "$SB/scr.pid")
   [ -n "$chkpid" ] && [ -n "$scr" ] && ok || bad "T22 $name: the check or the script never wrote its pid (check='$chkpid' script='$scr'): the cases below would pass for nothing"
-  kill -s "$name" "$scr"; wait "$smpid" 2>/dev/null
-  eq "T22 $name exits $want by the trap (a death by the signal would read -$((want - 128)))" "$want" "$(cat "$SB/rc")"; [ ! -e "$SB/chk.done" ] && ok || bad "T22 $name: the run waited for the check to end by itself"
+  # Markers, printed only on a red: the time the signal was sent, whether the script had the signal caught (SigCgt) and its state, and
+  # (below) when the script ended and when the check wrote its done file. A done file written within a moment of the signal means the
+  # check's sleep was ended by the signal and the shell went on, not that the run waited 60 s.
+  grep -E '^(State|SigBlk|SigIgn|SigCgt)' "/proc/$scr/status" > "$SB/mark.status" 2>/dev/null || true
+  date +%s.%N > "$SB/mark.sent"; kill -s "$name" "$scr"; wait "$smpid" 2>/dev/null; date +%s.%N > "$SB/mark.waited"
+  eq "T22 $name exits $want by the trap (a death by the signal would read -$((want - 128)))" "$want" "$(cat "$SB/rc")"; if [ ! -e "$SB/chk.done" ]; then ok; else bad "T22 $name: the run waited for the check to end by itself [sent $(cat "$SB/mark.sent") waited $(cat "$SB/mark.waited") done-file $(stat -c %.9Y "$SB/chk.done") rc-file $(stat -c %.9Y "$SB/rc"); script before the signal: $(tr '\n' ' ' < "$SB/mark.status")]"; fi
   sleep 0.3; eq "T22 $name: the check is gone" no "$(kill -0 "$chkpid" 2>/dev/null && echo yes || echo no)"
   has "T22 $name: the log is kept" "check log kept:" "$(cat "$SB/err")"; has "T22 $name: its failure line is shown" "FAIL-line from the check" "$(cat "$SB/err")"
   eq "T22 $name: main untouched" "$before" "$(omain)"
 done
+done
+[ -z "${SEAT_MERGE_T22_ONLY:-}" ] || { echo "seat-merge (T22 only): $pass passed, $fail failed"; [ "$fail" -eq 0 ]; exit; }
 
 # 22b. a GREEN run keeps no check log (the log is for a refused run only)
 sandbox; branch feat src/b.txt new
