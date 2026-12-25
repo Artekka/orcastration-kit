@@ -37,22 +37,62 @@ eq "4 SKIP typo: nothing ran" "" "$(ran)"
 printf '#!/usr/bin/env bash\necho "ran-z"\nexit 1\n' > "$SB/tests/z.test.sh"
 run KIT_TEST_ONLY="z.test.sh"; [ "$RC" -ne 0 ] && ok || bad "5 a selected red file gave exit 0"
 run KIT_TEST_SKIP="z.test.sh"; eq "5 a skipped red file: exit 0" 0 "$RC"
+rm -f "$SB/tests/z.test.sh"
 # 6. the HUD suite follows the skip side: ONLY never runs it, a plain run and SKIP do
 run KIT_TEST_ONLY="a.test.sh"; printf '%s\n' "$OUT" | grep -q 'hud stub' && bad "6 ONLY ran the HUD suite" || ok
 run KIT_TEST_SKIP="a.test.sh"; printf '%s\n' "$OUT" | grep -q 'hud stub' && ok || bad "6 SKIP did not run the HUD suite"
 
-# 7. the workflow: exactly two run.sh jobs, and the file the second runs is the file the first skips (a renamed file, or a third
-# job, cannot leave a test unrun). The names are read from the workflow itself.
+# 6b. forms that name nothing runnable never give a green empty run; a leading ./ is the same file
+run KIT_TEST_ONLY="./a.test.sh"; eq "6b ONLY ./a: runs a" "ran-a " "$(ran)"; eq "6b ONLY ./a: exit 0" 0 "$RC"
+run KIT_TEST_SKIP="./a.test.sh"; eq "6b SKIP ./a: skips a" "ran-b ran-c " "$(ran)"
+refused() {  # refused <label> <env assignment>: exit nonzero, the offending text is in the message, nothing ran
+  run "$2"; [ "$RC" -ne 0 ] && ok || bad "6b $1: exit $RC (a green empty run)"
+  eq "6b $1: nothing ran" "" "$(ran)"
+}
+refused "ONLY glob" KIT_TEST_ONLY='*.test.sh'; printf '%s\n' "$OUT" | grep -qF '*.test.sh' && ok || bad "6b ONLY glob: the name is not in the message: $OUT"
+refused "SKIP glob" KIT_TEST_SKIP='?.test.sh'; printf '%s\n' "$OUT" | grep -qF '?.test.sh' && ok || bad "6b SKIP glob: the name is not in the message: $OUT"
+refused "ONLY bracket glob" KIT_TEST_ONLY='[ab].test.sh'
+refused "ONLY path" KIT_TEST_ONLY='sub/a.test.sh'; printf '%s\n' "$OUT" | grep -qF 'sub/a.test.sh' && ok || bad "6b ONLY path: the name is not in the message: $OUT"
+refused "ONLY parent path" KIT_TEST_ONLY='../tests/a.test.sh'
+refused "ONLY a lone space" KIT_TEST_ONLY=' '
+run KIT_TEST_ONLY="a.test.sh" KIT_TEST_SKIP="a.test.sh"; [ "$RC" -ne 0 ] && ok || bad "6b ONLY and SKIP naming the same file: exit $RC (a green empty run)"
+eq "6b ONLY and SKIP naming the same file: nothing ran" "" "$(ran)"
+printf '%s\n' "$OUT" | grep -qi 'no test file' && ok || bad "6b an empty selection does not say so: $OUT"
+# the HUD suite: the ONLY job prints the same SKIP line as a run without the CLI, never silently
+run KIT_TEST_ONLY="a.test.sh"; printf '%s\n' "$OUT" | grep -q '^== SKIP status-hud' && ok || bad "6b the ONLY run does not print a SKIP status-hud line: $OUT"
+
+# 7. the workflow. wf_problems <file> prints one line per problem: exactly two run.sh invocations, each with a selector; the second
+# job runs exactly what the first skips (the WHOLE quoted value of each selector, so two skipped names with one run cannot leave a
+# file unrun); every named file exists; neither run.sh job carries `if:` or `continue-on-error` (a switched-off or allowed-to-fail
+# job leaves a file unrun or unchecked); the measured minutes are a comment.
+wf_problems() {
+  local wf="$1" sk on n
+  val() { grep -E "$1=" "$wf" | sed -E "s/.*$1=(\"([^\"]*)\"|'([^']*)'|([^ ]*)).*/\2\3\4/" | tr ' ' '\n' | grep -v '^$' | sort -u | tr '\n' ' '; }
+  sk="$(val KIT_TEST_SKIP)"; on="$(val KIT_TEST_ONLY)"
+  [ -n "$sk" ] || echo "no KIT_TEST_SKIP"
+  [ "$sk" = "$on" ] || echo "the second job runs [$on], the first skips [$sk]"
+  [ "$(grep -cE 'bash tests/run\.sh' "$wf")" = 2 ] || echo "not two run.sh invocations"
+  [ "$(grep -E 'bash tests/run\.sh' "$wf" | grep -cE 'KIT_TEST_(SKIP|ONLY)=')" = 2 ] || echo "a run.sh invocation has no selector"
+  for n in $sk $on; do [ -f "$ROOT/tests/$n" ] || echo "names $n, which is not a test file"; done
+  grep -qE '#.*[0-9]+ min' "$wf" || echo "no measured minutes comment"
+  awk '/^jobs:/ {inj=1; next} inj && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (blk ~ /tests\/run\.sh/ && blk ~ /(^|\n)[[:space:]]+(if|continue-on-error):/) bad=1; blk=""; next } inj { blk = blk "\n" $0 } END { if (blk ~ /tests\/run\.sh/ && blk ~ /(^|\n)[[:space:]]+(if|continue-on-error):/) bad=1; exit !bad }' "$wf" && echo "a run.sh job carries if: or continue-on-error"
+}
 WF="$ROOT/.github/workflows/test.yml"
-skip_names="$(grep -E 'KIT_TEST_SKIP=' "$WF" | sed -E 's/.*KIT_TEST_SKIP="?([^" ]*)"?.*/\1/' | tr ' ' '\n' | sort -u | tr '\n' ' ')"
-only_names="$(grep -E 'KIT_TEST_ONLY=' "$WF" | sed -E 's/.*KIT_TEST_ONLY="?([^" ]*)"?.*/\1/' | tr ' ' '\n' | sort -u | tr '\n' ' ')"
-[ -n "$skip_names" ] && ok || bad "7 the workflow has no KIT_TEST_SKIP"
-eq "7 the second job runs exactly what the first skips" "$skip_names" "$only_names"
-eq "7 two run.sh invocations in the workflow" 2 "$(grep -cE 'bash tests/run\.sh' "$WF")"
-eq "7 every run.sh invocation carries a selector" 2 "$(grep -E 'bash tests/run\.sh' "$WF" | grep -cE 'KIT_TEST_(SKIP|ONLY)=')"
-for n in $skip_names; do [ -f "$ROOT/tests/$n" ] && ok || bad "7 the workflow names $n, which is not a test file"; done
-# the measured minutes sit beside each job as a comment
-grep -qE '#.*[0-9]+ min' "$WF" && ok || bad "7 the workflow carries no measured minutes"
+eq "7 the real workflow has no problem" "" "$(wf_problems "$WF")"
+# mutants of the real workflow: each must be reported
+mutant() {  # mutant <label> <python expression body editing variable s>
+  python3 - "$WF" "$SB/wf-mut.yml" "$2" <<'PY'
+import sys
+s=open(sys.argv[1]).read(); exec(sys.argv[3]); open(sys.argv[2],'w').write(s)
+PY
+  [ -n "$(wf_problems "$SB/wf-mut.yml")" ] && ok || bad "7 mutant '$1' of the workflow is not reported"
+}
+mutant "the first job skips two files, the second runs one" "assert s.count('KIT_TEST_SKIP=no-real-tmux.test.sh')==1; s=s.replace('KIT_TEST_SKIP=no-real-tmux.test.sh','KIT_TEST_SKIP=\"no-real-tmux.test.sh recycle-brief.test.sh\"')"
+mutant "the second job switched off with if: false" "o='  test-no-real-tmux:\n    runs-on: ubuntu-latest\n'; assert s.count(o)==1; s=s.replace(o,o+'    if: false\n')"
+mutant "the second job allowed to fail" "o='  test-no-real-tmux:\n    runs-on: ubuntu-latest\n'; assert s.count(o)==1; s=s.replace(o,o+'    continue-on-error: true\n')"
+mutant "the first job gets an if:" "o='  test:\n    runs-on: ubuntu-latest\n'; assert s.count(o)==1; s=s.replace(o,o+'    if: github.ref == \"refs/heads/main\"\n')"
+mutant "a third run.sh invocation" "s=s.rstrip('\\n')+'\\n      - run: bash tests/run.sh\\n'"
+mutant "the second job runs another file" "assert s.count('KIT_TEST_ONLY=no-real-tmux.test.sh')==1; s=s.replace('KIT_TEST_ONLY=no-real-tmux.test.sh','KIT_TEST_ONLY=recycle-brief.test.sh')"
 
 echo "run-select: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

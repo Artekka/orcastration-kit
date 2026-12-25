@@ -370,6 +370,8 @@ eq "pin sample: a space before the semicolon is found" 1 "$(printf 'touch "$TMP/
 eq "pin sample: no space after the semicolon is found" 1 "$(printf 'touch "$TMP/release-all";%s 0.5\n' sle''ep | old_teardowns)"
 eq "pin sample: a line break is found" 1 "$(printf 'touch "$TMP/release-all";\n  %s 0.5\n' sle''ep | old_teardowns)"
 eq "pin sample: && is found" 1 "$(printf 'touch "$TMP/release-all" && %s 1\n' sle''ep | old_teardowns)"
+eq "pin sample: single quotes are found" 1 "$(printf "touch '\$TMP/release-all'; %s 0.5\\n" sle''ep | old_teardowns)"
+eq "pin sample: || true; is found" 1 "$(printf 'touch "$TMP/release-all" || true; %s 0.5\n' sle''ep | old_teardowns)"
 eq "pin sample: a drain call is not found" 0 "$(printf 'drain\n' | old_teardowns)"
 eq "no teardown is a release-all plus a fixed sleep" 0 "$(old_teardowns < "$ROOT/tests/job-run.test.sh")"
 
