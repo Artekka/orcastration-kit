@@ -18,6 +18,9 @@ python3 scripts/clean-tree.py || fail "clean tree (a denylisted term is in the s
 python3 scripts/real-data-check.py || fail "real data (a value from a real Claude log or commit is in the shippable tree)"
 cargo fmt --all -- --check || fail "cargo fmt"
 cargo clippy --locked --workspace --all-targets -- -D warnings || fail "clippy"
+# build_features.rs runs `cargo metadata --offline`, which needs every package in the lock file, also the ones only other platforms
+# use: fetch them first. Offline, the fetch fails and the gate goes on, but the next test may fail for missing packages.
+cargo fetch --locked || echo "NOTE cargo fetch --locked failed (offline?): the next test may fail for missing packages"
 out=$(cargo test --locked --workspace 2>&1); rc=$?
 echo "$out"
 [ $rc -eq 0 ] || fail "cargo test (exit $rc)"

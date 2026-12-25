@@ -2,6 +2,13 @@
 
 Newest first.
 
+## Unreleased
+
+**Kit main's two CI checks green again** (no key, no new setting)
+- **Fixed: the `test` job no longer runs into its 30-minute limit.** The suite is now two parallel jobs: `test` runs `tests/run.sh` with `KIT_TEST_SKIP=no-real-tmux.test.sh`, and `test-no-real-tmux` runs only that file with `KIT_TEST_ONLY=no-real-tmux.test.sh`. Measured on the runner: that one file takes about 15 min of the 30. `tests/run.sh` with neither variable runs every file as before; a name that matches no test file stops the run with exit 2 (never a green empty run). `tests/run-select.test.sh` pins all of it, and that the workflow's second job runs exactly what the first skips. **Known cost, a candidate for its own change:** the dynamic half of `no-real-tmux.test.sh` runs every launcher suite a second time.
+- **Fixed: the `station` job's `eframe_is_built_with_the_system_clipboard` test needs every locked package** (`cargo metadata --offline`, also the ones only other platforms use). `station/scripts/gate.sh` now runs `cargo fetch --locked` before `cargo test`. Offline it prints one NOTE line and goes on: the next test may then fail for missing packages.
+- **Fixed: `aside_name` in `station/scripts/deploy.sh` let a "/" or ".." in the build id from `VERSION.txt` into a file name.** An id outside letters, digits, dot, underscore and hyphen, or with "..", now reads as `unknown`.
+
 ## 0.25.7 - 2026-12-24
 
 **Project work folder helper, R1 of the work folder row** (no key needed, no caller yet: a project that does nothing behaves as before)
