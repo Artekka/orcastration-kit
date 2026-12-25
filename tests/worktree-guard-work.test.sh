@@ -104,6 +104,7 @@ git -C "$R" worktree remove --force "$out" >/dev/null 2>&1; git -C "$R" branch -
 rm -f "$R/docs/orchestration/.kit-hooks"; both PASS "no marker" "$R/src/a.ts"; : > "$R/docs/orchestration/.kit-hooks"
 conf "worktrees: advised"; both PASS "advised" "$R/src/a.ts"; conf "worktrees: enforced"
 
+ln -sfn "$R" "$TMP/rlink"
 # B. work_layout: enforced: a NEW file directly in the folder that holds the project is refused (key off = allowed).
 : > "$P/old.txt"; mkdir -p "$P/otherdir"
 both PASS   "key off: new file in the parent folder" "$P/new.txt"
@@ -111,6 +112,7 @@ conf "worktrees: enforced" "work_layout: enforced"
 both REFUSE "key on: new file in the parent folder" "$P/new.txt"
 r="$(guard "$R" "$P/new.txt")"
 has "layout text: the key" "work_layout" "$r"; has "layout text: the row command" "--make row <row>" "$r"
+r="$(guard "$TMP/rlink" "$P/new10.txt")"; case "$r" in REFUSE*) ok ;; *) bad "key on: a session cwd reached through a link still finds the project's parent: ${r:0:120}" ;; esac
 both PASS   "key on: an existing file there is edited" "$P/old.txt"
 both PASS   "key on: a file in a folder that is not a project" "$P/otherdir/x.txt"
 both REFUSE "key on: a NEW folder below the parent (the dumpster)" "$P/newdir/x.txt"
