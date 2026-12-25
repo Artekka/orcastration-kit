@@ -273,8 +273,9 @@ def step_cd(sweep, words, start, here, assigns, planned=()):
     return sweep.step_dir(here, args[0], assigns, planned) or here
 
 
-def note_worktree_add(sweep, args, where, assigns, planned):
-    """Record the folder `git worktree add [opts] <path> ...` will create, so a later `cd <path>` in the line lands there."""
+def worktree_add_target(sweep, args, where, assigns):
+    """The folder `git worktree add [opts] <path> ...` will create (absolute, normalized), or None when the word cannot be known.
+    The ONE parser of that command: the planned-folder note and the work-layout check (outside_work_trees) both read the path through it."""
     i, new = 1, None
     while i < len(args):
         a = args[i]
@@ -287,7 +288,20 @@ def note_worktree_add(sweep, args, where, assigns, planned):
         i += 1
     word = expand_path(sweep, new, assigns) if new else None
     if word and (os.path.isabs(word) or where):
-        planned.add(os.path.normpath(word if os.path.isabs(word) else os.path.join(where, word)))
+        return os.path.normpath(word if os.path.isabs(word) else os.path.join(where, word))
+    return None
+
+
+def outside_work_trees(target, where):
+    """The work trees root (physical) when `work_layout: enforced` is set for the project holding `where` and `target` lies outside
+    <work_root>/trees, else None. The root comes from hooks/lib/work_paths.py (the one rule), looked at from `where`."""
+    wp = load_lib("work_paths")
+    if not where or not wp.layout_enforced(where):
+        return None
+    root = wp.work_root(where)
+    trees = os.path.join(os.path.realpath(root), "trees")
+    real = os.path.realpath(target)
+    return None if real == trees or real.startswith(trees + os.sep) else trees
 
 
 def is_tracked(path):
@@ -474,7 +488,13 @@ def judge(sweep, command, here, depth=0):
         # `git -C "$W"` expands like `cd` ; a target it cannot know keeps the last known folder, as before
         where = sweep.git_where(words, here, assigns, strict=True, planned=planned) or sweep.git_where(words, here)
         if name == "worktree" and args[:1] == ["add"]:
-            note_worktree_add(sweep, args, where, assigns, planned)
+            target = worktree_add_target(sweep, args, where, assigns)
+            if target:
+                planned.add(target)
+                if not any(w == "ALLOW_WORK_LAYOUT=1" for w in words[:start]) and os.environ.get("ALLOW_WORK_LAYOUT") != "1":
+                    trees = outside_work_trees(target, where)
+                    if trees:
+                        return "LAYOUT", target, trees
             continue
         if name == "checkout":
             target = checkout_target(args, where)
@@ -515,6 +535,17 @@ def main():
         hit = judge(load_lib("shellscan"), command, cwd or os.getcwd())
     except Exception:  # fail open: a broken hook must never block all work
         return 0
+    if hit and hit[0] == "LAYOUT":
+        _, target, trees = hit
+        wp = load_lib("work_paths")
+        print(
+            f"discard-guard: refused `git worktree add {wp.escape_name(target)}`: this project keeps its work trees under "
+            f"{wp.escape_name(trees)} (work_layout: enforced). Make the path with: git worktree add "
+            '"$(bash scripts/work-path.sh --make tree row <row> <session>)" -b <branch> '
+            "(or prefix the command with ALLOW_WORK_LAYOUT=1 if the place is intended).",
+            file=sys.stderr,
+        )
+        return 2
     if hit and hit[0] == "SCRIPT":
         _, path, form = hit
         print(

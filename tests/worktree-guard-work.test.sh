@@ -16,7 +16,7 @@ has() { case "$3" in *"$2"*) ok ;; *) bad "$1: want '$2' in: $3" ;; esac; }
 lacks() { case "$3" in *"$2"*) bad "$1: '$2' must not be in: $3" ;; *) ok ;; esac; }
 export HOME="$TMP/home"; mkdir -p "$HOME"
 P="$TMP/projects"; R="$P/proj"; mkdir -p "$R"
-git -C "$R" init -q . && git -C "$R" config user.email arthur.ohumukini@gmail.com && git -C "$R" config user.name Art
+git -C "$R" init -q . && git -C "$R" config user.email t@example.com && git -C "$R" config user.name T
 mkdir -p "$R/docs/orchestration" "$R/src"; : > "$R/docs/orchestration/.kit-hooks"; : > "$R/src/a.ts"
 printf '.work/\n.env\nbuild/\nenvwork/\n' > "$R/.gitignore"
 conf() { printf '%s\n' "$@" > "$R/docs/orchestration/ORCHESTRATION.md"; }
@@ -64,7 +64,8 @@ mkdir -p "$W/rows/ROW1/../seat" 2>/dev/null
 ln -sf "$R/src/a.ts" "$W/rows/ROW1/filelink"; ln -sfn "$R/docs" "$W/rows/ROW1/dirlink"; ln -sfn "$TMP/nowhere" "$W/rows/ROW1/dangling"
 both REFUSE ".. leaving the folders (existing)"     "$W/rows/ROW1/../../../src/a.ts"
 both REFUSE ".. leaving the folders (not made yet)" "$W/rows/NEW/../../../src/a.ts"
-both REFUSE ".. staying inside is refused too"      "$W/rows/ROW1/../ROW1/v.txt"
+both PASS   ".. that resolves back inside the folder" "$W/rows/ROW1/../ROW1/v.txt"
+both REFUSE ".. not made yet, resolving inside is refused (cannot be resolved)" "$W/rows/NEW/../ROW1/v.txt"
 both REFUSE ".. up to .env"                         "$W/rows/../../.env"
 both REFUSE "the file itself is a link"             "$W/rows/ROW1/filelink"
 both REFUSE "a link to a folder, file below it"     "$W/rows/ROW1/dirlink/x.md"

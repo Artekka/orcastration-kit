@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for the project work folder helper (work folder row, R1): scripts/lib-work.sh (bash), scripts/work-path.sh (its command)
 # and hooks/lib/work_paths.py (the same rule in Python for hooks). They answer the same for every case below, and a project that
-# does nothing behaves as today (no caller names the helper; a lookup creates nothing).
+# does nothing behaves as today (only the two work-folder hooks name the helper; a lookup creates nothing).
 # Run: bash tests/work-paths.test.sh   (fake HOME and fake repos; nothing outside the temp dir is touched)
 set -u
 unset TMUX TMUX_PANE KIT_WORK_ROOT   # never reach the caller's real tmux (tests/no-real-tmux.test.sh); no ambient override
@@ -88,6 +88,14 @@ for bad_name in "a/b" ".." "a..b" "a b" "-x" "." ; do
   refused "session name [$bad_name]" 64 "refused" "$R" tree row ROW1-2 "$bad_name"
 done
 refused "empty name" 64 "refused" "$R" row ""
+# A refused name is printed ESCAPED (bytes outside 0x20-0x7E and a backslash as \xNN): one line, no raw control or escape byte; same in both twins.
+for nm in "$(printf 'a\033[31mb')" "$(printf 'a\nb')" "$(printf 'a\177b')" "$(printf 'a\\ b')"; do
+  refused "escaped refusal" 64 "refused name" "$R" row "$nm"
+  [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" = 1 ] && ok || bad "the refusal is not one line: $OUT"
+  printf '%s' "$OUT" | LC_ALL=C grep -q "$(printf '[\001-\010\013-\037\177]')" && bad "a raw control byte in: $OUT" || ok
+done
+refused "escaped refusal text" 64 'refused name '"'"'a\x1B[31mb'"'"'' "$R" row "$(printf 'a\033[31mb')"
+refused "escaped refusal text (backslash)" 64 'a\x5C b' "$R" row "$(printf 'a\\ b')"
 refused "no kind" 64 "usage" "$R"
 refused "unknown kind" 64 "usage" "$R" nonsense x
 refused "tree without a name" 64 "usage" "$R" tree row ROW1-2
@@ -194,9 +202,10 @@ $W/trees/rows/A/B
 $W/rows/A" "$fn"
 
 # I. A project that does nothing behaves as today (ruling 1): no script, hook, skill, template or agent names the helper yet,
+#    (the two hooks of piece 2 are the only callers; tests/worktree-guard-work.test.sh pins them),
 #    the evidence dir default is the old scratch root, and the helper never reads a key a project did not write.
-callers="$(cd "$ROOT" && grep -rlE 'lib-work\.sh|work_paths|work-path\.sh|KIT_WORK_ROOT' scripts hooks skills agents templates 2>/dev/null | grep -vE '^(scripts/lib-work\.sh|scripts/work-path\.sh|hooks/lib/work_paths\.py)$' | sort | tr '\n' ' ')"
-eq "no caller names the helper (R1 changes no caller)" "" "$callers"
+callers="$(cd "$ROOT" && grep -rlIE 'lib-work\.sh|work_paths|work-path\.sh|KIT_WORK_ROOT' scripts hooks skills agents templates 2>/dev/null | grep -vE '^(scripts/lib-work\.sh|scripts/work-path\.sh|hooks/lib/work_paths\.py)$' | sort | tr '\n' ' ')"
+eq "only the two work-folder hooks name the helper (piece 2: worktree-guard.sh sources the shell lib, discard-guard.py loads the python twin)" "hooks/discard-guard.py hooks/worktree-guard.sh " "$callers"
 grep -qF 'evidence dir:   ~/.orcastration-kit/scratch/<YYYY>/<Month>/<row>/' "$ROOT/templates/ORCHESTRATION.md" && ok || bad "the evidence dir default changed"
 grep -qF 'work_root' "$ROOT/templates/ORCHESTRATION.md" && bad "the overlay template names work_root before a project can adopt it" || ok
 
