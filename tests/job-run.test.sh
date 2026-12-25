@@ -51,7 +51,8 @@ clean_marks() { rm -f "$TMP"/*.start "$TMP"/*.end "$TMP"/release-* "$TMP"/*.out;
 standins() { pgrep -f -- "touch $TMP/[a-z0-9]*\\.start"; }
 drain() {
   touch "$TMP/release-all"; local i=0 p
-  sleep 0.5   # RED: the old fixed wait
+  # poll the state, not the clock: the deadline (30 s) only bounds a real leak, which then FAILS below naming the pids (never killed here)
+  while [ "$i" -lt 600 ] && [ -n "$(standins)" ]; do sleep 0.05; i=$((i+1)); done
   p="$(standins | tr '\n' ' ')"; p="${p% }"
   [ -z "$p" ] && ok || bad "drain: runners left alive: $p$(ps -o pid=,etime=,args= -p ${p// /,} 2>/dev/null | cut -c1-150 | sed 's/^/\n   /')"
 }
