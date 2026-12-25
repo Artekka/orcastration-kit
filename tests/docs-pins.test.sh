@@ -224,12 +224,16 @@ pinabsent() {  # <label> <file> <fixed string that must NOT be there>
 }
 BT2=templates/briefs/_TEMPLATE.md; V=skills/verify-feature/SKILL.md; VA=agents/verifier.md; AT=skills/assemble-train/SKILL.md; RD=skills/orient-read/SKILL.md; FA=skills/falsify/SKILL.md
 for f in $V $VA $RD $BT2; do pin "C06: a cover-all word names its count or its source in $f" "$f" 'names its count or its source'; done
-pin "C06: not shown is never written as no" $VA '"not shown" with the error, the window and the sample size'
-pin "C06: a builder's count or cause is quoted as the builder's" $VA "quoted as the builder's"
-pin "C02: the pre-landing probe is required" $AT 'Pre-landing probe** (REQUIRED'
+pin "C06: not shown names the error, the window and the sample size" $VA '"not shown" with the error, the window and the sample size'
+for f in $V $VA $RD $BT2; do pin "C06: not shown is never written as no in $f" "$f" 'is never written as "no"'; pin "C06: a builder's count or cause is quoted as the builder's in $f" "$f" "is quoted as the builder's"; done
+pin "C02: the pre-landing probe is required for every train" $AT 'Pre-landing probe** (REQUIRED; no train lands without it)'
 pinabsent "C02: the pre-landing probe is not optional" $AT 'Pre-landing probe** (optional'
-pin "C02: recorded expected values run again after a clean merge" $AT 'RECORDED expected values is run again after a clean merge'
-pin "C02: a rider with its own new value fails beside its sibling" $AT 'shown to fail beside the sibling rider it was built without'
+pin "C02: the probe also re-runs every test with recorded expected values" $AT 'The probe also: re-runs every test with RECORDED expected values after a clean merge'
+pin "C02: the probe also shows a rider with its own new value failing beside its sibling" $AT 'shows a rider with its own new value FAILING beside the sibling rider it was built without'
+pinabsent "C02: the two checks are not conditions of the only-proof list" $AT 'a test with RECORDED expected values is run again'
+pin "C08: the replay runs the old guard and the new guard" $FA 'run the old guard and the new guard'
+pin "C17: orient-read waits for the sha or the page pin (READY step)" $RD "message with the sha or the page pin arrives"
+pin "C17: orient-read checks the sha or the page pin when it arrives" $RD "When the sha or the page pin arrives"
 pin "C08: a changed guard replays old and new over the recorded calls in both directions" $FA 'over the recorded real calls, in both directions'
 pin "C08: each new refusal and each new miss is named" $FA 'names each new refusal and each new miss'
 pin "C08: a replay with no new refusal measures false alarms only" $FA 'measures false alarms only'
