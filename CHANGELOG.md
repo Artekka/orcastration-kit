@@ -2,6 +2,16 @@
 
 Newest first.
 
+## 0.25.15 - 2026-12-25
+
+**The `.work/` layout texts, R6 B of the work folder row** (text only: no script or hook changes behavior; key off, every place is where it was)
+- **Added: the team key is documented where a project reads.** `templates/ORCHESTRATION.md` gets a `work_layout` / `work_root` / `work_engine_ignore` paragraph (what on and off do, that `scripts/work-init.sh` adopts the layout and prints the key line, that no step writes the key) and two commented lines in the team block; `docs/GETTING-STARTED.md` gets a "Work folder" paragraph and the README a short section.
+- **Changed: the evidence default names its new place.** The `evidence dir:` line, its key text, the brief template and the `assemble-train` and `audit-train` tables say that with `work_layout: enforced` the default is `.work/rows/<row>/` (`bash scripts/work-path.sh row <row>`); the key-off words are unchanged, and the `evidence dir:` value is still the kit default byte for byte (`skills/orient-brief/brief.sh` reads it).
+- **Changed: "own worktree" names the place** in the brief template, the board template, the orchestrate, orient-brief and kit-init skills, the verifier agent, GETTING-STARTED, HOW-IT-WORKS, the glossary (a new "Work folder" entry) and the example session: `.work/trees/rows/<row>/<session>` with the key on.
+- **Added: lesson 42** in `docs/LESSONS.md` (one folder for a project's own work, ignored from the first second, one helper that every maker and reader asks).
+- **Fixed after the READ: the hook sentence is per hook.** The tree guard (`discard-guard`) needs the `.kit-hooks` marker, `safety_guards: on` and `work_layout: enforced` (not `worktrees:`) and refuses a `git worktree add` or `move` outside `<root>/trees`; the file guard (`worktree-guard`) needs the marker and `work_layout: enforced` and refuses only something NEW directly in the folder that holds the project. Both take `ALLOW_WORK_LAYOUT=1`. The template paragraph, the README and lesson 42 say so.
+- Tests: 31 new pins in `tests/docs-pins.test.sh` (25 for the layout texts, 6 for the hook words), each proved red by a mutant that removes its text (the one "gone" pin by a mutant that puts the old sentence back).
+
 ## 0.25.14 - 2026-12-25
 
 **A project adopts the work folder in one step, R5 of the work folder row** (no new key; the step never writes the team key)

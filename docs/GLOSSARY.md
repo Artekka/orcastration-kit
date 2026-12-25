@@ -11,6 +11,7 @@ The kit's vocabulary, in one place. Skills and lessons use these words without r
 | **Fence** | The exact files/dirs a row may edit. Fences of rows in flight at the same time must not overlap |
 | **Shared checkout** | The repo's main working directory. Every session's HEAD and index live there, so only quick board/doc commits happen in it |
 | **Worktree** | A separate git working directory (`git worktree add`) — each session builds in its own |
+| **Work folder** | `.work/` in the main checkout (team key `work_layout: enforced`): where a project keeps its work trees, row folders, seat folders, logs and archive; `bash scripts/work-path.sh` names each place |
 | **Gate** | The project's trusted test command (set in `ORCHESTRATION.md`) |
 | **Pass-proof line** | The literal summary line that proves the gate passed (e.g. `Tests: 42 passed, 0 failed`). Exit code alone is not proof |
 | **Overlay** | `docs/orchestration/ORCHESTRATION.md` — the project-specific settings every skill reads first (gate, deploy, team, docs) |

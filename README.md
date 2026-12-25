@@ -228,7 +228,18 @@ available memory decides whether it may start.
   WSL, and needs WSL's mirrored networking (Windows 11) or a port forward plus a firewall rule first: `kit-init` prints both. A Mac as the second machine is not supported yet. Checks (gates) still run on the machine that starts them.
 - **Attach to a session on the second machine:** `ssh you@address`, then `tmux attach`.
 
+## The work folder (`.work/`, optional)
+
+By default a session picks its own place for a work tree, an evidence folder and a log. With the team key `work_layout: enforced`
+(`docs/orchestration/ORCHESTRATION.md`) a project keeps all of it in one git-ignored folder, `.work/` in the main checkout:
+`trees/rows/<row>/<session>`, `rows/<row>/` (evidence and verdicts), `seat/`, `logs/` and `archive/`; `work_root:` moves it.
+Scripts and skills ask `bash scripts/work-path.sh` for a place, and two hooks hold it (both need the `.kit-hooks` marker and the key): with `safety_guards: on` the tree guard refuses a `git worktree add` outside `trees/`, and the file guard refuses a new file or folder directly in the folder that holds the project; `ALLOW_WORK_LAYOUT=1` is the escape for both.
+`bash <kit>/scripts/work-init.sh` adopts it in one step (a dry run unless `--apply`); it prints the key line and never writes the key.
+The key is a team key, default `off`: every place is where it was, byte for byte. The keys: `templates/ORCHESTRATION.md`; the steps: `docs/GETTING-STARTED.md`.
+
 ## What's new
+
+v0.25.15: the `.work/` layout texts (R6 B of the work folder row; text only, no script or hook changes): the team key `work_layout` / `work_root` is documented in `templates/ORCHESTRATION.md`, GETTING-STARTED and a README section; the evidence default and every "own worktree" text name the new places with the key on (key off: unchanged); each layout hook's own keys and scope are stated; lesson 42.
 
 v0.25.14: a project adopts the work folder in one step (R5 of the work folder row): `bash <kit>/scripts/work-init.sh` run in the project's main checkout is a dry run; `--apply` writes. It refuses anything that is not a git main checkout and a `.work` that holds files it did not make (the way out is `work_root: <other folder>`). It makes `.work/` with its folders and a marker, adds the engine ignore (a Godot project gets `.work/.gdignore`; the team key `work_engine_ignore: <file>, <file>` names more), adds `/.work/` to `.git/info/exclude` and `.gitignore` (it says each line), copies the scripts the layout needs, prints a report of the tool configs (from the tools' docs, not measured), and prints the team key line `work_layout: enforced` for the owner (it never writes the key and never commits). A project's own copy of a script is never overwritten; `--refresh-old` replaces only a copy that is tracked and clean in git and equals a released kit version byte for byte (`scripts/kit-copy-hashes.txt`, kept by `scripts/kit-copy-hashes.sh`; `release-check.sh` runs `--check` in the kit). Every other differing copy is named with its reason, and the key reads as off for that script until it is updated. A second run changes nothing.
 **`git clean` in a main checkout that holds `.work`:** `git clean -fdx` removes row files (the rows, seat, logs and archive folders), and `git clean -ffdx` removes trees. Without the ignore line even `git clean -fd` removes the row files. The step's ignore line (in `.git/info/exclude`, at once) keeps plain `-fd` and `-ffd` away from `.work`; never run `-x` or a double `-f` there.

@@ -15,7 +15,7 @@
         "multi-session",
         "worktree"
       ],
-      "version": "0.25.14"
+      "version": "0.25.15"
     },
     {
       "name": "status-hud",

@@ -5,7 +5,7 @@ description: Run the orchestrated-autonomy loop as the ACTIVE ORCHESTRATOR ("the
 
 # orchestrate
 
-One session (the **seat**) plans, assigns, verifies-by-proxy, lands and ships; 2+ **siblings** build in their own worktrees. Exists because distributed writers minting shared IDs / mutating shared state with no lock collide silently (LESSONS 16–17, 28–60). Project specifics (gate, deploy, validator, board path) come from `docs/orchestration/ORCHESTRATION.md`.
+One session (the **seat**) plans, assigns, verifies-by-proxy, lands and ships; 2+ **siblings** build in their own worktrees (`.work/trees/rows/<row>/<session>` with `work_layout: enforced`; ask `bash scripts/work-path.sh`, never type a path). Exists because distributed writers minting shared IDs / mutating shared state with no lock collide silently (LESSONS 16–17, 28–60). Project specifics (gate, deploy, validator, board path) come from `docs/orchestration/ORCHESTRATION.md`.
 
 ## 0 · Take the seat
 

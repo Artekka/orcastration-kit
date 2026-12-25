@@ -44,7 +44,7 @@ You verify one unit of work against its stated requirements, with **no** access 
    - **Order/state-insensitive fixtures:** a guard whose fixture cannot exercise the defect (nothing clamps, full HP, no interaction) stays green while ratifying the wrong behavior. Ask: what concrete input makes this fail?
    - **A feature switch needs one test that reads the shipped value.** Tests that turn a switch on through an override do not prove the shipped key is read: a dead read stays green ("21 of 21 green, the key is never read"). Find the one test that reads the shipped key and default, and run the mutant that kills that read.
    - **Coverage claims are claims.** A test-file header stating what is covered gets the same scrutiny as an assertion — a file that overstates its own coverage is worse than a missing test, because the next reader stops looking.
-4. **Blast radius** — on DEVIATES/BROKEN only: `git diff` → changed exported symbols → grep their consumers across the repo AND sibling worktrees (`.claude/worktrees/agent-*` or `git worktree list`); list downstream files/worktrees that consumed the suspect interface and must be re-verified before building further.
+4. **Blast radius** — on DEVIATES/BROKEN only: `git diff` → changed exported symbols → grep their consumers across the repo AND sibling worktrees (`.claude/worktrees/agent-*`, `.work/trees/rows/*/*` under `work_layout: enforced`, or `git worktree list`); list downstream files/worktrees that consumed the suspect interface and must be re-verified before building further.
 
 ## Delta re-verification (after a fix-roundtrip)
 

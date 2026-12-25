@@ -12,7 +12,7 @@
 | seat | `<Name> [<ref>]` (era-<N>): the READY goes here, and the builder's READY names it |
 | model / effort | `opus[1m]` · `sonnet[1m]` · `haiku` (orchestrate skill, "Model per lane") · `--effort <level>` or default |
 | base branch | `origin/main` or `origin/<train-branch>` @ `<sha>` |
-| branch / worktree | `<prefix>/<row-lowercase>` in its own worktree |
+| branch / worktree | `<prefix>/<row-lowercase>` in its own worktree (with `work_layout: enforced`: `bash scripts/work-path.sh tree row <row> <session>`, under `.work/trees/rows/`) |
 | builds on | earlier rows this one depends on, each with where to read it (`docs/orchestration/briefs/<ROW>.md`, merge `<sha>`), or `none`. The builder's start carries no board history: a row not named here is never seen |
 
 ## Goal
@@ -55,4 +55,4 @@ Waits on: <a train | a slot | nothing>   (every "run the gate" line says what it
   record · fill from `python3 scripts/ctx-fill.py <uuid> --window <1m|200k>`, window from YOUR env block).
 - Every sentence that says all, none, never, only, every or always names its count or its source; "not shown" (with the error, window and sample size) is never written as "no"; a count or cause taken from the builder is quoted as the builder's.
 - Questions and permission prompts → stop and message the seat. No deploy, no merge to main.
-- Scratch and evidence (probes, logs, mutant outputs) → the evidence dir (ORCHESTRATION.md), never `/tmp`.
+- Scratch and evidence (probes, logs, mutant outputs) → the evidence dir (ORCHESTRATION.md), never `/tmp`; with `work_layout: enforced` the evidence dir is `.work/rows/<row>/`.
