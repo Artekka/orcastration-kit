@@ -237,7 +237,7 @@ pin "C17: orient-read checks the sha or the page pin when it arrives" $RD "When 
 pin "C08: a changed guard replays old and new over the recorded calls in both directions" $FA 'over the recorded real calls, in both directions'
 pin "C08: each new refusal and each new miss is named" $FA 'names each new refusal and each new miss'
 pin "C08: a replay with no new refusal measures false alarms only" $FA 'measures false alarms only'
-pin "C17: a live-page row has a page pin as its GO" $RD 'has no sha, so the GO is a page pin'
+pin "C17: a live-page row has a page pin as its GO" $RD 'has no sha, so the GO is a page pin written in the brief (bytes, sha256, time)'
 pin "C17: probe files go in a local commit on the detached HEAD" $RD 'local commit on your detached HEAD, never loose in the tree'
 pin "C17: mutants are handed over as texts" $RD 'mutants are handed over as texts'
 pin "C16: a closed builder folder closes the raw data" $BT2 'a closed builder folder also closes the raw data'
