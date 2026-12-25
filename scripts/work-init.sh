@@ -40,6 +40,16 @@ conf="$main/docs/orchestration/ORCHESTRATION.md"
 cfgval() { [ -f "$conf" ] || return 0; sed -n "s/^[[:space:]]*$1:[[:space:]]*//p" "$conf" | head -n1 | sed 's/[[:space:]]*#.*//; s/[[:space:]]*$//'; }
 root="$(cd "$main" && work_root)" || refuse "the work root cannot be worked out"
 inside=0; rel=""; case "$root" in "$main"/*) inside=1; rel="${root#"$main"/}" ;; esac
+# the root must not hold ".." and, when it is written as a folder inside the project, must not RESOLVE outside it through a symlinked folder
+case "/$root/" in */../*) refuse "work_root ($([ "$inside" = 1 ] && echo "$rel" || echo "$root")) holds '..': name a folder inside the project (nothing was touched)" ;; esac
+if [ "$inside" = 1 ]; then
+  _p="$root"; _rest=""
+  while [ ! -e "$_p" ] && [ ! -L "$_p" ]; do _rest="/$(basename "$_p")$_rest"; _p="$(dirname "$_p")"; done
+  if [ -d "$_p" ]; then   # a file or a dangling link at the root is refused below, with its own words
+    _phys="$(cd "$_p" && pwd -P)"
+    case "$_phys$_rest/" in "$main"/*) ;; *) refuse "work_root ($rel) resolves outside the project through a symlinked folder (to $_phys$_rest); nothing was touched" ;; esac
+  fi
+fi
 show() { [ "$inside" = 1 ] && echo "${root#"$main"/}${1:+/$1}" || echo "$root${1:+/$1}"; }
 
 # 0. the work root: free, empty, or ours
@@ -66,9 +76,7 @@ fail() { echo "work-init: FAILED at $1; written so far: ${written:-nothing}" >&2
 say() { if [ "$apply" = 1 ]; then echo "$1"; else echo "WOULD $1"; fi; }
 if [ "$apply" = 1 ]; then echo "work-init: apply on $main"; else echo "work-init: dry run on $main (nothing is written; add --apply to write)"; fi
 
-# 1. folders and marker
-mk() { [ -d "$root/$1" ] && return 0; say "MKDIR $(show "$1")"; changes=$((changes+1)); [ "$apply" = 1 ] || return 0; mkdir -p "$root/$1" || fail "MKDIR $(show "$1")"; note "MKDIR $(show "$1")"; }
-for d in trees/rows trees/trains trees/cloud rows seat logs archive; do mk "$d"; done
+# 1. the marker FIRST (so a failed first run does not make the second run refuse: the folder is then ours), then the folders
 if [ ! -f "$root/.kit-work" ]; then
   say "CREATE $(show .kit-work) (the marker: this folder was made by orcastration-kit work-init)"; changes=$((changes+1))
   if [ "$apply" = 1 ]; then
@@ -76,6 +84,8 @@ if [ ! -f "$root/.kit-work" ]; then
     note "CREATE $(show .kit-work)"
   fi
 fi
+mk() { [ -d "$root/$1" ] && return 0; say "MKDIR $(show "$1")"; changes=$((changes+1)); [ "$apply" = 1 ] || return 0; mkdir -p "$root/$1" || fail "MKDIR $(show "$1")"; note "MKDIR $(show "$1")"; }
+for d in trees/rows trees/trains trees/cloud rows seat logs archive; do mk "$d"; done
 
 # 2. keep the engine out of the work folder (before any tree stands)
 mkignore() { [ -e "$root/$1" ] && return 0; say "CREATE $(show "$1") ($2)"; changes=$((changes+1)); [ "$apply" = 1 ] || return 0; mkdir -p "$root" && : > "$root/$1" || fail "CREATE $(show "$1")"; note "CREATE $(show "$1")"; }
@@ -84,12 +94,18 @@ for f in $extra_files; do mkignore "$f" "named by work_engine_ignore:"; done
 
 # 3. the ignore line, in two places
 if [ "$inside" = 1 ]; then
-  line="/$rel/"; spell="^/?${rel//./\\.}/?$"
+  line="/$rel/"; spell="^/?${rel//./\\.}/?"$'\r''?$'
   addline() { # <file> <label>
     local f="$1"; if [ -f "$f" ] && grep -qE "$spell" "$f"; then return 0; fi
-    say "ADD the line $line to $2"; changes=$((changes+1)); [ "$apply" = 1 ] || return 0
+    say "ADD the line $line to $2"; changes=$((changes+1))
+    if [ -L "$f" ]; then
+      [ "$apply" = 1 ] || { echo "NOTE the apply run would FAIL here: $f is a symlink and is never written through"; return 0; }
+      fail "ADD $line to $2 ($f is a symlink; it is never written through, so nothing outside the project is written)"
+    fi
+    [ "$apply" = 1 ] || return 0
     mkdir -p "$(dirname "$f")" || fail "ADD $line to $2"
-    { [ ! -s "$f" ] || [ -z "$(tail -c1 "$f")" ] || echo >> "$f"; printf '%s\n' "$line" >> "$f"; } || fail "ADD $line to $2"
+    local cr=""; [ -s "$f" ] && [ "$(head -n1 "$f" | tail -c2 | od -An -c | tr -d ' ')" = '\r\n' ] && cr=$'\r'   # keep the file's line ending
+    { [ ! -s "$f" ] || [ -z "$(tail -c1 "$f")" ] || printf '%s\n' "$cr" >> "$f"; printf '%s%s\n' "$line" "$cr" >> "$f"; } || fail "ADD $line to $2"
     note "ADD $line to $2"
   }
   gitcommon="$(git rev-parse --path-format=absolute --git-common-dir)"

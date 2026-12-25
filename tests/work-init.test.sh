@@ -191,6 +191,8 @@ proj x1; printf 'work_root: ../x1-outside\n' >> "$PD/docs/orchestration/ORCHESTR
 eq "X1 work_root with ..: exit 2" 2 "$RC"; has "X1 names the value" "../x1-outside" "$OUT"; eq "X1 nothing written in the project" "$s0" "$(snap "$PD")"
 [ ! -e "$TMP/x1-outside" ] && ok || bad "X1 a folder was made OUTSIDE the project"
 wi "$PD"; eq "X1 the dry run refuses it too" 2 "$RC"
+proj x1b; printf 'work_root: a/../.work\n' >> "$PD/docs/orchestration/ORCHESTRATION.md"; wi "$PD" --apply
+eq "X1b a work_root with .. that resolves back inside is refused too: exit 2" 2 "$RC"; has "X1b names the value" "a/../.work" "$OUT"; [ ! -e "$PD/.work" ] && ok || bad "X1b a folder was made"
 proj x2; mkdir -p "$TMP/x2-target"; ln -s "$TMP/x2-target" "$PD/sub"; printf 'work_root: sub/.work\n' >> "$PD/docs/orchestration/ORCHESTRATION.md"; s0="$(snap "$PD")"; wi "$PD" --apply
 eq "X2 work_root through a symlinked folder: exit 2" 2 "$RC"; has "X2 names the value" "sub/.work" "$OUT"
 eq "X2 the symlink's target stays empty" "" "$(ls -A "$TMP/x2-target")"; eq "X2 nothing written in the project" "$s0" "$(snap "$PD")"
@@ -217,6 +219,7 @@ eq "X8 CRLF .gitignore without the line: the added line ends in CRLF" "/.work/"$
 # MED-2 and LOW-4: the manifest holds every release (release commits, not only tags); labels are true; unreleased bytes are labeled so
 hist="$(git -C "$ROOT" rev-parse --is-shallow-repository 2>/dev/null)"
 if [ "$hist" = false ]; then
+  eq "X9 --generate would write exactly the committed lines of every release (only unreleased lines may differ)" "$(grep -v '^#' "$ROOT/scripts/kit-copy-hashes.txt" | grep -v '  unreleased$' | sort | sha256sum)" "$(bash "$CH" --print | grep -v '^#' | grep -v '  unreleased$' | sort | sha256sum)"
   RC=0; OUT="$(bash "$CH" --check-history 2>&1)" || RC=$?; eq "X9 every release commit's scripts and every labeled line check out: exit 0" 0 "$RC"; has "X9 counts releases" "release" "$OUT"
   rc11="$(git -C "$ROOT" log --reverse --format=%H -- .claude-plugin/plugin.json | while read -r c; do v="$(git -C "$ROOT" show "$c:.claude-plugin/plugin.json" 2>/dev/null | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' | head -n1)"; [ "$v" = 0.25.11 ] && { echo "$c"; break; }; done)"
   if [ -n "$rc11" ]; then
