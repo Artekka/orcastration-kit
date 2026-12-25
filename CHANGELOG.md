@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.15 - 2026-12-25
 
 **The `.work/` layout texts, R6 B of the work folder row** (text only: no script or hook changes behavior; key off, every place is where it was)
 - **Added: the team key is documented where a project reads.** `templates/ORCHESTRATION.md` gets a `work_layout` / `work_root` / `work_engine_ignore` paragraph (what on and off do, that `scripts/work-init.sh` adopts the layout and prints the key line, that no step writes the key) and two commented lines in the team block; `docs/GETTING-STARTED.md` gets a "Work folder" paragraph and the README a short section.
