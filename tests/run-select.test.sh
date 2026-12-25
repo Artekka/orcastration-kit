@@ -50,6 +50,7 @@ refused() {  # refused <label> <env assignment>: exit nonzero, the offending tex
   eq "6b $1: nothing ran" "" "$(ran)"
 }
 refused "ONLY glob" KIT_TEST_ONLY='*.test.sh'; printf '%s\n' "$OUT" | grep -qF '*.test.sh' && ok || bad "6b ONLY glob: the name is not in the message: $OUT"
+printf '%s\n' "$OUT" | grep -q 'a path or a pattern' && ok || bad "6b ONLY glob: the message does not say path or pattern: $OUT"
 refused "SKIP glob" KIT_TEST_SKIP='?.test.sh'; printf '%s\n' "$OUT" | grep -qF '?.test.sh' && ok || bad "6b SKIP glob: the name is not in the message: $OUT"
 refused "ONLY bracket glob" KIT_TEST_ONLY='[ab].test.sh'
 refused "ONLY path" KIT_TEST_ONLY='sub/a.test.sh'; printf '%s\n' "$OUT" | grep -qF 'sub/a.test.sh' && ok || bad "6b ONLY path: the name is not in the message: $OUT"
