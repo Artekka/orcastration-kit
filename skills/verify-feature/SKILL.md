@@ -28,6 +28,7 @@ Dispatch a **fresh** `verifier`-type agent with the **contract only**: `spec` (c
 | **Enumeration instruction** — "rebuild the population from scratch; do not check the builder's list" for any "every X" requirement | A verifier confirming a list inherits its blind spots |
 | **Output-compilation instruction** — for any "output/rendering unchanged" claim | A text diff cannot prove its output identical; compile base + head and compare |
 | **The environment's false-signal shapes** — killed runs, crash-after-pass, pipe-masked exits, plus any live shared-resource knobs (e.g. a container-sweep floor to raise) | Or an infra failure gets attributed to the code — or the verifier's gate kills a sibling's run |
+| **Cover-all words need a count** — tell the verifier that every all/none/never/only/every/always names its count or its source, and a builder's count or cause is quoted as the builder's | Or "none" means "not shown" and a builder's guess reads as a finding |
 | **Reference counts** — the current main gate numbers, and the branch's base if it predates them | Or a stale base reads as a regression |
 
 For a **delta re-verify** after a fix-roundtrip: name the previously-verified SHA + the deviation list, and scope to the fixes (the agent def carries the delta discipline).

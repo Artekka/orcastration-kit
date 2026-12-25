@@ -61,11 +61,13 @@ B=<base>      C=<commit> bash "$H/cptrial.sh"    # a CHERRY-PICK-ONLY rider: one
 - An equal count can hide a swap: `git diff <base> <rider> -- <file> | grep -E '^[-+].*<test-declaration regex>'` should be empty.
 - **Classify the rider from `git diff --stat`, never from the brief.** Product files in a high-risk class (ORCHESTRATION.md → Change classes) mean that class's extra gate. Player/user-visible product changes mean a release note is owed: tell the seat.
 
-**Pre-landing probe** (optional; worth it while READs are out): `git -C "$W" checkout --detach <last SYNTH>`, run the full gate, compare with the predictions, `git checkout <branch>`. It catches riders that are each green on their own base but break a shared guard only when combined. **Mandatory when:**
+**Pre-landing probe** (REQUIRED; no train lands without it): `git -C "$W" checkout --detach <last SYNTH>`, run the full gate, compare with the predictions, `git checkout <branch>`. It catches riders that are each green on their own base but break a shared guard only when combined. **It is the only proof when:**
 - a rider's tests record behavior through a module that an earlier rider on this train changed after the rider's base;
 - the train carries a test file the rider's base lacks and the rider changes what it measures;
 - a rider's base predates the previous train and touches a module that train's tests drive;
 - **merging MAIN into a train:** a clean auto-merge can duplicate an import both sides added (typecheck-only red: grep merged import lists for repeats); main's new tests can be calibrated to a constant the train changed (premise reds: route to a builder as a test-only fix, land as KNOWN-RED on the seat's ruling); a generated file both sides regenerated can auto-merge stale (rerun its generator's check).
+- a test with RECORDED expected values is run again after a clean merge (a clean merge can turn it red with no text conflict);
+- a rider that brings its own new value is shown to fail beside the sibling rider it was built without (a merge keeps both values in silence).
 
 ## 3. Per rider (strictly one at a time)
 ```bash
