@@ -43,7 +43,7 @@ G -C "$PD" worktree add -q "$TMP/r1-linked" -b side; wi "$TMP/r1-linked" --apply
 [ ! -e "$TMP/r1-linked/.work" ] && ok || bad "R2 a .work appeared in the linked tree"
 git init -q --bare "$TMP/bare.git"; wi "$TMP/bare.git" --apply; eq "R3 a bare repository: exit 2" 2 "$RC"
 s1="$(snap "$PD")"; eq "R4 the refusals changed nothing in the project" "$s0" "$s1"
-proj r2; : > "$PD/.work"; wi "$PD" --apply; eq "R5 .work is a file: exit 2" 2 "$RC"; has "R5 names it" ".work" "$OUT"; has "R5 names the key way out" "work_root:" "$OUT"
+proj r2; : > "$PD/.work"; wi "$PD" --apply; eq "R5 .work is a file: exit 2" 2 "$RC"; has "R5 names it" ".work" "$OUT"; has "R5 says it is not a folder" "not a folder" "$OUT"; has "R5 names the key way out" "work_root:" "$OUT"
 rm -f "$PD/.work"; mkdir "$PD/.work"; echo mine > "$PD/.work/notes.txt"; s0="$(snap "$PD")"
 wi "$PD" --apply; eq "R6 .work with a foreign file: exit 2" 2 "$RC"; has "R6 says foreign" "not made by this kit" "$OUT"
 eq "R6 nothing touched" "$s0" "$(snap "$PD")"; eq "R6 the foreign file stays" "mine" "$(cat "$PD/.work/notes.txt")"
@@ -112,8 +112,10 @@ d_hash="$(sha "$PD/scripts/retro-worktrees.sh")"; printf '%s  %s  0.0.1-test\n' 
 wi "$PD" --apply --refresh-old; eq "S5 a known-old copy with an uncommitted change is not refreshed" "$d_hash" "$(sha "$PD/scripts/retro-worktrees.sh")"; has "S5 says dirty" "uncommitted" "$OUT"
 proj s3; mkold retro-worktrees.sh                                               # known old, never added to git
 wi "$PD" --apply --refresh-old; eq "S6 an untracked known-old copy is not refreshed" "1" "$(grep -c 'old release marker' "$PD/scripts/retro-worktrees.sh")"; has "S6 says untracked" "not tracked" "$OUT"
-proj s4; ln -s "$ROOT/scripts/retro-worktrees.sh" "$PD/scripts/retro-worktrees.sh"; G -C "$PD" add scripts; G -C "$PD" commit -q -m link
+proj s4; { cat "$ROOT/scripts/retro-worktrees.sh"; echo "# old release marker"; } > "$TMP/linked-target.sh"; printf '%s  %s  0.0.1-test\n' "$(sha "$TMP/linked-target.sh")" retro-worktrees.sh >> "$manifest"
+ln -s "$TMP/linked-target.sh" "$PD/scripts/retro-worktrees.sh"; G -C "$PD" add scripts; G -C "$PD" commit -q -m link
 wi "$PD" --apply --refresh-old; [ -L "$PD/scripts/retro-worktrees.sh" ] && ok || bad "S7 a symlink was replaced"
+eq "S7 the file behind the symlink is untouched" "1" "$(grep -c 'old release marker' "$TMP/linked-target.sh")"; has "S7 says symlink" "symlink" "$OUT"
 proj s5; mkold retro-worktrees.sh; G -C "$PD" add scripts; G -C "$PD" commit -q -m copies; ln "$PD/scripts/retro-worktrees.sh" "$TMP/second-name"
 wi "$PD" --apply --refresh-old; eq "S8 a hard-linked known-old copy is not refreshed" "1" "$(grep -c 'old release marker' "$PD/scripts/retro-worktrees.sh")"; has "S8 says hard-linked" "hard-linked" "$OUT"
 proj s6; wi "$PD" --apply; for f in seat-merge.sh retro-worktrees.sh nightly-main.sh; do [ ! -e "$PD/scripts/$f" ] && ok || bad "S9 scripts/$f was created in a project that never copied it"; done
@@ -172,6 +174,7 @@ echo "# a released script changed" >> "$TMP/kitcopy/scripts/seat-merge.sh"
 out="$(bash "$TMP/kitcopy/scripts/kit-copy-hashes.sh" --check 2>&1)"; rc=$?; eq "M2 a changed script with no manifest line: exit 1" 1 "$rc"; has "M2 names the script" "seat-merge.sh" "$out"; has "M2 names the fix command" "kit-copy-hashes.sh --generate" "$out"
 cp "$ROOT/scripts/kit-copy-hashes.txt" "$TMP/kitcopy/scripts/kit-copy-hashes.txt"; ( cd "$TMP/kitcopy" && bash scripts/kit-copy-hashes.sh --add-current >/dev/null 2>&1 ); out="$(bash "$TMP/kitcopy/scripts/kit-copy-hashes.sh" --check 2>&1)"; rc=$?
 eq "M3 after --add-current the check is green again" 0 "$rc"
+lines_before="$(wc -l < "$TMP/kitcopy/scripts/kit-copy-hashes.txt")"; ( cd "$TMP/kitcopy" && bash scripts/kit-copy-hashes.sh --add-current >/dev/null 2>&1 ); eq "M4 a second --add-current adds nothing" "$lines_before" "$(wc -l < "$TMP/kitcopy/scripts/kit-copy-hashes.txt")"
 eq "M4 the manifest keeps the old hashes (append only)" "$(grep -c "  seat-merge.sh  " "$ROOT/scripts/kit-copy-hashes.txt")" "$(( $(grep -c "  seat-merge.sh  " "$TMP/kitcopy/scripts/kit-copy-hashes.txt") - 1 ))"
 for f in $FOUR; do
   has "M5 kit-init list carries $f" " $f " "$(grep -h 'for f in lib-launch.sh' "$ROOT/skills/kit-init/SKILL.md")"
