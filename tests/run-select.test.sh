@@ -15,7 +15,7 @@ mkdir -p "$SB/tests" "$SB/bin"; cp "$ROOT/tests/run.sh" "$SB/tests/run.sh"
 for n in a b c; do printf '#!/usr/bin/env bash\necho "ran-%s"\nexit 0\n' "$n" > "$SB/tests/$n.test.sh"; done
 printf '#!/usr/bin/env bash\necho "hud stub"\nexit 0\n' > "$SB/bin/claude"; chmod +x "$SB/bin/claude"
 run() {  # run <env assignments...>: sets OUT and RC; the sandbox suite has a, b, c (z.test.sh, a red file, is added in case 5)
-  OUT="$(cd "$SB" && env PATH="$SB/bin:$PATH" "$@" bash tests/run.sh 2>&1)"; RC=$?
+  OUT="$(cd "$SB" && env -u KIT_TEST_ONLY -u KIT_TEST_SKIP PATH="$SB/bin:$PATH" "$@" bash tests/run.sh 2>&1)"; RC=$?
 }
 ran() { printf '%s\n' "$OUT" | grep -o '^ran-[a-z]*' | tr '\n' ' '; }
 

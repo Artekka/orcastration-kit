@@ -363,7 +363,8 @@ memparity "memory low, a job running" "$TMP/mem-low"; eq "parity: low memory que
 sleep 1
 
 # pin: no case ends with a fixed wait after release-all (the pattern is split so this line does not match itself)
-old_teardowns() { grep -c 'release-all"; sle''ep'; }   # reads text on stdin
+# reads text on stdin; lines are joined, so a line break, a space before or after the semicolon, or && all count
+old_teardowns() { tr '\n' ' ' | grep -oE 'release-all"?[[:space:]]*(;|&&)?[[:space:]]*sle''ep' | wc -l; }
 eq "pin sample: the plain form is found" 1 "$(printf 'touch "$TMP/release-all"; %s 0.5\n' sle''ep | old_teardowns)"
 eq "pin sample: a space before the semicolon is found" 1 "$(printf 'touch "$TMP/release-all" ; %s 0.5\n' sle''ep | old_teardowns)"
 eq "pin sample: no space after the semicolon is found" 1 "$(printf 'touch "$TMP/release-all";%s 0.5\n' sle''ep | old_teardowns)"
