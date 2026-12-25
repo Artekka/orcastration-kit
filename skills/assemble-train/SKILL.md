@@ -24,9 +24,15 @@ git -C "$W" reflog -8 --format='%h %gs'                                    # onl
 ```
 ⛔ Never `git rebase` in `$W`. ⛔ Never commit the board from `$W`: its copy is stale, and a commit of it silently reverts later board edits.
 
+**Where a tree goes:** with `work_layout: enforced` in docs/orchestration/ORCHESTRATION.md every tree you make (the takeover tree, a scratch tree) goes in the project's work folder: `bash "$WP" --make tree train <n>` for the train, `tree row <row> <session> scratch` for a scratch tree. No project holds scripts/work-path.sh until it adopts the work folder, so find the plugin's own copy first. Key off or absent: the path the seat names, as before.
+
+```bash
+WP=$(for c in scripts/work-path.sh "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/work-path.sh" $(ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/orcastration-kit/*/scripts/work-path.sh 2>/dev/null | sort -rV); do [ -f "$c" ] && { echo "$c"; break; }; done)
+```
+
 **Priority slot (the hold during a landing):** at the start run `bash scripts/gate-priority.sh set <train worktree>` so the train's gates take the priority slot and gate-throttle's deploy mode holds new normal gates; at the end `bash scripts/gate-priority.sh drop <train worktree>`, also on a stop or a red. A line expires after 2 h: on a longer train renew the line before 2 h (`set` again). This IS the hold: never a new hold knob in gate-throttle.sh (it would block the gate on the train's own tip).
 
-**Taking over from another assembler** (the branch is checked out in their worktree, so git refuses a second one): `git worktree add -b <you>/train-asm <path> origin/<train-branch>`, push with `git push origin HEAD:<train-branch>` (fast-forward only: a stray push from the old worktree bounces yours instead of being overwritten). Install dependencies there, then run one **baseline gate** before the first landing; it must reproduce the previous assembler's numbers.
+**Taking over from another assembler** (the branch is checked out in their worktree, so git refuses a second one): `git worktree add -b <you>/train-asm <tree path> origin/<train-branch>` (<tree path>: see "Where a tree goes"), push with `git push origin HEAD:<train-branch>` (fast-forward only: a stray push from the old worktree bounces yours instead of being overwritten). Install dependencies there, then run one **baseline gate** before the first landing; it must reproduce the previous assembler's numbers.
 
 ## 1. Trial the WHOLE phase before the GO (touches no refs)
 Chain in landing order, each trial on the previous `SYNTH`:
@@ -55,7 +61,7 @@ B=<base>      C=<commit> bash "$H/cptrial.sh"    # a CHERRY-PICK-ONLY rider: one
 - Count test declarations per changed test file, train side vs rider side (`git show <sha>:<file> | grep -cE '<your framework's test-declaration regex>'`), and assign each file to its gate stage. Files ±1 from `git diff --name-status` (a rename is net 0 files; a modified file adds tests, not files).
 - **The regex counts declarations; the gate counts runs.** A data-driven test (`each`/parametrize/table) runs once per row; a loop that wraps test declarations runs once per element. Count the rows/elements, typed and multi-line forms included. Skipped/todo tests show in the gate's summary, not in the regex: grep the diff for them and predict them separately.
 - **Census tests outside the diff grow too:** a test that walks a registry gains cases when a rider extends that registry, without appearing in the rider's diff. On any miss, attribute it per file (machine-readable reporter, before vs after), never by guessing.
-- **Many loops? Measure instead:** for each chained SYNTH, in a SCRATCH worktree (`git worktree add --detach <path> <SYNTH>` + install), run each changed test file alone with a machine-readable reporter and read its total. Stage delta = sum of per-file differences. Never measure in `$W` while a gate runs there.
+- **Many loops? Measure instead:** for each chained SYNTH, in a SCRATCH worktree (`git worktree add --detach <tree path> <SYNTH>` + install; <tree path>: see "Where a tree goes"), run each changed test file alone with a machine-readable reporter and read its total. Stage delta = sum of per-file differences. Never measure in `$W` while a gate runs there.
 - ⛔ Every script that moves HEAD starts with `cd <abs path> || exit 1` (or uses `git -C`): the shell's cwd can reset to the SHARED checkout, and a failed `cd … &&` there moves the shared HEAD.
 - **A reader's delta is against the READER's base.** Before calling a miss, list the riders the reader's base lacks.
 - An equal count can hide a swap: `git diff <base> <rider> -- <file> | grep -E '^[-+].*<test-declaration regex>'` should be empty.

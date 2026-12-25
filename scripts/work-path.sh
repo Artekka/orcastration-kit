@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # work-path.sh (orcastration-kit): print where a project keeps its own work (see scripts/lib-work.sh for the layout and the rules).
 #   bash scripts/work-path.sh --root
-#   bash scripts/work-path.sh [--make] tree row <row> <session> [kind] | tree train <n> | tree cloud <row> <kind> | tree export
+#   bash scripts/work-path.sh [--make] tree row <row> <session> [kind] | tree train <n> | tree cloud <row> <kind> | tree export | tree nightly
 #   bash scripts/work-path.sh [--make|--find] row <row> [file] | seat <ref> | logs [date] | archive <yyyy-mm>
 # It prints one path and makes nothing, unless --make: then it makes the folder first (for a tree only the PARENT: `git worktree add`
 # makes the tree itself: git worktree add "$(bash scripts/work-path.sh --make tree row <row> <session>)" ...).

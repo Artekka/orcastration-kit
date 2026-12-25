@@ -188,7 +188,13 @@ fi
 # checkout would sit under every sibling's `git status`. A linked worktree has its own git dir; the main working tree's git
 # dir IS the common dir.
 if [ "${SEAT_MERGE_ALLOW_SHARED_CHECKOUT:-}" != 1 ] && [ "$(cd "$(git rev-parse --git-dir)" && pwd -P)" = "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)" ]; then
-  die "$wt is the shared checkout, not a linked worktree. Run it in its own merge worktree: git worktree add --detach <path> origin/main (then cd there and install), so a refused run never leaves the shared checkout detached on an unpushed merge."
+  # With the team key `work_layout: enforced` the text names where the tree goes: the helper that stands beside this script, by absolute
+  # path (a project holds no scripts/work-path.sh until it adopts the work folder, and a copy of this script without it says what it said before).
+  place="<path>"
+  if [ -r "$SEAT_MERGE_LIB/lib-work.sh" ] && [ -f "$SEAT_MERGE_LIB/work-path.sh" ] && . "$SEAT_MERGE_LIB/lib-work.sh" && work_layout_key_in "$conf"; then
+    place="\"\$(bash $(printf %q "$SEAT_MERGE_LIB/work-path.sh") --make tree row <row> merge)\""
+  fi
+  die "$wt is the shared checkout, not a linked worktree. Run it in its own merge worktree: git worktree add --detach $place origin/main (then cd there and install), so a refused run never leaves the shared checkout detached on an unpushed merge."
 fi
 lockfile="$RT/seat-merge/$(printf %s "$wt" | sha256sum | cut -c1-16).lock"
 mkdir -p "$RT/seat-merge" || exit 2

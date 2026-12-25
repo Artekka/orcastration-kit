@@ -41,7 +41,10 @@ Exit 0 = every merge tree-equal (and approved); 1 = at least one line to explain
 
 ## 3. Regen-only commits: reproduce, never trust
 ```bash
-git worktree add --detach "$SP/wt-regen" <REGEN_SHA>^ && cd "$SP/wt-regen" || exit 1
+# Where the tree goes: with `work_layout: enforced` in docs/orchestration/ORCHESTRATION.md the project's work folder, otherwise $SP/wt-regen.
+WP=$(for c in scripts/work-path.sh "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/scripts/work-path.sh" $(ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/orcastration-kit/*/scripts/work-path.sh 2>/dev/null | sort -rV); do [ -f "$c" ] && { echo "$c"; break; }; done)
+TREE="$SP/wt-regen"; grep -qE '^[[:space:]]*work_layout:[[:space:]]*enforced([[:space:]]|#|$)' docs/orchestration/ORCHESTRATION.md && TREE="$(bash "$WP" --make tree row <row> <session> regen)"
+git worktree add --detach "$TREE" <REGEN_SHA>^ && cd "$TREE" || exit 1
 # install + build derived artifacts, then the regen command(s) copied VERBATIM from the regen commit body
 git ls-files -mo --exclude-standard -z | git update-index --add --remove -z --stdin \
  && [ "$(git write-tree)" = "$(git rev-parse <REGEN_SHA>^{tree})" ] && echo REPRODUCED || echo DIFF
