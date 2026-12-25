@@ -302,12 +302,30 @@ sandbox; dirty15; tree s1/b 1; b="$TREE"
 out="$(ds KIT_SWEEP_DOCKER="$FDX" -- --apply)"
 there "r1 F2: daemon stopped: the dirty idle tree stays" "$a/new.txt"; eq "r1 F2: daemon stopped: nothing is saved" 0 "$(nsaves)"
 there "r1 F2: daemon stopped: the clean merged tree stays" "$b"; has "r1 F2: the report says docker did not answer" "docker did not answer" "$out"
-# F2: a hung docker cannot hold the sweep: each call has a timeout
-FDH="$TMP/fakedocker-hang"; printf '#!/usr/bin/env bash\nexec sleep 20\n' > "$FDH"; chmod +x "$FDH"
-sandbox; tree s1/a 1; t0=$(date +%s)
-out="$(ds KIT_SWEEP_DOCKER="$FDH" KIT_SWEEP_DOCKER_TIMEOUT=2 -- --apply)"; t1=$(date +%s)
-[ $((t1 - t0)) -lt 15 ] && ok || bad "r1 F2: a hung docker held the sweep for $((t1 - t0)) s"
+# F2: a hung docker cannot hold the sweep: each call has a timeout. The proof is the ORDER of events, not a wall-clock bound
+# (the whole sweep's own git work takes 5 s idle and 18+ s on a busy core, so any bound on the sweep's total time is a bound
+# on machine speed). The fake docker logs "start" when called and "term" when the sweep's timeout kills it; it would log "done"
+# only if nobody killed it (its sleep is finite, 60 s, so a sweep without the timeout ends by itself and the test goes red
+# instead of hanging). Passing = every call that started was killed, none ran to its end, and no sleep is left behind.
+FDH="$TMP/fakedocker-hang"; HLOG="$TMP/hang.log"; HPIDS="$TMP/hang.pids"
+cat > "$FDH" <<'FAKEHANG'
+#!/usr/bin/env bash
+echo start >> "$HANG_LOG"
+sleep 60 & sp=$!; echo "$sp" >> "$HANG_PIDS"
+trap 'echo term >> "$HANG_LOG"; kill "$sp" 2>/dev/null; exit 143' TERM
+wait "$sp"; echo done >> "$HANG_LOG"
+FAKEHANG
+chmod +x "$FDH"; : > "$HLOG"; : > "$HPIDS"
+sandbox; tree s1/a 1
+out="$(ds KIT_SWEEP_DOCKER="$FDH" HANG_LOG="$HLOG" HANG_PIDS="$HPIDS" KIT_SWEEP_DOCKER_TIMEOUT=2 -- --apply)"
+nstart="$(grep -c '^start$' "$HLOG")"; nterm="$(grep -c '^term$' "$HLOG")"; ndone="$(grep -c '^done$' "$HLOG")"
+[ "$nstart" -ge 1 ] && ok || bad "r1 F2: the sweep never called the hung docker (starts=$nstart)"
+eq "r1 F2: every hung docker call was killed by the sweep's timeout (term lines)" "$nstart" "$nterm"
+eq "r1 F2: no hung docker call ran to its end" 0 "$ndone"
+orphans=0; while read -r p; do kill -0 "$p" 2>/dev/null && orphans=$((orphans+1)); done < "$HPIDS"
+eq "r1 F2: a killed hung docker leaves no sleep behind" 0 "$orphans"
 has "r1 F2: a hung docker counts as not answering" "docker did not answer" "$out"
+has "r1 F2: the sweep ends clean after the hung docker (rc 0)" "rc=0" "$out"
 # F3: a save that fails leaves no partial folder, is remembered, and is not retried while the tree is unchanged
 sandbox; dirty15; echo secret > "$a/locked.txt"; chmod 000 "$a/locked.txt"; age "$a" 15
 out="$(ds -- --apply)"; has "r1 F3: a failed save is listed for a decision" "needs a decision" "$out"; there "r1 F3: the tree whose save failed stays" "$a/new.txt"
