@@ -184,5 +184,78 @@ has "M6 release-check runs the manifest check in the kit" "kit-copy-hashes" "$(c
 has "M7 kit-init names work-init" "work-init.sh" "$(cat "$ROOT/skills/kit-init/SKILL.md")"
 has "M8 CHANGELOG Unreleased names the step" "work-init.sh" "$(awk '/^## Unreleased/{on=1;next} /^## 0\./{on=0} on' "$ROOT/CHANGELOG.md")"
 
+# ---- X. fix round 1 (the READ of the first tip)
+# MED-1: a work_root that holds .. or resolves outside the project through a symlinked folder is REFUSED (exit 2): the value is named, nothing is
+# written, no ignore line is written. A plain relative name is fine; an absolute folder written as such stays "outside the project".
+proj x1; printf 'work_root: ../x1-outside\n' >> "$PD/docs/orchestration/ORCHESTRATION.md"; s0="$(snap "$PD")"; wi "$PD" --apply
+eq "X1 work_root with ..: exit 2" 2 "$RC"; has "X1 names the value" "../x1-outside" "$OUT"; eq "X1 nothing written in the project" "$s0" "$(snap "$PD")"
+[ ! -e "$TMP/x1-outside" ] && ok || bad "X1 a folder was made OUTSIDE the project"
+wi "$PD"; eq "X1 the dry run refuses it too" 2 "$RC"
+proj x2; mkdir -p "$TMP/x2-target"; ln -s "$TMP/x2-target" "$PD/sub"; printf 'work_root: sub/.work\n' >> "$PD/docs/orchestration/ORCHESTRATION.md"; s0="$(snap "$PD")"; wi "$PD" --apply
+eq "X2 work_root through a symlinked folder: exit 2" 2 "$RC"; has "X2 names the value" "sub/.work" "$OUT"
+eq "X2 the symlink's target stays empty" "" "$(ls -A "$TMP/x2-target")"; eq "X2 nothing written in the project" "$s0" "$(snap "$PD")"
+proj x3; printf 'work_root: .kit-work\n' >> "$PD/docs/orchestration/ORCHESTRATION.md"; wi "$PD" --apply
+eq "X3 a plain relative work_root: exit 0" 0 "$RC"; [ -f "$PD/.kit-work/.kit-work" ] && ok || bad "X3 no folder at the named root"
+eq "X3 its ignore line is /.kit-work/" "1" "$(grep -cxF '/.kit-work/' "$PD/.git/info/exclude")"
+proj x4; printf 'work_root: %s\n' "$TMP/x4-abs" >> "$PD/docs/orchestration/ORCHESTRATION.md"; wi "$PD" --apply
+eq "X4 an absolute work_root outside the project: exit 0" 0 "$RC"; has "X4 says outside the project" "outside the project" "$OUT"; eq "X4 no ignore line" "0" "$(grep -c 'x4-abs' "$PD/.git/info/exclude")"
+# LOW-1: the marker is written first, so a half-failed first run does not make the second run refuse
+if [ "$(id -u)" != 0 ]; then
+  mkdir -p "$TMP/shim"; printf '#!/usr/bin/env bash\ncase "$*" in *trains*) echo "mkdir: shim failure" >&2; exit 1 ;; esac\nexec /bin/mkdir "$@"\n' > "$TMP/shim/mkdir"; chmod +x "$TMP/shim/mkdir"
+  proj x5; RC=0; OUT="$(cd "$PD" && PATH="$TMP/shim:$PATH" bash "$WI" --apply 2>&1)" || RC=$?
+  eq "X5 a failing mkdir: exit 1" 1 "$RC"; has "X5 names what was written" "written so far" "$OUT"; [ -f "$PD/.work/.kit-work" ] && ok || bad "X5 the marker was not written first"
+  wi "$PD" --apply; eq "X5 the second run is not refused" 0 "$RC"; [ -d "$PD/.work/trees/trains" ] && ok || bad "X5 the second run did not finish the folders"
+fi
+# LOW-2: a .gitignore that is a symlink is never written through
+proj x6; echo outside > "$TMP/x6-outside.txt"; ln -s "$TMP/x6-outside.txt" "$PD/.gitignore"; wi "$PD" --apply
+eq "X6 a symlinked .gitignore: exit 1" 1 "$RC"; has "X6 names it" "symlink" "$OUT"; eq "X6 the file behind it is untouched" "outside" "$(cat "$TMP/x6-outside.txt")"
+# LOW-3: a CRLF .gitignore: no second line; a new line keeps the file's line ending
+proj x7; printf 'node_modules/\r\n.work/\r\n' > "$PD/.gitignore"; wi "$PD" --apply
+eq "X7 CRLF .gitignore that has .work/: no second line" "1" "$(tr -d '\r' < "$PD/.gitignore" | grep -cE '^/?\.work/?$')"
+proj x8; printf 'node_modules/\r\n' > "$PD/.gitignore"; wi "$PD" --apply
+eq "X8 CRLF .gitignore without the line: the added line ends in CRLF" "/.work/"$'\r' "$(tail -n1 "$PD/.gitignore")"
+# MED-2 and LOW-4: the manifest holds every release (release commits, not only tags); labels are true; unreleased bytes are labeled so
+hist="$(git -C "$ROOT" rev-parse --is-shallow-repository 2>/dev/null)"
+if [ "$hist" = false ]; then
+  RC=0; OUT="$(bash "$CH" --check-history 2>&1)" || RC=$?; eq "X9 every release commit's scripts and every labeled line check out: exit 0" 0 "$RC"; has "X9 counts releases" "release" "$OUT"
+  rc11="$(git -C "$ROOT" log --reverse --format=%H -- .claude-plugin/plugin.json | while read -r c; do v="$(git -C "$ROOT" show "$c:.claude-plugin/plugin.json" 2>/dev/null | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' | head -n1)"; [ "$v" = 0.25.11 ] && { echo "$c"; break; }; done)"
+  if [ -n "$rc11" ]; then
+    proj x9; git -C "$ROOT" show "$rc11:scripts/lib-builder-worktree.sh" > "$PD/scripts/lib-builder-worktree.sh"; G -C "$PD" add scripts; G -C "$PD" commit -q -m "copy from 0.25.11"
+    wi "$PD" --apply --refresh-old; has "X10 a copy installed from 0.25.11 is kit-known old and refreshed" "REFRESH scripts/lib-builder-worktree.sh" "$OUT"
+    eq "X10 it is the kit's current bytes now" "$(sha "$ROOT/scripts/lib-builder-worktree.sh")" "$(sha "$PD/scripts/lib-builder-worktree.sh")"
+  else bad "X10 no release commit for 0.25.11 in the history"; fi
+else echo "SKIP X9, X10: the kit has no full git history here (a shallow clone); CI fetches all of it"; fi
+cp -r "$ROOT" "$TMP/kitcopy2" 2>/dev/null; rm -rf "$TMP/kitcopy2/.git"; cp "$ROOT/scripts/kit-copy-hashes.txt" "$TMP/kitcopy2/scripts/"; echo "# next release" >> "$TMP/kitcopy2/scripts/seat-merge.sh"
+( cd "$TMP/kitcopy2" && bash scripts/kit-copy-hashes.sh --add-current >/dev/null 2>&1 )
+eq "X11 --add-current labels new bytes unreleased, never a version" "unreleased" "$(grep "  seat-merge.sh  " "$TMP/kitcopy2/scripts/kit-copy-hashes.txt" | tail -n1 | awk '{print $3}')"
+# LOW-5: after the step, with the key on and no plugin variable, the other three piece-3 skill blocks run whole; the retro and seat-merge copies read the key
+proj y1; printf 'work_layout: enforced\n' >> "$PD/docs/orchestration/ORCHESTRATION.md"
+for f in seat-merge.sh retro-worktrees.sh nightly-main.sh; do cp "$ROOT/scripts/$f" "$PD/scripts/$f"; done
+G -C "$PD" add -A; G -C "$PD" commit -q -m copies; G -C "$PD" push -q origin main; wi "$PD" --apply; G -C "$PD" add -A; G -C "$PD" commit -q -m adopt
+blockrun() { # <skill> -> BRC BOUT: the order block from its WP= line to its `git worktree add` line, placeholders filled, run in the project
+  awk '/^WP=\$\(/{on=1} on{print} on && /^git worktree add/{exit}' "$ROOT/skills/$1/SKILL.md" \
+    | sed -e 's#origin/<train-branch>#HEAD#g; s#<evidence dir>#ev#g; s#<dir>#dflt-tree#g; s#<path the seat names>#dflt-tree#g; s#<REGEN_SHA>^#HEAD#g; s#<red-commit>#HEAD#g; s#<sha>#HEAD#g' \
+          -e 's#<row>#R1-1#g; s#<ROW>#R1-1#g; s#<session>#Sib1#g; s#<you>#Sib1#g; s#<n>#7#g; s#<train-branch>#main#g' > "$TMP/yblock.sh"
+  BOUT="$(cd "$PD" && env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_CONFIG_DIR SP="$TMP/ysp" bash "$TMP/yblock.sh" 2>&1)"; BRC=$?; }
+mkdir -p "$TMP/ysp"
+for sk in audit-train assemble-train orient-read; do
+  blockrun "$sk"; eq "X12 [$sk] the whole block exits 0 in the adopted project" 0 "$BRC"
+  eq "X12 [$sk] one tree stands under .work/trees" 1 "$(find "$PD/.work/trees" -mindepth 3 -maxdepth 4 -name .git 2>/dev/null | wc -l | tr -d ' ')"
+  for w in $(git -C "$PD" worktree list --porcelain | sed -n 's/^worktree //p' | grep '/\.work/'); do git -C "$PD" worktree remove --force "$w" 2>/dev/null; done
+done
+SHA="$(git -C "$PD" rev-parse HEAD)"; ERR="$(cd "$PD" && env HOME="$HOME" SEAT_MERGE_RUNTIME_DIR="$TMP/rt-y" bash scripts/seat-merge.sh feat "$SHA" m 2>&1 >/dev/null)"
+has "X13 the project's own seat-merge.sh names the helper (key on)" "work-path.sh" "$ERR"; has "X13 in the make form for a tree" "--make tree row" "$ERR"
+proj y2; for f in seat-merge.sh retro-worktrees.sh; do cp "$ROOT/scripts/$f" "$PD/scripts/$f"; done; G -C "$PD" add -A; G -C "$PD" commit -q -m copies; wi "$PD" --apply
+SHA="$(git -C "$PD" rev-parse HEAD)"; ERR="$(cd "$PD" && env HOME="$HOME" SEAT_MERGE_RUNTIME_DIR="$TMP/rt-y" bash scripts/seat-merge.sh feat "$SHA" m 2>&1 >/dev/null)"
+hasnt "X13 key off: the project's seat-merge.sh names no helper" "work-path.sh" "$ERR"
+retro_run() { # <proj name> -> OUT: one landed clean tree, then the project's own retro
+  G -C "$PD" worktree add -q -b s9/a "$PD/.work/trees/rows/R1/s1" origin/main; echo x > "$PD/.work/trees/rows/R1/s1/s9-a.txt"; G -C "$PD/.work/trees/rows/R1/s1" add .; G -C "$PD/.work/trees/rows/R1/s1" commit -q -m "feat: s9/a"
+  G -C "$PD/.work/trees/rows/R1/s1" push -q origin s9/a:main; G -C "$PD" fetch -q origin; find "$PD/.work/trees/rows/R1/s1" -type f -not -path '*/.git/*' -exec touch -d '3 hours ago' {} + 2>/dev/null
+  OUT="$(cd "$PD" && bash scripts/retro-worktrees.sh --prefix s9/ 2>&1)"; }
+proj y3; for f in retro-worktrees.sh; do cp "$ROOT/scripts/$f" "$PD/scripts/$f"; done; printf 'work_layout: enforced\n' >> "$PD/docs/orchestration/ORCHESTRATION.md"; G -C "$PD" add -A; G -C "$PD" commit -q -m copies; wi "$PD" --apply; G -C "$PD" add -A; G -C "$PD" commit -q -m adopt; G -C "$PD" push -q origin main
+retro_run; has "X14 key on: the project's own retro keeps the landed tree for the seat" "the seat removes it at the merge" "$OUT"
+proj y4; cp "$ROOT/scripts/retro-worktrees.sh" "$PD/scripts/retro-worktrees.sh"; G -C "$PD" add -A; G -C "$PD" commit -q -m copies; wi "$PD" --apply; G -C "$PD" add -A; G -C "$PD" commit -q -m adopt; G -C "$PD" push -q origin main
+retro_run; has "X14 key off: the project's own retro removes it as before" "retro-worktrees: removed" "$OUT"
+
 echo "work-init tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
