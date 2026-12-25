@@ -182,7 +182,7 @@ for f in $FOUR; do
 done
 has "M6 release-check runs the manifest check in the kit" "kit-copy-hashes" "$(cat "$ROOT/scripts/release-check.sh")"
 has "M7 kit-init names work-init" "work-init.sh" "$(cat "$ROOT/skills/kit-init/SKILL.md")"
-has "M8 CHANGELOG Unreleased names the step" "work-init.sh" "$(awk '/^## Unreleased/{on=1;next} /^## 0\./{on=0} on' "$ROOT/CHANGELOG.md")"
+has "M8 CHANGELOG 0.25.14 names the step" "work-init.sh" "$(awk '/^## 0\.25\.14/{on=1;next} /^## 0\./{on=0} on' "$ROOT/CHANGELOG.md")"
 
 # ---- X. fix round 1 (the READ of the first tip)
 # MED-1: a work_root that holds .. or resolves outside the project through a symlinked folder is REFUSED (exit 2): the value is named, nothing is
