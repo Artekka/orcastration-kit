@@ -8,6 +8,8 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL $*"; }
 eq()  { [ "$2" = "$3" ] && ok || bad "$1: want '$2' got '$3'"; }
+# the CI test job exports KIT_TEST_SKIP for the whole job, and this file runs inside it: a leaked selector must not reach the sandbox runs
+export KIT_TEST_SKIP="no-real-tmux.test.sh" KIT_TEST_ONLY=""
 SB="$(mktemp -d)"; trap 'rm -rf "$SB"' EXIT
 mkdir -p "$SB/tests" "$SB/bin"; cp "$ROOT/tests/run.sh" "$SB/tests/run.sh"
 for n in a b c; do printf '#!/usr/bin/env bash\necho "ran-%s"\nexit 0\n' "$n" > "$SB/tests/$n.test.sh"; done
