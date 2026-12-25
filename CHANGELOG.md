@@ -8,6 +8,13 @@ Newest first.
 - **Fixed: a stand-in job a slow host admitted late outlived its case.** Each case ended with `touch release-all; sleep 0.5`; the next case's `clean_marks` deleted `release-all`, so a job admitted after the wait never ended and held the single slot (`JOB_SLOTS=1`) of the next case. 16b then timed out (2 or 3 of 92 on a loaded PC). `scripts/job-run.sh` was right.
 - **Added: a `drain` helper** replaces all 17 of those teardowns. It polls (30 s deadline) until none of the file's stand-ins is alive; a real leak FAILS naming each pid, age and command. Case 16c delays one stand-in 1.5 s after admission and is red without the polling. A pin fails if a release-all plus fixed sleep teardown comes back.
 
+## 0.25.7 - 2026-12-24
+
+**Project work folder helper, R1 of the work folder row** (no key needed, no caller yet: a project that does nothing behaves as before)
+- **Added: `scripts/lib-work.sh`, `scripts/work-path.sh`, `hooks/lib/work_paths.py`.** One rule for where a project keeps its own work under `<main checkout>/.work/` (`trees/rows/<row>/<session>[-kind]`, `trees/trains/<n>`, `trees/cloud/<row>-<kind>`, `trees/export`, `rows/<row>`, `seat/<ref>`, `logs[/<date>]`, `archive/<yyyy-mm>`). The root is the MAIN checkout from any tree or subfolder; the optional team key `work_root:` (or env `KIT_WORK_ROOT`) moves it. The command only prints; `--make` makes a folder (for a tree only the parent); `--find` reads a row or seat folder at its new path, else at the old scratch path. A name holds printable ASCII only (bytes 0x21 to 0x7E, judged on bytes, no locale): an empty name, `.`, `..`, a slash, a leading `-`, a space, a control character, any non-ASCII or invalid byte is refused (exit 64, one line, never a traceback); so is a path over 200 bytes, a `--find row <row> <file>` path included, and `--find row <row> ""`. The 200-byte cap on `--find` is judged on the NEW path with its file; an existing old scratch path is returned as it is. A failed `--make` prints the same one line from both twins: `work-path: cannot make <folder>`.
+- **Check:** `tests/work-paths.test.sh` runs the shell command and the Python twin over one table and compares output and exit status; it also pins that a lookup creates nothing and that no script, hook, skill or template names the helper yet.
+- **Planned, not built (R2, the hook):** `worktree-guard.sh` lets a file pass only when it lies under `work_root`/`rows`, `seat`, `logs` or `archive` AND git reports it ignored; "any git-ignored path passes" is refused as too wide (it would open `.env`, build output and every ignored file of the main checkout).
+
 ## 0.25.6 - 2026-12-24
 
 **The recycle live-shell check no longer misses a live shell** (no key, no new setting)
