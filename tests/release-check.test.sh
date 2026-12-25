@@ -60,5 +60,11 @@ sandbox '  test_cmd: true
 sandbox '  other: x'; rc_ --; eq "R11 nothing configured = exit 2" 2 "$RC"; has "R11 says so" "release:" "$ERR"
 sandbox "$FULLCFG"; rc_ -- --bogus; eq "R12 bad flag = exit 2" 2 "$RC"
 sandbox "$FULLCFG"; rc_ -- --fast --full; eq "R13 both flags = exit 2" 2 "$RC"
+# in the kit (a repo that holds scripts/kit-copy-hashes.sh): the manifest check runs first and a red one stops the release; elsewhere no such stage
+sandbox "$FULLCFG"; : > "$SB/log"; mkdir -p "$SB/repo/scripts"; printf '#!/usr/bin/env bash\necho STUB-CHECK "$@"; exit 1\n' > "$SB/repo/scripts/kit-copy-hashes.sh"; rc_ SB_LOG="$SB/log" --
+eq "R14 a red manifest check stops the release: exit 1" 1 "$RC"; has "R14 names the stage" "RED at kit-copy-hashes" "$ERR"; eq "R14 no test_cmd ran after it" "" "$(cat "$SB/log")"
+sandbox "$FULLCFG"; : > "$SB/log"; mkdir -p "$SB/repo/scripts"; printf '#!/usr/bin/env bash\necho STUB-CHECK "$@"\n' > "$SB/repo/scripts/kit-copy-hashes.sh"; rc_ SB_LOG="$SB/log" --
+eq "R15 a green manifest check lets the release run" "T F" "$(tr '\n' ' ' < "$SB/log" | sed 's/ $//')"; has "R15 ran it with --check" "STUB-CHECK --check" "$OUT"
+sandbox "$FULLCFG"; : > "$SB/log"; rc_ SB_LOG="$SB/log" --; hasnt "R16 no manifest stage outside the kit" "kit-copy-hashes" "$OUT"
 echo "release-check.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

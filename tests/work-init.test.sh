@@ -114,6 +114,9 @@ proj s3; mkold retro-worktrees.sh                                               
 wi "$PD" --apply --refresh-old; eq "S6 an untracked known-old copy is not refreshed" "1" "$(grep -c 'old release marker' "$PD/scripts/retro-worktrees.sh")"; has "S6 says untracked" "not tracked" "$OUT"
 proj s4; ln -s "$ROOT/scripts/retro-worktrees.sh" "$PD/scripts/retro-worktrees.sh"; G -C "$PD" add scripts; G -C "$PD" commit -q -m link
 wi "$PD" --apply --refresh-old; [ -L "$PD/scripts/retro-worktrees.sh" ] && ok || bad "S7 a symlink was replaced"
+proj s5; mkold retro-worktrees.sh; G -C "$PD" add scripts; G -C "$PD" commit -q -m copies; ln "$PD/scripts/retro-worktrees.sh" "$TMP/second-name"
+wi "$PD" --apply --refresh-old; eq "S8 a hard-linked known-old copy is not refreshed" "1" "$(grep -c 'old release marker' "$PD/scripts/retro-worktrees.sh")"; has "S8 says hard-linked" "hard-linked" "$OUT"
+proj s6; wi "$PD" --apply; for f in seat-merge.sh retro-worktrees.sh nightly-main.sh; do [ ! -e "$PD/scripts/$f" ] && ok || bad "S9 scripts/$f was created in a project that never copied it"; done
 unset KIT_COPY_HASHES
 
 # ---- T. the tool-config check: report only, says it is from the docs
@@ -138,7 +141,8 @@ mkclean() { proj "$1"; mkdir -p "$PD/.work/rows/r1"; echo ev > "$PD/.work/rows/r
 mkclean c1                                                          # NOT ignored
 out="$(cleanrun "$PD" -fd)"; has "C1 not ignored, -fd: removes the row files" "Would remove .work/rows" "$out"; has "C1 not ignored, -fd: skips the tree" "Would skip repository .work/trees/rows/r1/s1" "$out"
 out="$(cleanrun "$PD" -ffd)"; has "C2 not ignored, -ffd: removes .work whole" "Would remove .work/" "$out"
-mkclean c2; wi "$PD" --apply                                        # adopted: ignored
+proj c2; wi "$PD" --apply; G -C "$PD" add .gitignore scripts; G -C "$PD" commit -q -m adopt   # adopted (the owner commits the copies): ignored
+mkdir -p "$PD/.work/rows/r1"; echo ev > "$PD/.work/rows/r1/evidence.txt"; G -C "$PD" worktree add -q "$PD/.work/trees/rows/r1/s1" -b b-c2; echo n > "$PD/.work/trees/rows/r1/s1/new.txt"
 out="$(cleanrun "$PD" -fd)"; eq "C3 adopted, -fd: removes nothing" "" "$out"
 out="$(cleanrun "$PD" -ffd)"; eq "C4 adopted, -ffd: removes nothing" "" "$out"
 out="$(cleanrun "$PD" -fdx)"; has "C5 adopted, -fdx: removes row files" "Would remove .work/rows" "$out"; has "C5 adopted, -fdx: still skips the tree" "Would skip repository .work/trees/rows/r1/s1" "$out"
@@ -156,9 +160,10 @@ eq "U2 the helper gives a path under .work/trees" "$PD/.work/trees/rows/ROW1/Sib
 G -C "$PD" worktree add -q "$(cd "$PD" && bash scripts/work-path.sh --make tree row ROW1 Sib1)" -b b-u1; G -C "$PD" commit -q --allow-empty -m "x"
 out="$(cd "$PD" && bash scripts/work-trees-poll.sh 2>&1)"; has "U3 the project's own poll runs and counts" "work-trees-poll: " "$out"
 # the order block of piece 3 (falsify), whole, with the project's copy and NO plugin variable
-blk="$(awk '/^WP=\$\(/{on=1} on{print} on && /^git worktree add/{exit}' "$ROOT/skills/falsify/SKILL.md" | sed 's#<evidence dir>#'"$TMP/ev"'#; s#<red-commit>#HEAD#')"
-t="$(cd "$PD" && env -u CLAUDE_PLUGIN_ROOT bash -c "$blk"'; echo "TREE=$TREE"' 2>&1 | tail -n 1)"
-has "U4 the falsify block makes its tree under .work/trees" "$PD/.work/trees" "$t"
+blk="$(awk '/^WP=\$\(/{on=1} on{print} on && /^git worktree add/{exit}' "$ROOT/skills/falsify/SKILL.md" | sed 's#<evidence dir>#'"$TMP/ev"'#; s#<red-commit>#HEAD#; s#<row>#ROW1#; s#<session>#Sib1#')"
+t="$(cd "$PD" && env -u CLAUDE_PLUGIN_ROOT bash -c "$blk"$'\n''echo "TREE=$TREE"' 2>&1 | tail -n 1)"
+eq "U4 the falsify block makes its tree under .work/trees" "TREE=$PD/.work/trees/rows/ROW1/Sib1-red" "$t"
+[ -e "$PD/.work/trees/rows/ROW1/Sib1-red/.git" ] && ok || bad "U4 the tree was not made"
 
 # ---- M. the manifest of released copies and the install lists
 eq "M1 kit-copy-hashes --check is green on this tree" 0 "$(bash "$CH" --check >/dev/null 2>&1; echo $?)"

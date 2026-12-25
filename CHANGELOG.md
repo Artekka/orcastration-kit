@@ -2,6 +2,15 @@
 
 Newest first.
 
+## Unreleased
+
+**A project adopts the work folder in one step, R5 of the work folder row** (no new key; the step never writes the team key)
+- **Added: `scripts/work-init.sh`**, run in the project's main checkout. A dry run by default; `--apply` writes; `--refresh-old` also refreshes unedited old copies. It refuses a folder that is not a git main checkout, a work root that is a file, and a work root that holds files it did not make (no `.kit-work` marker). With `--apply` it makes `.work/` (trees/rows, trees/trains, trees/cloud, rows, seat, logs, archive) and the marker, the engine ignore (`.gdignore` for a Godot project; the team key `work_engine_ignore:` names more), the ignore line `/.work/` in `.git/info/exclude` and `.gitignore` (each line said), and the scripts `lib-work.sh`, `work-path.sh`, `work-trees-poll.sh`, `work-tree-remove.sh` (plus `lib-builder-worktree.sh`, `lib-kit-home.sh`, `live_session_cwds.py` when missing). It prints a read-only report of the tool configs ("from the tools' docs, not measured") and the key line `work_layout: enforced` for the owner. It never commits, never writes the key, never moves or removes anything. A second run says "nothing to change" and changes no byte. A failed write stops the run and says what was written.
+- **Added: `scripts/kit-copy-hashes.sh` and `scripts/kit-copy-hashes.txt`**, the sha256 of every released copy of a script a project may hold. `--refresh-old` replaces a project's copy only when it is tracked, clean in git and equal to a listed release; any other differing copy is named (edited, or kit-known old and why it stayed) and the step says the key reads as off for that script. `release-check.sh` runs `kit-copy-hashes.sh --check` when it runs in the kit and fails when a copied script changed without a manifest line (the fix is named: `bash scripts/kit-copy-hashes.sh --generate`).
+- **Changed: the install lists** (`skills/kit-init/SKILL.md`, `scripts/bootstrap.sh`) copy `lib-work.sh`, `work-path.sh`, `work-trees-poll.sh` and `work-tree-remove.sh`; the kit-init skill offers `work-init.sh` as a step.
+- **README text:** `git clean -fdx` removes row files; `-ffdx` removes trees; without the ignore line even `-fd` removes the row files.
+- Tests: `tests/work-init.test.sh` (new): refusals, dry run, apply, idempotence, copies and refresh rules, the six `git clean` outcomes with real git, the project's own copies reading the key as on, the manifest pins.
+
 ## 0.25.12 - 2026-12-25
 
 **The seat sees every landed work tree and removes it on purpose, R4 of the work folder row** (no new key; the retro change is under `work_layout: enforced`)

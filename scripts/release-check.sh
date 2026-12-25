@@ -54,6 +54,8 @@ stage() {  # <label> <command>
   echo "release-check: $1: $2"
   ( cd "$wt" && bash -c "$2" ) || { rc=$?; echo "release-check: RED at $1 (exit $rc)" >&2; exit 1; }
 }
+# In the kit itself: the manifest of released script copies (scripts/kit-copy-hashes.txt) must hold the bytes of every copied script.
+[ -f "$wt/scripts/kit-copy-hashes.sh" ] && { echo "release-check: kit-copy-hashes: bash scripts/kit-copy-hashes.sh --check"; ( cd "$wt" && bash scripts/kit-copy-hashes.sh --check ) || { echo "release-check: RED at kit-copy-hashes" >&2; exit 1; }; }
 stage test_cmd "$test_cmd"
 if [ "$mode" = fast ]; then
   [ -n "$fast_cmd" ] || echo "release-check: no fast_cmd in the release: block; only test_cmd ran"
