@@ -171,6 +171,13 @@ checkout at once.
 Switch any time by asking Claude ("enforce worktrees", "make worktrees advised again"), or by
 editing `worktrees:` in `docs/orchestration/ORCHESTRATION.md`. It takes effect on the next edit.
 
+**Work folder: `.work/` (optional)** (saved as `work_layout: enforced` in the same `team:` block; default off). By default every
+session picks its own place for a work tree, an evidence folder and a log. With the key on, a project keeps all of it in ONE
+git-ignored folder, `.work/` in the main checkout: `trees/rows/<row>/<session>` for work trees, `rows/<row>/` for evidence and
+verdicts, `seat/`, `logs/` and `archive/`. Every script and skill asks `bash scripts/work-path.sh` where a place is. Adopt it with
+`bash <kit>/scripts/work-init.sh` run in the main checkout (a dry run first; `--apply` writes). It prints the key line, and no step
+writes the key: turning it on is yours. With the key off nothing changes. The team block and its keys: `templates/ORCHESTRATION.md`.
+
 **Git guard: on** (saved as `git_guard:` in the same `team:`
 block; kit-init sets it when it starts the team). Four git habits that
 are harmless alone damage other sessions' work in a shared repo:
@@ -194,7 +201,7 @@ Claude to). Sessions already running are skipped; `--dry-run` previews without o
 | Seat (Orca) | Siblings (Sib1, Sib2, …) |
 |---|---|
 | Talks to **you**. Give it tasks in plain language | Talk to the seat, not to you |
-| Turns tasks into board rows, each with a file "fence" | Build one row at a time in their **own git worktree** |
+| Turns tasks into board rows, each with a file "fence" | Build one row at a time in their **own git worktree** (`.work/trees/rows/<row>/<session>` when the work folder is on) |
 | Assigns rows so fences never overlap | Report at milestones: claimed → failing test → passing → done |
 | Picks a **different** sibling to verify each finished row | Verify each other's rows when asked (never their own) |
 | Merges rows onto main **one at a time**, runs the gate | Never merge to main, never deploy |

@@ -10,7 +10,7 @@ The seat owns the rider list, the order and every ruling. The assembler merges, 
 | name | meaning |
 |---|---|
 | `W` | the train worktree the seat names (never the shared checkout) |
-| `S` | your evidence dir: ORCHESTRATION.md → `evidence dir:` (default `~/.orcastration-kit/scratch/<YYYY>/<Month>/<row>/`), never `/tmp` (a reboot wipes it) |
+| `S` | your evidence dir: ORCHESTRATION.md → `evidence dir:` (default `~/.orcastration-kit/scratch/<YYYY>/<Month>/<row>/`; with `work_layout: enforced` and no own `evidence dir:` line: `bash scripts/work-path.sh row <row>` (`.work/rows/<row>/`)), never `/tmp` (a reboot wipes it) |
 | `H` | this skill's base directory (printed above this text when the skill loads): `trial.sh`, `cptrial.sh`, `gsum.sh` live there |
 | gate | ORCHESTRATION.md → Gate `command`, run through the throttle (`bash scripts/gate-throttle.sh <command>`) |
 

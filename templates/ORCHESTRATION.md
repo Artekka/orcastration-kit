@@ -105,7 +105,7 @@ board path:     docs/orchestration/AGENT_BOARD.md
 archive dir:    docs/orchestration/archive/   (BOARD_ARCHIVE_<YYYY-MM-DD>.md; archive past ~60 KB)
 tag scheme:     <Name> [<ref>]  — Name = the terminal's `claude --name`, ref = from ListAgents
 context marks:  1M window: self-report ~350K, hand over by ~400K · 200K window: ~120K / ~150K
-evidence dir:   ~/.orcastration-kit/scratch/<YYYY>/<Month>/<row>/   (probe scripts, gate/run logs, READ evidence, mutant outputs)
+evidence dir:   ~/.orcastration-kit/scratch/<YYYY>/<Month>/<row>/   (probe scripts, gate/run logs, READ evidence, mutant outputs; with `work_layout: enforced` this default is the project's `.work/rows/<row>/`, from `bash scripts/work-path.sh row <row>`)
 questions:      blocking   (blocking | non-blocking — see the orchestrate skill §11)
                 measure: python3 scripts/ctx-fill.py <uuid> --window 1m|200k   (never bytes ÷ 4)
 start team:     bash scripts/start-team.sh [--dry-run] [--siblings N]   (skips names already running)
@@ -121,6 +121,14 @@ the `team:` line unindented and the keys indented. `permission_mode` is one of `
 blocks it) or `enforced` (the kit's PreToolUse hook blocks file edits in the main checkout, except
 `docs/orchestration/**`, the log and the status doc — needs the `.kit-hooks` marker). Keep
 `advised` if your workflow deliberately shares one tree or file between agents.
+`work_layout` is `off` or `enforced` (default `off`: every place is where it was, byte for byte). With `enforced` the project keeps its
+own work in ONE git-ignored folder, `.work/` in the main checkout (`work_root: <folder>` moves it: relative to the project root, or
+absolute): `trees/rows/<row>/<session>` for work trees, `rows/<row>/` for evidence and verdicts (the evidence dir), `seat/<ref>`,
+`logs/<date>` and `archive/<yyyy-mm>`. Every script and skill asks `bash scripts/work-path.sh` where a place is, so no text types a path.
+With `worktrees: enforced` and `safety_guards: on` the hooks refuse a new work tree or a new file outside the folder (the escape for a
+tree is `ALLOW_WORK_LAYOUT=1`). `bash <kit>/scripts/work-init.sh` adopts the layout in one step (a dry run unless `--apply`) and prints
+the key line; no step writes the key: turning it on is the owner's act. `work_engine_ignore: <file>, <file>` names more engine-ignore
+files for the folder (a Godot project always gets `.work/.gdignore`).
 `git_guard` is `off` or `on`. With `on` (and the `.kit-hooks` marker) the kit's PreToolUse Bash
 hook blocks `git stash` (except `list`/`show`), `git add -A`/`--all`/`.`/`-u` without paths,
 `git commit -a`/`--all` and `git pull --rebase`, telling Claude the safe alternative. Default:
@@ -193,6 +201,8 @@ team:
   git_guard:        off
   ctx_guard:        off
   safety_guards:    off
+  # work_layout:    enforced   # optional: the project's own work in one ignored folder, .work/ (see `work_layout` above; default off)
+  # work_root:      .work       # optional: that folder (default .work in the main checkout)
   context_window:   1m
   # context_marks:   500k/600k    # optional: report / handover on a 1M window (default 350k/400k)
   # rebuildable_dirs: .godot, .import   # optional: cache folders a worktree may lose (default none)
@@ -209,7 +219,7 @@ team:
 
 `evidence dir`: every scratch file a session makes (probes, logs it will quote, a verifier's evidence)
 goes here, never under `/tmp` or a per-session temp dir: a reboot or a crashed VM wipes `/tmp`, and with
-it the evidence a verdict rests on. Quote the path in reports so the next reader can open it.
+it the evidence a verdict rests on. Quote the path in reports so the next reader can open it. With `work_layout: enforced`, an `evidence dir:` line that is missing or is the kit default above means the project's `.work/rows/<row>/`; any other value wins.
 `questions` is how the seat asks the human: `blocking` (the prompt waits for the answer; most people
 prefer it) or `non-blocking` (for a human who steps away: text + a push notification, work that does not
 depend on the answer keeps moving).

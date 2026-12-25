@@ -5,6 +5,8 @@ Claude sessions built in isolated git worktrees. Nine rows shipped across **two 
 trains**, two rows were killed on evidence, a live production data bug was found and fixed,
 and a test suite that had been red for **37 days** was discovered.
 
+> Where the worktrees live: in this session each builder picked its own folder; with `work_layout: enforced` they sit under `.work/trees/rows/<row>/<session>` and a row's evidence under `.work/rows/<row>/` (see `docs/GETTING-STARTED.md`).
+
 Names are the kit's: the seat is the orchestrator, `Sib1/2/3` are builders, row IDs carry the
 seat's per-session prefix (`ORCE-*`). Nothing here is hypothetical — the failures are the
 point, and most of them are the seat's.

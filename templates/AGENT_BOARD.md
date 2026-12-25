@@ -27,7 +27,7 @@ grep -n '<ROW-ID>' docs/orchestration/archive/BOARD_ARCHIVE_*.md | cut -c1-200
 | Rule | Why |
 |---|---|
 | **Refresh, then claim by a PUSHED board edit** — `git fetch origin && git rebase origin/main` (never `git pull --rebase`). | Sessions share `.git/FETCH_HEAD`; an unpushed claim is invisible. |
-| **Every session works in its own git worktree** — the main thread too. | Shared-tree edits get swept into a sibling's commit. |
+| **Every session works in its own git worktree** — the main thread too (with `work_layout: enforced`: `.work/trees/rows/<row>/<session>`). | Shared-tree edits get swept into a sibling's commit. |
 | **Never `git add -A` / `.` / `commit -a`; never `git stash`.** | Wildcards annex siblings' WIP; stash refs are shared across worktrees. |
 | **Board writes: HEAD guard → `git diff HEAD --quiet` → `git add <board> && git commit` as ONE command → push.** | The shared index lets a sibling's staged hunk ride your commit. |
 | **New rows use YOUR session prefix** (`<tag>-1`, `<tag>-2`) — never highest-id + 1. | A read-then-write counter with no lock collides silently. |

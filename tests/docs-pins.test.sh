@@ -243,7 +243,7 @@ pin "C17: mutants are handed over as texts" $RD 'mutants are handed over as text
 pin "C16: a closed builder folder closes the raw data" $BT2 'a closed builder folder also closes the raw data'
 pin "C16: a row that records data is read by open question cards" $BT2 '"needs no answer" is wrong for a row that records data'
 pin "C16: size the row again after the first count" $BT2 'size the row again after the first count'
-# ORCA340-2436: the .work/ layout texts (piece 6 B). Each pin names the text a project reads; the key-off words above stay pinned too.
+# The .work/ layout texts (piece 6 B of the work folder line). Each pin names the text a project reads; the key-off words above stay pinned too.
 pin "2436 overlay: evidence default names .work/rows with the key on" $T "with \`work_layout: enforced\` this default is the project's \`.work/rows/<row>/\`"
 pin "2436 overlay: work_layout is documented" $T "\`work_layout\` is \`off\` or \`enforced\` (default \`off\`"
 pin "2436 overlay: work_root is documented" $T "\`work_root: <folder>\` moves it"
@@ -265,7 +265,7 @@ pin "2436 GETTING-STARTED: the key and the adoption command" $G "\`bash <kit>/sc
 pin "2436 GETTING-STARTED: builders place" $G "(\`.work/trees/rows/<row>/<session>\` when the work folder is on)"
 pin "2436 README: a work folder section" README.md "## The work folder (\`.work/\`, optional)"
 pin "2436 README: key off is today's behavior" README.md "default \`off\`: every place is where it was"
-pin "2436 HOW-IT-WORKS: the knob names the key" HOW-IT-WORKS.md "\`work_layout\` (\`off\` | \`enforced\`)"
+pin "2436 HOW-IT-WORKS: the knob names the key" HOW-IT-WORKS.md "\`work_layout\` (\`off\` | \`enforced\`:"
 pin "2436 EXAMPLE-SESSION: where the worktrees live" docs/EXAMPLE-SESSION.md "with \`work_layout: enforced\` they sit under \`.work/trees/rows/<row>/<session>\`"
 pin "2436 GLOSSARY: a Work folder entry" docs/GLOSSARY.md "| **Work folder** |"
 pin "2436 LESSONS: the lesson" docs/LESSONS.md "Give a project one folder for its own work"
