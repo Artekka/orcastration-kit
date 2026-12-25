@@ -13,7 +13,7 @@ use observatory_core::{ProjectSpec, Session};
 pub const ADA: &str = include_str!("../../../core/tests/fixtures/synthetic_session.jsonl");
 pub const ZOO: &str = include_str!("../../../core/tests/fixtures/synthetic_zoo.jsonl");
 pub const OBS_SLUG: &str = "-home-user-my-app";
-pub const WT_SLUG: &str = "-home-user-my-app-worktrees-v1-3";
+pub const WT_SLUG: &str = "-home-user-my-app-worktrees-feature-a";
 
 static N: AtomicU32 = AtomicU32::new(0);
 
@@ -85,7 +85,7 @@ pub fn lines(out: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// Synthetic lines (labelled: not from a real log).
+/// Synthetic lines (labeled: not from a real log).
 pub fn tool_use_line(uuid: &str, id: &str) -> String {
     format!(
         r#"{{"type":"assistant","uuid":"{uuid}","timestamp":"2026-11-23T20:00:00.000Z","message":{{"id":"m-{uuid}","content":[{{"type":"tool_use","id":"{id}","name":"Bash","input":{{"command":"ls"}}}}]}}}}"#

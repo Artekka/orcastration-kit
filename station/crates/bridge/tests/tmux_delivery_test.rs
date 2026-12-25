@@ -20,24 +20,37 @@ use observatory_bridge::tmux::{Pane, Terminal, Tmux};
 use observatory_core::wire::{Frame, Request, SendResult};
 
 const READER: &str = r#"
-import os, sys, termios, tty, time, select
+import os, re, sys, termios, tty, time, select
 out, ready = sys.argv[1], sys.argv[2]
 limit = float(sys.argv[3]) if len(sys.argv) > 3 else 20
 fd = 0
 tty.setraw(fd)
 # Draw Claude Code's idle input box: the bridge types only when it sees one on screen.
 rule = "\u2500" * 60
-box = "\r\n" + rule + "\r\n\u276f\u00a0\r\n" + rule + "\r\n  ? for shortcuts\r\n"
-os.write(1, box.encode())
+def draw(typed):
+    # Clear and redraw, as Claude Code does: what the box holds shows in its prompt row.
+    box = "\x1b[2J\x1b[H\r\n" + rule + "\r\n\u276f\u00a0" + typed + "\r\n" + rule + "\r\n  ? for shortcuts\r\n"
+    os.write(1, box.encode())
+draw("")
 os.write(1, b"\x1b[?2004h")  # ask for bracketed paste, as Claude Code does
 with open(ready, "w") as f:
     f.write(str(os.getpid()))
 buf = b""
+seen, chips = 0, 0
 deadline = time.time() + limit
 while time.time() < deadline:
     r, _, _ = select.select([fd], [], [], 0.1)
     if r:
         buf += os.read(fd, 65536)
+    # Stand in for Claude Code: a paste that is only .png paths shows one [Image #N] per path.
+    pastes = re.findall(rb"\x1b\[200~(.*?)\x1b\[201~", buf, re.S)
+    for p in pastes[seen:]:
+        lines = p.split(b"\n")
+        if all(l.startswith(b"/") and l.endswith(b".png") for l in lines):
+            for _ in lines:
+                chips += 1
+            draw("".join("[Image #%d] " % (n + 1) for n in range(chips)))
+    seen = len(pastes)
     if buf.endswith(b"\x1b[201~\r"):
         # Keep listening a little: a second Enter or paste would show up here.
         end = time.time() + 0.7
@@ -84,6 +97,12 @@ fn wait_for(p: &Path, secs: u64) -> bool {
 }
 
 fn deliver_through_bridge(name: &str, text: &str) -> Vec<u8> {
+    deliver_with_images(name, text, &[]).1
+}
+
+/// As [`deliver_through_bridge`], with pasted images (saved under the test's temp tree); also
+/// returns the paste folder.
+fn deliver_with_images(name: &str, text: &str, images: &[Vec<u8>]) -> (PathBuf, Vec<u8>) {
     let claude = claude_tree(name);
     let dir: PathBuf = claude.parent().unwrap().to_path_buf();
     let script = dir.join("reader.py");
@@ -126,11 +145,22 @@ fn deliver_through_bridge(name: &str, text: &str) -> Vec<u8> {
         socket: Some(sock.clone()),
         ..Tmux::default()
     };
-    let mut b = Bridge::new(cfg(0), claude, Vec::new()).with_terminal(tmux, liveness::parent_of);
+    let pd = observatory_bridge::paste_store::PasteDir::for_home(&dir).unwrap();
+    let paste = pd.path().to_path_buf();
+    let mut b = Bridge::new(cfg(0), claude, Vec::new())
+        .with_terminal(tmux, liveness::parent_of)
+        .with_paste_dir(pd);
     let req = Request::Send {
         id: 1,
         session_id: "sid-reader".into(),
         text: text.into(),
+        images: images
+            .iter()
+            .map(|i| {
+                use base64::Engine as _;
+                base64::engine::general_purpose::STANDARD.encode(i)
+            })
+            .collect(),
     };
     b.on_request_line(&req.to_line()).unwrap();
     let replies: Vec<Frame> = b
@@ -153,7 +183,7 @@ fn deliver_through_bridge(name: &str, text: &str) -> Vec<u8> {
         got.len(),
         got.escape_ascii()
     );
-    got
+    (paste, got)
 }
 
 fn expect(text: &str) -> Vec<u8> {
@@ -309,6 +339,7 @@ fn recycle_during(name: &str, at: &'static str) -> (SendResult, Vec<u8>) {
         id: 1,
         session_id: "sid-OLD".into(),
         text: "meant for the OLD session".into(),
+        images: Vec::new(),
     };
     b.on_request_line(&req.to_line()).unwrap();
     let out: Vec<Frame> = b
@@ -356,5 +387,50 @@ fn real_tmux_recycle_after_the_paste_is_uncertain_and_never_presses_enter() {
         !got.contains(&b'\r'),
         "an Enter reached the new agent: {}",
         got.escape_ascii()
+    );
+}
+
+/// Real tmux + capture-pane: the paths go in as one paste, the stand-in shows the chips, the
+/// bridge reads them off the screen, then the text, then ONE Enter.
+#[test]
+fn real_tmux_image_paths_then_text_then_enter() {
+    if !have("tmux") || !have("python3") {
+        println!("SKIPPED real_tmux delivery: tmux or python3 not installed");
+        return;
+    }
+    let mut a = observatory_core::wire::PNG_MAGIC.to_vec();
+    a.extend_from_slice(b"first");
+    let mut b = observatory_core::wire::PNG_MAGIC.to_vec();
+    b.extend_from_slice(b"second");
+    let (paste, got) = deliver_with_images("images", "what are these?", &[a.clone(), b.clone()]);
+    let mut saved: Vec<PathBuf> = fs::read_dir(&paste)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    assert_eq!(saved.len(), 2);
+    // The paths in the order they were pasted are the order of the images.
+    let text = String::from_utf8_lossy(&got).into_owned();
+    let first = text
+        .split("\x1b[201~")
+        .next()
+        .unwrap()
+        .trim_start_matches("\x1b[200~");
+    let order: Vec<PathBuf> = first.lines().map(PathBuf::from).collect();
+    saved.sort_by_key(|p| order.iter().position(|o| o == p));
+    assert_eq!(fs::read(&saved[0]).unwrap(), a);
+    assert_eq!(fs::read(&saved[1]).unwrap(), b);
+    let mut want = expect(
+        &order
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
+    want.pop(); // no Enter after the paths
+    want.extend_from_slice(&expect("what are these?"));
+    assert_eq!(
+        got.escape_ascii().to_string(),
+        want.escape_ascii().to_string()
     );
 }

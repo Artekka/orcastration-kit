@@ -90,6 +90,7 @@ fn scenario() -> (Vec<Session>, Vec<String>) {
         ItemKind::AssistantText {
             message_id: None,
             text: "## Plan\n\n- **Parser** goes to Bo".into(),
+            images: Vec::new(),
         },
     ));
     lead.status.activity = Activity::Working;
@@ -111,9 +112,7 @@ fn scenario() -> (Vec<Session>, Vec<String>) {
                         media_type: Some("image/png".into()),
                         path: None,
                     },
-                    ImageRef::File {
-                        path: "/home/user/shots/b.jpg".into(),
-                    },
+                    ImageRef::file("/home/user/shots/b.jpg"),
                 ],
             },
         ),
@@ -155,6 +154,8 @@ fn scenario() -> (Vec<Session>, Vec<String>) {
                     is_error: true,
                 }),
                 images: vec![],
+                more: Box::default(),
+                sent: None,
             }),
         ),
         item(
@@ -263,7 +264,8 @@ fn frame_stream_maps_to_the_expected_view_model() {
                 images: vec![]
             },
             ChatItem::Assistant {
-                markdown: "## Plan\n\n- **Parser** goes to Bo".into()
+                markdown: "## Plan\n\n- **Parser** goes to Bo".into(),
+                images: Vec::new()
             },
         ]
     );
@@ -316,6 +318,7 @@ fn frame_stream_maps_to_the_expected_view_model() {
                 output: Some("1 failed\n… (cut)".into()),
                 is_error: true,
                 images: vec![],
+                sent: None,
             },
             ChatItem::Notice {
                 summary: "Conversation compacted".into(),
@@ -354,6 +357,7 @@ fn gone_dims_and_patch_updates_in_place() {
         ItemKind::AssistantText {
             message_id: None,
             text: "done".into(),
+            images: Vec::new(),
         },
     ));
     let last = ada.items.len() - 1;
@@ -382,7 +386,8 @@ fn gone_dims_and_patch_updates_in_place() {
     assert_eq!(
         items[7],
         ChatItem::Assistant {
-            markdown: "done".into()
+            markdown: "done".into(),
+            images: Vec::new()
         }
     );
 
@@ -1092,6 +1097,58 @@ fn images_use_their_own_sessions_log_and_the_hello_distro() {
     );
 }
 
+/// A long session (still running) and a short stray of the same name that started and
+/// ended inside it. The agent's chat must END with the long session's newest item, and the
+/// prompt still targets the long session.
+fn long_and_stray(stray_live: Liveness, long_live: Liveness) -> (Session, Session) {
+    let text = |t: &str| ItemKind::AssistantText {
+        message_id: None,
+        text: t.into(),
+        images: vec![],
+    };
+    let mut long = session("long-session", Some("Ada"), 300, 1);
+    long.items = vec![item(300, text("long first")), item(1, text("long newest"))];
+    long.status.liveness = long_live;
+    long.status.tmux = true;
+    let mut stray = session("stray-session", Some("Ada"), 150, 149);
+    stray.items = vec![item(150, text("stray"))];
+    stray.status.liveness = stray_live;
+    (long, stray)
+}
+
+fn assistant_texts(items: &[ChatItem]) -> Vec<String> {
+    items
+        .iter()
+        .map(|i| match i {
+            ChatItem::Assistant { markdown, .. } => markdown.clone(),
+            ChatItem::Restart { .. } => "|restart|".into(),
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn a_stray_session_inside_a_long_one_never_ends_the_chat() {
+    let (long, stray) = long_and_stray(Liveness::Gone, Liveness::Running);
+    for order in [[&long, &stray], [&stray, &long]] {
+        let lines = vec![hello(), full("my-app", order[0]), full("my-app", order[1])];
+        let (sh, _) = feed(&lines);
+        let g = sh.lock().unwrap();
+        let vm = g.state.view_model(&Seats::default(), NOW, utc_offset);
+        let agent = &vm.projects[0].agents[0];
+        assert_eq!(
+            assistant_texts(&agent.items),
+            ["stray", "|restart|", "long first", "long newest"]
+        );
+        assert_eq!(
+            agent.target,
+            observatory_app::model::Target::Tmux {
+                session_id: "long-session".into()
+            }
+        );
+    }
+}
+
 /// Ruling: File refs of a Bash call are hide-if-missing; a Read's are not.
 #[test]
 fn bash_file_refs_are_hidden_when_missing_read_refs_are_not() {
@@ -1105,9 +1162,9 @@ fn bash_file_refs_are_hidden_when_missing_read_refs_are_not() {
             input: String::new(),
             input_truncated: false,
             result: None,
-            images: vec![ImageRef::File {
-                path: "/x/a.png".into(),
-            }],
+            images: vec![ImageRef::file("/x/a.png")],
+            more: Box::default(),
+            sent: None,
         })
     };
     let hide = |name: &str| match map_item(call(name), &PathCtx::default()) {
@@ -1116,6 +1173,141 @@ fn bash_file_refs_are_hidden_when_missing_read_refs_are_not() {
     };
     assert!(hide("Bash"));
     assert!(!hide("Read") && !hide("Write") && !hide("Edit"));
+}
+
+#[test]
+fn send_user_file_maps_caption_and_names_and_never_hides_a_missing_picture() {
+    use observatory_app::live::{PathCtx, map_item};
+    use observatory_app::model::Sent;
+    let call = ItemKind::ToolCall(ToolCall {
+        id: "s".into(),
+        name: "SendUserFile".into(),
+        message_id: None,
+        summary: "Sent 2 files".into(),
+        input: String::new(),
+        input_truncated: false,
+        result: None,
+        images: vec![ImageRef::file("/x/gone.png")],
+        more: Box::default(),
+        sent: Some(Box::new(observatory_core::SentFiles {
+            caption: Some("a caption".into()),
+            others: vec!["/x/notes.md".into()],
+        })),
+    });
+    match map_item(call, &PathCtx::default()) {
+        ChatItem::ToolCall { images, sent, .. } => {
+            assert!(!images[0].hide_if_missing);
+            assert_eq!(
+                sent,
+                Some(Sent {
+                    caption: Some("a caption".into()),
+                    others: vec!["/x/notes.md".into()],
+                })
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn reply_pictures_are_hidden_when_missing_and_wsl_paths_of_any_distro_name_resolve() {
+    use observatory_app::live::{PathCtx, map_item};
+    use observatory_app::model::ImageSrc;
+    let file = |p: &str| ImageRef::file(p);
+    let reply = ItemKind::AssistantText {
+        message_id: None,
+        text: "pictures".into(),
+        images: vec![
+            file("/home/user/a.png"),
+            file(r"\\wsl.localhost\Ubuntu\home\user\b.png"),
+            file(r"\\wsl$\Other\home\user\c.png"),
+        ],
+    };
+    let ctx = PathCtx {
+        log_path: None,
+        distro: Some("Debian-12"),
+        windows: false,
+    };
+    let ChatItem::Assistant { images, .. } = map_item(reply, &ctx) else {
+        panic!("not a reply")
+    };
+    assert!(images.iter().all(|i| i.hide_if_missing));
+    let srcs: Vec<_> = images.iter().map(|i| i.src.clone()).collect();
+    assert_eq!(srcs[0], ImageSrc::File("/home/user/a.png".into()));
+    assert_eq!(
+        srcs[1],
+        ImageSrc::File("/home/user/b.png".into()),
+        "a distro name other than the bridge's: still the Linux path it names"
+    );
+    assert_eq!(srcs[2], ImageSrc::File("/home/user/c.png".into()));
+    assert_eq!(images[1].name, "b.png");
+}
+
+/// Path, time, caption and sent-file flag of one Sent tab entry.
+type SentRow<'a> = (Option<&'a str>, Option<i64>, Option<&'a str>, bool);
+
+/// The Sent tab's list, built from a thread: newest first, one entry per file, and a file a
+/// `SendUserFile` call sent keeps that call's caption when a later reply names it again.
+#[test]
+fn a_thread_maps_to_sent_pictures_newest_first_one_per_file() {
+    let file = |p: &str| ImageRef::file(p);
+    let send = ItemKind::ToolCall(ToolCall {
+        id: "s".into(),
+        name: "SendUserFile".into(),
+        message_id: None,
+        summary: "Sent 2 files".into(),
+        input: String::new(),
+        input_truncated: false,
+        result: None,
+        images: vec![file("/x/a.png"), file("/x/shared.png")],
+        sent: Some(Box::new(observatory_core::SentFiles {
+            caption: Some("first send".into()),
+            others: vec![],
+        })),
+        more: Default::default(),
+    });
+    let reply = |text: &str, path: &str| ItemKind::AssistantText {
+        message_id: None,
+        text: text.into(),
+        images: vec![file(path)],
+    };
+    let mut ada = session("ada-1", Some("Ada"), 40, 10);
+    ada.items = vec![
+        item(30, send),
+        item(20, reply("Here is b", "/x/b.png")),
+        item(10, reply("The shared one again", "/x/shared.png")),
+    ];
+    let lines = vec![hello(), full("my-app", &ada)];
+    let (sh, _) = feed(&lines);
+    let g = sh.lock().unwrap();
+    let vm = g.state.view_model(&Seats::default(), NOW, utc_offset);
+    let agent = vm.projects[0]
+        .agents
+        .iter()
+        .find(|a| a.name == "Ada")
+        .expect("Ada mapped");
+    let got: Vec<SentRow> = agent
+        .sent
+        .iter()
+        .map(|p| {
+            (
+                p.image.path.as_deref(),
+                p.time,
+                p.caption.as_deref(),
+                p.sent_file,
+            )
+        })
+        .collect();
+    let at = |min_ago: i64| Some(NOW - min_ago * 60);
+    assert_eq!(
+        got,
+        vec![
+            (Some("/x/shared.png"), at(10), Some("first send"), true),
+            (Some("/x/b.png"), at(20), Some("Here is b"), false),
+            (Some("/x/a.png"), at(30), Some("first send"), true),
+        ],
+        "newest first, one entry per file, the send's caption kept"
+    );
 }
 
 /// A live update that inserts a project before the one whose Visuals are shown keeps
@@ -1154,7 +1346,7 @@ fn visuals_follow_the_project_by_name_across_live_updates() {
 }
 
 /// A home-folder session (synthetic fixture, no agent name or title) is its own group,
-/// after the configured projects, labelled by its first human line, with its page; no gallery.
+/// after the configured projects, labeled by its first human line, with its page; no gallery.
 #[test]
 fn home_folder_session_is_its_own_group_named_by_its_first_line() {
     const HOME: &str = include_str!("../../core/tests/fixtures/synthetic_home.jsonl");
@@ -1219,4 +1411,110 @@ fn an_unconfigured_bridge_shows_where_the_config_goes_and_the_kit_seat() {
     );
     let h = harness(ObservatoryApp::new(vm, Clock::Fixed(NOW)), Theme::Dark);
     h.get_by_label(note);
+}
+
+/// A picture behind a Linux symlink. The bridge sends `real` (links resolved); the app
+/// READS `real` and SHOWS the written `path` (name, caption path, gallery folder). Here the
+/// written path names no file at all (as Windows sees a linked folder through the share), so a
+/// read that used it would fail. Synthetic files.
+#[test]
+fn a_linked_picture_reads_the_real_path_and_shows_the_written_one() {
+    use observatory_app::images::read_bytes;
+    use observatory_app::live::{PathCtx, map_gallery, map_item};
+    use observatory_core::wire::GalleryItem;
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("tmp-symlink-app-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let real = dir.join("O.png").display().to_string();
+    std::fs::write(&real, b"picture bytes").unwrap();
+    let written = dir.join("link/run/O.png").display().to_string();
+    assert!(
+        !std::path::Path::new(&written).exists(),
+        "non-vacuity: the written path cannot be read"
+    );
+    let linked = ImageRef::File {
+        path: written.clone(),
+        real: Some(real.clone()),
+    };
+    let reply = ItemKind::AssistantText {
+        message_id: None,
+        text: "made it".into(),
+        images: vec![linked.clone(), ImageRef::file(written.clone())],
+    };
+    let ChatItem::Assistant { images, .. } = map_item(reply, &PathCtx::default()) else {
+        panic!("not a reply")
+    };
+    assert_eq!(images[0].src, ImageSrc::File(real.clone()));
+    assert_eq!(read_bytes(&images[0].src).unwrap(), b"picture bytes");
+    assert_eq!(images[0].name, "O.png");
+    assert_eq!(images[0].path.as_deref(), Some(written.as_str()));
+    assert!(
+        images[0].hide_if_missing,
+        "reply-text pictures still hide when missing"
+    );
+    assert!(
+        read_bytes(&images[1].src).is_err(),
+        "without `real`: the written path, unreadable"
+    );
+
+    // On Windows the real Linux path goes through the share; labels keep the written path.
+    let win = PathCtx {
+        log_path: None,
+        distro: Some("Debian-12"),
+        windows: true,
+    };
+    let ChatItem::Assistant { images, .. } = map_item(
+        ItemKind::AssistantText {
+            message_id: None,
+            text: String::new(),
+            images: vec![ImageRef::File {
+                path: "/home/u/link/A.png".into(),
+                real: Some("/data/store/A.png".into()),
+            }],
+        },
+        &win,
+    ) else {
+        panic!("not a reply")
+    };
+    assert_eq!(
+        images[0].src,
+        ImageSrc::File(r"\\wsl.localhost\Debian-12\data\store\A.png".into())
+    );
+    assert_eq!(images[0].path.as_deref(), Some("/home/u/link/A.png"));
+
+    // A sent file (SendUserFile) and a gallery item the same way.
+    let sent = ItemKind::ToolCall(ToolCall {
+        id: "s".into(),
+        name: "SendUserFile".into(),
+        message_id: None,
+        summary: "Sent 1 file".into(),
+        input: String::new(),
+        input_truncated: false,
+        result: None,
+        images: vec![linked],
+        more: Box::default(),
+        sent: Some(Box::default()),
+    });
+    let ChatItem::ToolCall { images, .. } = map_item(sent, &PathCtx::default()) else {
+        panic!("not a call")
+    };
+    assert_eq!(images[0].src, ImageSrc::File(real.clone()));
+    assert_eq!(images[0].path.as_deref(), Some(written.as_str()));
+    let g = map_gallery(
+        1,
+        &[GalleryItem {
+            path: written.clone(),
+            real: Some(real.clone()),
+            mtime_ms: 1_000,
+            size: 13,
+        }],
+        None,
+        false,
+    );
+    assert_eq!(g.items[0].image.src, ImageSrc::File(real));
+    assert_eq!(g.items[0].image.path.as_deref(), Some(written.as_str()));
+    assert_eq!(
+        g.items[0].folder,
+        dir.join("link/run").display().to_string()
+    );
 }

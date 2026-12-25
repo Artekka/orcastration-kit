@@ -16,7 +16,7 @@ use observatory_core::wire::{Frame, GALLERY_MAX, GalleryItem};
 
 fn root(name: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("v1-8")
+        .join("tmp-gallery")
         .join(name);
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();

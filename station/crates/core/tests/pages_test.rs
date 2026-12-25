@@ -24,7 +24,7 @@ fn page(url: &str, title: &str, ts: &str, versions: u32, deleted: bool) -> Page 
 fn expected() -> Vec<Page> {
     vec![
         // Published twice from the same file: one entry, the result's "Version 2", the later time,
-        // the file's base name without ".html" (seat ruling). One of its ASSETS was deleted
+        // the file's base name without ".html". One of its ASSETS was deleted
         // (`delete` with `path`): the page itself is not.
         page(
             "https://claude.ai/artifact/Pg7Vw2Lk9Qs4Xe1Rt8Yh3n",
@@ -121,8 +121,8 @@ fn pages_travel_in_frames_line_by_line() {
     }
     assert_eq!(app.unwrap().pages, expected());
     assert_eq!(
-        PROTOCOL, 6,
-        "the frame shape changed (3: pages, 4: gallery, 5: typing, 6: hello seats/note): protocol bumped"
+        PROTOCOL, 18,
+        "the frame shape changed (3: pages, 4: gallery, 5: typing, 6: hello seats/note, 7: send images, 8: relaunch, 9: background, 10: answer questions, 11: question sets, 12: permission prompts, 13: sent files, 14: reply picture paths, 15: 3D models in the image lists, 16: real paths behind symlinks, 17: perf request and frame, 18: a question's pictures): protocol bumped"
     );
 }
 

@@ -9,7 +9,10 @@
 
 pub mod lines;
 pub mod pages;
+pub mod perf;
 pub mod project;
+pub mod question;
+pub mod question_pictures;
 pub mod record;
 pub mod session;
 pub mod thread;
@@ -18,6 +21,8 @@ pub mod wire;
 
 pub use pages::Page;
 pub use project::{ProjectSpec, project_for_slug, slugify};
-pub use session::{Activity, ChatItem, ImageRef, ItemKind, Liveness, NoticeKind, Session, Status};
+pub use session::{
+    Activity, ChatItem, ImageRef, ItemKind, Liveness, NoticeKind, SentFiles, Session, Status,
+};
 pub use thread::{Thread, ThreadEntry, ThreadKey, build_threads};
 pub use wire::{Frame, Request, SendResult};

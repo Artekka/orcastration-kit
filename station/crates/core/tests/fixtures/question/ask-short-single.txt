@@ -1,0 +1,14 @@
+Synthetic header line (fixture trimmed: the real screen's top held the throwaway's prompt).
+❯ 1. a prompt echo that looks like a row
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mAsk [0m[38;5;248m· [39mFruit
+
+  Which fruit goes in the picnic basket?
+  [38;5;153m❯ [38;5;248m1. [38;5;153mApple
+[39m       [38;5;248mCrisp.
+  ↓ 2. [39mBanana
+       [38;5;248mSoft.
+  +3 more options
+  ↑/↓ to navigate · enter to select · esc to cancel
+[38;5;244m─────────────────────────────────────────────────────────────────────────────────── demo-picker-w3 ─

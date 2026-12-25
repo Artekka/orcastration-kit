@@ -12,6 +12,8 @@ pub enum Status {
     Working,
     /// Turn finished, waiting for input.
     Idle,
+    /// Turn finished, but a background command it started is still running (registry `shell`).
+    Background,
     /// Blocked on the human (permission prompt, question).
     NeedsYou,
     /// Not running. Rendered dimmed, never as an error.
@@ -23,6 +25,7 @@ impl Status {
         match self {
             Status::Working => "working",
             Status::Idle => "idle",
+            Status::Background => "background task",
             Status::NeedsYou => "needs you",
             Status::Gone => "gone",
         }
@@ -49,10 +52,14 @@ impl Role {
 pub enum ChatItem {
     /// Typed by the human. Right-aligned bubble; pasted images as thumbnails under it.
     User { text: String, images: Vec<Image> },
-    /// Sent by another agent (arrives in the log as user-role text). Left-aligned labelled card.
+    /// Sent by another agent (arrives in the log as user-role text). Left-aligned labeled card.
     AgentMessage { from: String, body: String },
-    /// The agent's reply, Markdown.
-    Assistant { markdown: String },
+    /// The agent's reply, Markdown; thumbnails under it for the picture files it names by full
+    /// path (hidden when missing).
+    Assistant {
+        markdown: String,
+        images: Vec<Image>,
+    },
     /// Hidden unless the "Show thinking" toggle is on.
     Thinking { text: String },
     /// One tool call, folded to `summary` (e.g. "Read docs/BRIEF.md").
@@ -63,12 +70,37 @@ pub enum ChatItem {
         is_error: bool,
         /// Thumbnails under the card: what the result showed, else the image files it names.
         images: Vec<Image>,
+        /// Files an agent sent the human (`SendUserFile`): caption above the thumbnails, other
+        /// files as name lines, all visible without unfolding the call.
+        sent: Option<Sent>,
     },
     /// A new session with the same agent name started. `at_label` is preformatted local time.
     Restart { at_label: String },
     /// A system-ish line (task notification, compaction, command output, interrupt): a dim
     /// one-line `summary`, click to expand `body` when there is one.
     Notice { summary: String, body: String },
+}
+
+/// A picture an agent gave the human, for the panel's Sent tab.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SentPicture {
+    /// The same reference the chat shows (a reply's picture is hidden when missing; a sent one
+    /// shows "image unavailable").
+    pub image: Image,
+    /// Unix seconds of the chat item it came from.
+    pub time: Option<i64>,
+    /// The `SendUserFile` caption, else the reply's first line.
+    pub caption: Option<String>,
+    /// Sent with `SendUserFile` (not only named in a reply).
+    pub sent_file: bool,
+}
+
+/// What a `SendUserFile` call sent, besides its pictures (those are the call's `images`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sent {
+    pub caption: Option<String>,
+    /// Non-image files, as the agent named them (absolute WSL paths).
+    pub others: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,8 +117,26 @@ pub struct Agent {
     pub items: Vec<ChatItem>,
     /// claude.ai pages this agent published, newest first.
     pub pages: Vec<crate::pages::Page>,
+    /// Pictures this agent gave the human (sent with `SendUserFile` or named by full path in a
+    /// reply), one per file, newest first: the panel's Sent tab.
+    pub sent: Vec<SentPicture>,
     /// Where the prompt box would send. A hint: the bridge re-checks at send time.
     pub target: Target,
+    /// The question its terminal shows, from the session the prompt box targets. A
+    /// hint: the bridge re-checks the screen at Submit and before every key.
+    pub question: Option<observatory_core::question::Question>,
+    /// The pictures that question is about (see
+    /// [`observatory_core::question_pictures`]), in the order the agent showed them. Empty
+    /// without a question.
+    pub question_pictures: Vec<QuestionPicture>,
+}
+
+/// One picture of an open question.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QuestionPicture {
+    pub image: Image,
+    /// The folder call it came from (`None`: shown explicitly): decides the collapsed row.
+    pub folder: Option<usize>,
 }
 
 /// Whether the human can type to an agent from here.
@@ -259,7 +309,10 @@ mod tests {
             turn_started: None,
             items: vec![],
             pages: vec![],
+            sent: vec![],
             target: Target::default(),
+            question: None,
+            question_pictures: Vec::new(),
         }
     }
 

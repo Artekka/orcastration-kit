@@ -10,11 +10,12 @@ use egui::{Key, Modifiers, Theme, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use observatory_app::bridge::{Conn, Launch, LiveSource, Repaint, pump};
-use observatory_app::live::{LiveState, Seats, target_of, utc_offset};
+use observatory_app::live::{LiveState, Seats, map_status, target_of, utc_offset};
 use observatory_app::model::{Agent, Role, Status, Target};
 use observatory_app::prompt::{
     self, BUSY_NOTE, DEMO_NOTE, LOST_NOTE, UNCERTAIN_NOTE, availability,
 };
+use observatory_app::style::status_color;
 use observatory_app::{Clock, ObservatoryApp};
 use observatory_core::session::SessionMeta;
 use observatory_core::wire::{PROTOCOL, Request, SendResult};
@@ -164,7 +165,10 @@ fn agent(name: &str, status: Status, target: Target) -> Agent {
         turn_started: None,
         items: vec![],
         pages: vec![],
+        sent: vec![],
         target,
+        question: None,
+        question_pictures: Vec::new(),
     }
 }
 
@@ -280,6 +284,187 @@ fn the_model_carries_the_target_from_the_frames() {
     );
 }
 
+// ------------------------------------------------------------------ status of a restarted agent
+
+/// The agent named `name` in the model built from these sessions' frames.
+fn agent_from(sessions: &[Session], name: &str) -> Agent {
+    let mut st = LiveState::default();
+    st.apply_line(&hello());
+    for s in sessions {
+        st.apply_line(&full(s));
+    }
+    let vm = st.view_model(&Seats::parse(""), NOW, utc_offset);
+    vm.projects[0]
+        .agents
+        .iter()
+        .find(|a| a.name == name)
+        .unwrap_or_else(|| panic!("no agent {name} in the model"))
+        .clone()
+}
+
+/// Ada's sessions: an older one alive in tmux, and a newer one (same name) that already exited.
+fn live_old_gone_new() -> (Session, Session) {
+    let mut old = session("sid-old", "Ada", 60, true);
+    old.meta.model = Some("claude-opus-5-5".into());
+    old.meta.permission_mode = Some("auto".into());
+    let mut new = session("sid-new", "Ada", 1, true);
+    new.meta.model = Some("claude-sonnet-5-5".into());
+    new.meta.permission_mode = Some("default".into());
+    new.status.liveness = Liveness::Gone;
+    (old, new)
+}
+
+#[test]
+fn a_live_agent_is_not_gone_when_a_newer_session_of_it_exited() {
+    let (old, new) = live_old_gone_new();
+    let a = agent_from(&[old, new], "Ada");
+    assert_eq!(a.status, Status::Idle, "the live session's status shows");
+    assert_eq!(
+        a.target,
+        Target::Tmux {
+            session_id: "sid-old".into()
+        }
+    );
+    assert_eq!(a.model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(a.permission_mode.as_deref(), Some("auto"));
+    assert_eq!(
+        availability(Some(&Conn::Live), &a),
+        Ok("sid-old".into()),
+        "the box is on and sends to the live session"
+    );
+}
+
+#[test]
+fn an_older_live_session_that_needs_you_shows_needs_you() {
+    let (mut old, new) = live_old_gone_new();
+    old.status.liveness = Liveness::NeedsYou;
+    let a = agent_from(&[old, new], "Ada");
+    assert_eq!(a.status, Status::NeedsYou);
+}
+
+#[test]
+fn all_gone_is_gone_and_a_live_newest_session_still_decides() {
+    let (mut old, new) = live_old_gone_new();
+    old.status.liveness = Liveness::Gone;
+    let a = agent_from(&[old, new], "Ada");
+    assert_eq!(a.status, Status::Gone, "every session gone: gone");
+    assert_eq!(
+        a.model.as_deref(),
+        Some("claude-sonnet-5-5"),
+        "all gone: the newest session's model, as before"
+    );
+    assert_eq!(
+        availability(Some(&Conn::Live), &a),
+        Err("Ada has no live session.".into())
+    );
+
+    // Both live: the newest one decides (status, model, turn start, target), as before.
+    let (old, mut new) = live_old_gone_new();
+    new.status.liveness = Liveness::Running;
+    new.status.activity = Activity::Working;
+    new.status.working_since_ms = Some((NOW - 30) * 1000);
+    let a = agent_from(&[old, new], "Ada");
+    assert_eq!(a.status, Status::Working);
+    assert_eq!(a.model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(a.permission_mode.as_deref(), Some("default"));
+    assert_eq!(a.turn_started, Some(NOW - 30));
+    assert_eq!(
+        a.target,
+        Target::Tmux {
+            session_id: "sid-new".into()
+        }
+    );
+}
+
+// ------------------------------------------------------------------ background task
+
+/// Ada, live in tmux, turn over, with a background command running (registry `shell`).
+fn background_ada() -> Session {
+    let mut s = session("sid-ada", "Ada", 1, true);
+    s.status.background = true;
+    s
+}
+
+#[test]
+fn registry_shell_shows_background_task_not_idle() {
+    let a = agent_from(&[background_ada()], "Ada");
+    assert_eq!(a.status, Status::Background);
+    assert_eq!(a.status.label(), "background task");
+    assert_eq!(
+        availability(Some(&Conn::Live), &a),
+        Ok("sid-ada".into()),
+        "a background task does not lock the box"
+    );
+}
+
+#[test]
+fn background_never_hides_working_needs_you_or_gone() {
+    let mut st = background_ada().status;
+    assert_eq!(map_status(&st), Status::Background);
+    st.activity = Activity::Working;
+    assert_eq!(map_status(&st), Status::Working, "the log's open turn wins");
+    st.activity = Activity::Idle;
+    st.liveness = Liveness::NeedsYou;
+    assert_eq!(map_status(&st), Status::NeedsYou);
+    st.liveness = Liveness::Gone;
+    assert_eq!(map_status(&st), Status::Gone);
+    st.liveness = Liveness::Running;
+    st.background = false;
+    assert_eq!(map_status(&st), Status::Idle, "no background command: idle");
+}
+
+#[test]
+fn background_shows_through_the_newest_live_session() {
+    // The rule: an older live session speaks for the thread when a newer one exited.
+    let old = background_ada();
+    let mut new = session("sid-new", "Ada", 0, true);
+    new.meta.first_activity_ms = Some((NOW - 10) * 1000);
+    new.status.liveness = Liveness::Gone;
+    let a = agent_from(&[old, new], "Ada");
+    assert_eq!(a.status, Status::Background);
+}
+
+#[test]
+fn background_task_has_its_own_color() {
+    for theme in [Theme::Dark, Theme::Light] {
+        let bg = status_color(Status::Background, theme);
+        for other in [
+            Status::Working,
+            Status::Idle,
+            Status::NeedsYou,
+            Status::Gone,
+        ] {
+            assert_ne!(bg, status_color(other, theme), "{other:?} {theme:?}");
+            assert_ne!(Status::Background.label(), other.label());
+        }
+    }
+}
+
+#[test]
+fn a_background_agent_shows_it_in_the_row_and_header_and_still_sends() {
+    let src = LiveSource::idle(Launch::for_platform(None), noop());
+    feed(&src, &[hello(), full(&background_ada())]);
+    let sink = Sink::default();
+    src.attach_input(sink.clone());
+    let app = ObservatoryApp::live(src, Seats::parse(""), utc_offset, Clock::Fixed(NOW));
+    let mut h = harness(app);
+    h.get_by_label("Ada, sibling, background task, 1m");
+    select(&mut h, "Ada");
+    h.get_by_label("background task");
+    type_into_box(&mut h, "status?");
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(
+        sink.requests(),
+        vec![Request::Send {
+            id: 1,
+            session_id: "sid-ada".into(),
+            text: "status?".into(),
+            images: Vec::new()
+        }]
+    );
+}
+
 // ------------------------------------------------------------------ sending
 
 #[test]
@@ -296,7 +481,8 @@ fn enter_sends_once_to_the_live_session_with_the_exact_text() {
         vec![Request::Send {
             id: 1,
             session_id: "sid-ada".into(),
-            text: "hello Ada".into()
+            text: "hello Ada".into(),
+            images: Vec::new()
         }]
     );
     assert_eq!(h.state().prompt.sends, 1);
@@ -324,7 +510,9 @@ fn shift_enter_is_a_new_line_and_sends_nothing() {
     h.run();
     let r = sink.requests();
     assert_eq!(r.len(), 1);
-    let Request::Send { text, .. } = &r[0];
+    let Request::Send { text, .. } = &r[0] else {
+        panic!("not a send: {:?}", r[0]);
+    };
     assert_eq!(
         text, "line one\nline two",
         "multi-line arrives as one message"
@@ -556,9 +744,9 @@ fn source_send_refuses_without_a_live_connection() {
     let src = LiveSource::idle(Launch::for_platform(None), noop());
     let sink = Sink::default();
     src.attach_input(sink.clone());
-    assert!(src.send("s", "x").is_err(), "connecting: refused");
+    assert!(src.send("s", "x", &[]).is_err(), "connecting: refused");
     feed(&src, &scenario()[..1]);
-    assert!(src.send("s", "x").is_ok());
+    assert!(src.send("s", "x", &[]).is_ok());
     assert_eq!(sink.requests().len(), 1);
 }
 
@@ -646,4 +834,190 @@ fn control_characters_are_refused_in_the_app_and_never_written() {
     h.key_press(Key::Enter);
     h.run();
     assert_eq!(sink.requests().len(), 1);
+}
+
+// ------------------------------------------------------------------ pasting (text and images)
+
+use base64::Engine as _;
+use egui::{Color32, ColorImage, Event};
+use observatory_core::wire::{IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, PNG_MAGIC};
+
+fn focus_box(h: &mut Harness<'static, ObservatoryApp>) {
+    h.get_by_role(AkRole::MultilineTextInput).focus();
+    h.run();
+}
+
+fn paste_image(h: &mut Harness<'static, ObservatoryApp>, img: ColorImage) {
+    h.event(Event::PasteImage(Arc::new(img)));
+    h.run();
+}
+
+fn red(w: usize, h: usize) -> ColorImage {
+    ColorImage::filled([w, h], Color32::from_rgb(220, 30, 30))
+}
+
+fn images(h: &Harness<'static, ObservatoryApp>, agent: &str) -> usize {
+    h.state().prompt.images(PROJECT, agent).len()
+}
+
+#[test]
+fn a_text_paste_from_the_clipboard_goes_into_the_box() {
+    let (mut h, sink) = live_harness();
+    select(&mut h, "Ada");
+    focus_box(&mut h);
+    h.event(Event::Paste("pasted from Windows\nline two".into()));
+    h.run();
+    assert_eq!(draft(&h, "Ada"), "pasted from Windows\nline two");
+    assert_eq!(images(&h, "Ada"), 0);
+    assert!(sink.requests().is_empty(), "a paste sends nothing");
+}
+
+#[test]
+fn an_image_paste_adds_a_thumbnail_and_goes_with_the_send() {
+    let (mut h, sink) = live_harness();
+    select(&mut h, "Ada");
+    focus_box(&mut h);
+    paste_image(&mut h, red(40, 30));
+    assert_eq!(images(&h, "Ada"), 1);
+    assert_eq!(draft(&h, "Ada"), "", "the text is untouched");
+    h.get_by_label("Remove image 1");
+    h.get_by_label_contains("1 image · ");
+    assert!(sink.requests().is_empty(), "a paste sends nothing");
+    type_into_box(&mut h, "what is this?");
+    h.key_press(Key::Enter);
+    h.run();
+    let r = sink.requests();
+    assert_eq!(r.len(), 1);
+    let Request::Send {
+        text, images: sent, ..
+    } = &r[0]
+    else {
+        panic!("not a send: {:?}", r[0]);
+    };
+    assert_eq!(text, "what is this?");
+    assert_eq!(sent.len(), 1);
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(&sent[0])
+        .unwrap();
+    assert!(png.starts_with(PNG_MAGIC));
+    let back = observatory_app::images::decode(&png, None).unwrap();
+    assert_eq!(back.size, [40, 30]);
+    assert_eq!(back.pixels[0], Color32::from_rgb(220, 30, 30));
+    // Kept until "sent", then cleared with the text.
+    assert_eq!(images(&h, "Ada"), 1);
+    feed(src(&h), &[reply(1, SendResult::Sent)]);
+    h.run();
+    assert_eq!(images(&h, "Ada"), 0);
+    assert_eq!(draft(&h, "Ada"), "");
+}
+
+#[test]
+fn an_image_alone_can_be_sent_and_a_refusal_keeps_it() {
+    let (mut h, sink) = live_harness();
+    select(&mut h, "Ada");
+    focus_box(&mut h);
+    paste_image(&mut h, red(8, 8));
+    h.key_press(Key::Enter);
+    h.run();
+    let r = sink.requests();
+    assert_eq!(r.len(), 1, "an image with no text is a message");
+    let Request::Send {
+        text, images: sent, ..
+    } = &r[0]
+    else {
+        panic!("not a send: {:?}", r[0]);
+    };
+    assert!(text.is_empty() && sent.len() == 1);
+    feed(
+        src(&h),
+        &[reply(
+            1,
+            SendResult::Refused {
+                reason: "nope".into(),
+            },
+        )],
+    );
+    h.run();
+    assert_eq!(images(&h, "Ada"), 1, "a refusal keeps the image");
+}
+
+#[test]
+fn the_cross_removes_an_image_before_send() {
+    let (mut h, sink) = live_harness();
+    select(&mut h, "Ada");
+    focus_box(&mut h);
+    paste_image(&mut h, red(8, 8));
+    paste_image(&mut h, Color32::BLUE.into_image(9, 9));
+    assert_eq!(images(&h, "Ada"), 2);
+    h.get_by_label("Remove image 1").click();
+    h.run();
+    assert_eq!(images(&h, "Ada"), 1);
+    assert_eq!(
+        h.state().prompt.images(PROJECT, "Ada")[0].size,
+        [9, 9],
+        "the other one stays"
+    );
+    assert!(h.query_by_label("Remove image 2").is_none());
+    assert!(sink.requests().is_empty(), "removing sends nothing");
+}
+
+trait IntoImage {
+    fn into_image(self, w: usize, h: usize) -> ColorImage;
+}
+impl IntoImage for Color32 {
+    fn into_image(self, w: usize, h: usize) -> ColorImage {
+        ColorImage::filled([w, h], self)
+    }
+}
+
+#[test]
+fn image_limits_refuse_with_a_note_and_add_nothing() {
+    let (mut h, _) = live_harness();
+    select(&mut h, "Ada");
+    focus_box(&mut h);
+    for _ in 0..IMAGE_MAX_COUNT {
+        paste_image(&mut h, red(4, 4));
+    }
+    assert_eq!(images(&h, "Ada"), IMAGE_MAX_COUNT);
+    paste_image(&mut h, red(4, 4));
+    assert_eq!(images(&h, "Ada"), IMAGE_MAX_COUNT, "the fifth is refused");
+    assert_eq!(
+        h.state().prompt.note(PROJECT, "Ada"),
+        Some(format!("At most {IMAGE_MAX_COUNT} images per message.").as_str())
+    );
+    // Too large as PNG: noise does not compress.
+    let (w, hh) = (1300, 1100);
+    assert!(
+        w * hh * 4 > IMAGE_MAX_BYTES,
+        "non-vacuity: raw size over the cap"
+    );
+    let mut x: u32 = 1;
+    let noise: Vec<Color32> = (0..w * hh)
+        .map(|_| {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let b = x.to_le_bytes();
+            Color32::from_rgba_unmultiplied(b[0], b[1], b[2], b[3] | 1)
+        })
+        .collect();
+    let big = ColorImage {
+        size: [w, hh],
+        source_size: egui::vec2(w as f32, hh as f32),
+        pixels: noise,
+    };
+    let mut st = observatory_app::prompt::PromptState::default();
+    let e = st.add_image(PROJECT, "Ada", &big).unwrap_err();
+    assert!(e.contains("too large"), "{e}");
+    assert!(st.images(PROJECT, "Ada").is_empty());
+}
+
+#[test]
+fn an_image_paste_needs_the_box_focused_and_on() {
+    let (mut h, _) = live_harness();
+    select(&mut h, "Ada");
+    paste_image(&mut h, red(4, 4)); // box not focused
+    assert_eq!(images(&h, "Ada"), 0);
+    // Bob isn't in tmux: the box is off, so nothing is added there either.
+    select(&mut h, "Bob");
+    paste_image(&mut h, red(4, 4));
+    assert_eq!(images(&h, "Bob"), 0);
 }

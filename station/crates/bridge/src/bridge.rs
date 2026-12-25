@@ -15,30 +15,70 @@
 //!   header-only `patch`.
 //! - A partial last line sends nothing until its newline arrives.
 //! - A session's `status.tmux` hint (its live process runs in tmux, per the registry) is set at
-//!   each liveness check; a change goes out as a header-only `patch`.
+//!   each liveness check; a change goes out as a header-only `patch`. So is `status.background`
+//!   (registry status `shell` on a `Running` session: a background command outlives the turn).
 //!
 //! **Requests**: each stdin line goes to [`Bridge::on_request_line`]. A `send` is resolved
 //! and typed by [`crate::tmux`] and answered with one `send_result`; anything else is logged on
-//! stderr and ignored. Nothing is ever typed except in answer to a `send` line.
+//! stderr and ignored. Nothing is ever typed except in answer to a `send` line. A send's images
+//! are checked (base64, PNG, size, count) before anything else, saved by [`crate::paste_store`]
+//! only after the pane is resolved, and removed again if the send is then refused.
+//!
+//! **Questions**: at each liveness check, a session waiting on a question picker
+//! gets the question its screen shows in `status.question` (a change goes out as a header-only
+//! patch). An `answer` request (the card's Submit) is answered with one `answer_result`; keys
+//! are pressed only there ([`answer`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use base64::Engine as _;
+
+use observatory_core::question::AnswerResult;
 use observatory_core::wire::{self, Frame, PROTOCOL, Request, SendResult};
-use observatory_core::{Liveness, ProjectSpec};
+use observatory_core::{ImageRef, Liveness, ProjectSpec};
 
 use crate::config::Config;
 use crate::discover::{self, Found};
 use crate::liveness::{self, LiveProc};
+use crate::paste_store;
+use crate::perf::{self, PerfWatch};
+use crate::realpath::Resolver;
 use crate::screen;
 use crate::tail::{Changes, Tail};
 use crate::tmux::{self, Terminal, Tmux};
 
+/// Most opened folders whose listing the bridge keeps (the oldest cached goes first).
+pub const FOLDER_CACHE_MAX: usize = 64;
+
+/// One cached folder listing.
+struct FolderEntry {
+    stamp: Option<SystemTime>,
+    /// Each picture with its modified time when listed.
+    pictures: Vec<(String, Option<SystemTime>)>,
+    /// When it was cached (for eviction).
+    tick: u64,
+}
+
 /// The refusal when the agent's idle input box is not on its screen.
 const NO_INPUT_BOX: &str = "This agent's input box isn't on its screen (a question or a dialog \
                             may be open), so nothing more is typed. Check its terminal.";
+
+// A child module (it reads the bridge's private state), kept flat in src/ so the read-only
+// scan (tests/read_only.rs) covers it like every other source file.
+#[path = "answer.rs"]
+mod answer;
+pub use answer::{ASK_TOOL, KEY_WAIT_POLLS, LOG_WAIT_POLLS, MAX_STEPS};
+
+/// Re-reads of the screen while waiting for pasted image paths to become `[Image #N]`, each
+/// after [`Terminal::settle`] (150 ms with real tmux: up to 3 s in all).
+pub const IMAGE_WAIT_POLLS: usize = 20;
+
+/// The send's outcome when the pasted paths did not become images.
+pub const IMAGE_NOT_ATTACHED: &str =
+    "Image not attached — nothing sent after the path. The path may sit in the agent's box.";
 
 /// Why a send did not complete: before anything was typed, or after the paste began.
 enum Failed {
@@ -76,6 +116,19 @@ pub struct Bridge<W: Write> {
     term: Box<dyn Terminal>,
     /// A pid's parent, read now (from `/proc`; a fake in tests).
     parent: Box<dyn Fn(u32) -> Option<u32>>,
+    /// Where pasted images are saved; `None` refuses image sends.
+    paste_dir: Option<paste_store::PasteDir>,
+    /// Picture paths behind symlinks → their real paths (see [`crate::realpath`]).
+    real: Resolver,
+    /// Folders agents opened: dir → (its modified time, its pictures with theirs, when
+    /// it was cached). Listed again when the folder or one of its pictures changed (a picture
+    /// rewritten in place changes no folder time). At most [`FOLDER_CACHE_MAX`] folders.
+    folders: HashMap<String, FolderEntry>,
+    folder_tick: u64,
+    /// How many times a folder was actually listed (tests: the cache works).
+    folder_reads: u64,
+    /// What each agent costs, sampled only while the app asks.
+    pub perf: PerfWatch,
 }
 
 impl<W: Write> Bridge<W> {
@@ -91,7 +144,49 @@ impl<W: Write> Bridge<W> {
             scan: Box::new(liveness::scan),
             term: Box::new(Tmux::default()),
             parent: Box::new(liveness::parent_of),
+            paste_dir: None,
+            real: Resolver::new(),
+            folders: HashMap::new(),
+            folder_tick: 0,
+            folder_reads: 0,
+            perf: PerfWatch::default(),
         }
+    }
+
+    /// Start or stop the `perf` frames. Starting takes the agents from a fresh liveness scan, so
+    /// the first sample does not wait for the next periodic one.
+    pub fn set_perf(&mut self, on: bool) {
+        if on
+            && !self.perf.is_on()
+            && let Some(procs) = (self.scan)(&self.claude_dir)
+        {
+            self.perf.roots = perf::roots_of(&procs);
+        }
+        self.perf.set(on, Instant::now());
+    }
+
+    /// The app's requests ended (its stdin closed): nobody is looking, so stop sampling.
+    pub fn on_requests_closed(&mut self) {
+        self.perf.set(false, Instant::now());
+    }
+
+    /// When the next `perf` frame is due (`None` while off).
+    pub fn perf_due(&self) -> Option<Instant> {
+        self.perf.due()
+    }
+
+    /// Send a `perf` frame if one is due at `now`.
+    pub fn perf_tick(&mut self, now: Instant) -> io::Result<()> {
+        match self.perf.tick(now) {
+            Some(agents) => self.send(Frame::Perf { agents }),
+            None => Ok(()),
+        }
+    }
+
+    /// Where pasted images go (the real binary: `~/.cache/observatory/paste`; tests: a temp dir).
+    pub fn with_paste_dir(mut self, dir: paste_store::PasteDir) -> Self {
+        self.paste_dir = Some(dir);
+        self
     }
 
     /// Replace the terminal side and the parent lookup (tests).
@@ -112,23 +207,55 @@ impl<W: Write> Bridge<W> {
         if line.is_empty() {
             return Ok(());
         }
-        let Request::Send {
-            id,
-            session_id,
-            text,
-        } = match Request::from_line(line) {
-            Ok(r) => r,
+        let (id, session_id, text, images) = match Request::from_line(line) {
+            Ok(Request::Send {
+                id,
+                session_id,
+                text,
+                images,
+            }) => (id, session_id, text, images),
+            Ok(Request::Answer {
+                id,
+                session_id,
+                answer,
+            }) => {
+                let result = self.answer(&session_id, answer, id);
+                match &result {
+                    AnswerResult::Answered => eprintln!(
+                        "observatory-bridge: answer {id} (session {session_id}): answered"
+                    ),
+                    AnswerResult::TabDone => eprintln!(
+                        "observatory-bridge: answer {id} (session {session_id}): one tab filled"
+                    ),
+                    AnswerResult::Refused { reason } => {
+                        eprintln!("observatory-bridge: answer {id} refused: {reason}")
+                    }
+                    AnswerResult::Uncertain { reason, .. } => eprintln!(
+                        "observatory-bridge: answer {id} UNCERTAIN (after a key): {reason}"
+                    ),
+                }
+                return self.send(Frame::AnswerResult { id, result });
+            }
+            Ok(Request::Perf { on }) => {
+                eprintln!(
+                    "observatory-bridge: performance numbers {}",
+                    if on { "on" } else { "off" }
+                );
+                self.set_perf(on);
+                return Ok(());
+            }
             Err(e) => {
                 let head: String = line.chars().take(80).collect();
                 eprintln!("observatory-bridge: ignored a request that is not a send ({e}): {head}");
                 return Ok(());
             }
         };
-        let result = match self.type_into(&session_id, &text, id) {
+        let result = match self.type_into(&session_id, &text, &images, id) {
             Ok(t) => {
                 eprintln!(
-                    "observatory-bridge: send {id}: {} bytes typed into pane {} (pid {}, session {session_id})",
+                    "observatory-bridge: send {id}: {} bytes and {} images typed into pane {} (pid {}, session {session_id})",
                     text.len(),
+                    images.len(),
                     t.pane,
                     t.pid
                 );
@@ -145,7 +272,7 @@ impl<W: Write> Bridge<W> {
                 SendResult::Uncertain { reason }
             }
         };
-        self.send(&Frame::SendResult { id, result })
+        self.send(Frame::SendResult { id, result })
     }
 
     /// The pane to type into for `session_id`, resolved from data read NOW.
@@ -168,28 +295,107 @@ impl<W: Write> Bridge<W> {
         }
     }
 
-    /// Resolve the pane NOW and type `text` into it. Up to the paste, a failure is `Refused`
-    /// (nothing typed); from the paste on, any failure or change is `Uncertain` (the text may sit
-    /// unsent in the agent's box), and no Enter is pressed after a change.
-    fn type_into(&mut self, session_id: &str, text: &str, id: u64) -> Result<tmux::Target, Failed> {
+    /// Resolve the pane NOW and type `text` into it, after attaching `images` (base64 PNG). Up
+    /// to the first paste, a failure is `Refused` (nothing typed, no saved file left); from the
+    /// first paste on, any failure or change is `Uncertain` (something may sit unsent in the
+    /// agent's box), and nothing more is typed after a change.
+    fn type_into(
+        &mut self,
+        session_id: &str,
+        text: &str,
+        images: &[String],
+        id: u64,
+    ) -> Result<tmux::Target, Failed> {
         use Failed::{Refused, Uncertain};
-        if let Some(why) = wire::send_text_problem(text) {
+        let mut pngs = Vec::with_capacity(images.len());
+        for (i, b) in images.iter().enumerate() {
+            match base64::engine::general_purpose::STANDARD.decode(b) {
+                Ok(png) => pngs.push(png),
+                Err(_) => return Err(Refused(format!("Image {} could not be read.", i + 1))),
+            }
+        }
+        let refs: Vec<&[u8]> = pngs.iter().map(Vec::as_slice).collect();
+        if let Some(why) = wire::send_problem(text, &refs) {
             return Err(Refused(why));
         }
         let target = self.resolve_now(session_id).map_err(Refused)?;
-        let buffer = format!("observatory-{}-{id}", std::process::id());
-        self.term.load(&buffer, text).map_err(Refused)?;
-        // Right before the paste: still the same pane and process, and no menu on screen?
-        if let Err(e) = self.still(session_id, &target) {
-            self.term.discard(&buffer);
-            return Err(Refused(e));
+        let mut typed = false;
+        if !pngs.is_empty() {
+            let dir = self
+                .paste_dir
+                .clone()
+                .ok_or_else(|| Refused("This bridge has no folder for pasted images.".into()))?;
+            let mut saved = Vec::with_capacity(pngs.len());
+            for png in &pngs {
+                match paste_store::save(&dir, png) {
+                    Ok(p) => saved.push(p),
+                    Err(e) => {
+                        saved.iter().for_each(|p| paste_store::remove(&dir, p));
+                        return Err(Refused(e));
+                    }
+                }
+            }
+            let forget =
+                |saved: &[PathBuf]| saved.iter().for_each(|p| paste_store::remove(&dir, p));
+            let paths: Vec<String> = saved.iter().map(|p| p.display().to_string()).collect();
+            let buffer = format!("observatory-{}-{id}-images", std::process::id());
+            if let Err(e) = self.term.load(&buffer, &paths.join("\n")) {
+                forget(&saved);
+                return Err(Refused(e));
+            }
+            let before = match self.term.screen(&target.pane) {
+                Ok(s) => tmux::image_chips(&s),
+                Err(e) => {
+                    self.term.discard(&buffer);
+                    forget(&saved);
+                    return Err(Refused(e));
+                }
+            };
+            // Right before the first paste: still the same pane and process, and no menu on screen?
+            if let Err(e) = self
+                .still(session_id, &target)
+                .and_then(|()| self.no_menu(&target.pane))
+            {
+                self.term.discard(&buffer);
+                forget(&saved);
+                return Err(Refused(e));
+            }
+            self.term.paste(&target.pane, &buffer).map_err(Uncertain)?;
+            typed = true;
+            let want = before + saved.len();
+            let names: Vec<String> = saved
+                .iter()
+                .filter_map(|p| p.file_name()?.to_str().map(str::to_owned))
+                .collect();
+            let mut attached = false;
+            for _ in 0..IMAGE_WAIT_POLLS {
+                std::thread::sleep(self.term.settle());
+                let now = self.term.screen(&target.pane).map_err(Uncertain)?;
+                let paths_gone = names.iter().all(|n| !now.contains(n.as_str()));
+                if paths_gone && tmux::image_chips(&now) >= want {
+                    attached = true;
+                    break;
+                }
+            }
+            if !attached {
+                return Err(Uncertain(IMAGE_NOT_ATTACHED.into()));
+            }
         }
-        if let Err(e) = self.no_menu(&target.pane) {
-            self.term.discard(&buffer);
-            return Err(Refused(e));
+        if !text.trim().is_empty() {
+            let fail = |e: String| if typed { Uncertain(e) } else { Refused(e) };
+            let buffer = format!("observatory-{}-{id}", std::process::id());
+            self.term.load(&buffer, text).map_err(fail)?;
+            // Right before the paste: still the same pane and process, and no menu on screen?
+            if let Err(e) = self
+                .still(session_id, &target)
+                .and_then(|()| self.no_menu(&target.pane))
+            {
+                self.term.discard(&buffer);
+                return Err(fail(e));
+            }
+            self.term.paste(&target.pane, &buffer).map_err(Uncertain)?;
+            std::thread::sleep(self.term.settle());
         }
-        self.term.paste(&target.pane, &buffer).map_err(Uncertain)?;
-        std::thread::sleep(self.term.settle());
         // Right before the Enter: the same checks again. Else no Enter.
         self.still(session_id, &target).map_err(Uncertain)?;
         self.no_menu(&target.pane).map_err(Uncertain)?;
@@ -229,6 +435,11 @@ impl<W: Write> Bridge<W> {
         &self.cfg.projects
     }
 
+    /// How many times an opened folder was listed (not answered from the cache).
+    pub fn folder_reads(&self) -> u64 {
+        self.folder_reads
+    }
+
     pub fn session_count(&self) -> usize {
         self.tails.len()
     }
@@ -238,12 +449,64 @@ impl<W: Write> Bridge<W> {
     }
 
     /// Write a frame built elsewhere (a gallery from the scanner thread).
-    pub fn send(&mut self, f: &Frame) -> io::Result<()> {
+    pub fn send(&mut self, f: Frame) -> io::Result<()> {
         self.emit(f)?;
         self.out.flush()
     }
 
-    fn emit(&mut self, f: &Frame) -> io::Result<()> {
+    /// Every frame goes out here: each picture path it names gets its `real` path first.
+    fn emit(&mut self, mut f: Frame) -> io::Result<()> {
+        // A folder opened for the human is listed as its call goes out, then its
+        // pictures get their `real` paths like every other.
+        let (cache, reads, tick) = (
+            &mut self.folders,
+            &mut self.folder_reads,
+            &mut self.folder_tick,
+        );
+        f.for_each_opened_mut(&mut |dir, slot| {
+            let stamp = crate::fsro::modified(Path::new(dir));
+            let fresh = cache.get(dir).is_some_and(|e| {
+                stamp.is_some()
+                    && e.stamp == stamp
+                    && e.pictures
+                        .iter()
+                        .all(|(p, at)| crate::fsro::modified(Path::new(p)) == *at)
+            });
+            if !fresh {
+                *reads += 1;
+                *tick += 1;
+                let pictures = crate::gallery::folder_pictures(dir)
+                    .into_iter()
+                    .map(|p| {
+                        let at = crate::fsro::modified(Path::new(&p));
+                        (p, at)
+                    })
+                    .collect();
+                cache.insert(
+                    dir.to_owned(),
+                    FolderEntry {
+                        stamp,
+                        pictures,
+                        tick: *tick,
+                    },
+                );
+                if cache.len() > FOLDER_CACHE_MAX
+                    && let Some(old) = cache
+                        .iter()
+                        .min_by_key(|(_, e)| e.tick)
+                        .map(|(k, _)| k.clone())
+                {
+                    cache.remove(&old);
+                }
+            }
+            *slot = cache[dir]
+                .pictures
+                .iter()
+                .map(|(p, _)| ImageRef::file(p.clone()))
+                .collect();
+        });
+        let real = &mut self.real;
+        f.for_each_file_mut(&mut |path, slot| *slot = real.real(path));
         let line = f.to_line();
         self.out.write_all(line.as_bytes())?;
         self.out.write_all(b"\n")?;
@@ -253,7 +516,7 @@ impl<W: Write> Bridge<W> {
     }
 
     pub fn hello(&mut self) -> io::Result<()> {
-        self.emit(&Frame::Hello {
+        self.emit(Frame::Hello {
             protocol: PROTOCOL,
             distro: std::env::var("WSL_DISTRO_NAME")
                 .ok()
@@ -304,7 +567,7 @@ impl<W: Write> Bridge<W> {
             project: t.project.clone(),
             session: Box::new(t.session.clone()),
         };
-        self.emit(&f)
+        self.emit(f)
     }
 
     fn mark(&mut self, path: &Path, ch: Changes, full: bool) {
@@ -353,6 +616,8 @@ impl<W: Write> Bridge<W> {
         let Some(procs) = (self.scan)(&self.claude_dir) else {
             return Ok(()); // no process data on this platform: stays Unknown
         };
+        self.perf.roots = perf::roots_of(&procs);
+        let mut questions = self.read_questions(&procs);
         let now = liveness::assign(
             self.tails
                 .values()
@@ -365,6 +630,11 @@ impl<W: Write> Bridge<W> {
             .filter(|p| p.tmux.is_some())
             .filter_map(|p| p.session_id.as_deref())
             .collect();
+        let in_shell: BTreeSet<&str> = procs
+            .iter()
+            .filter(|p| p.is_background())
+            .filter_map(|p| p.session_id.as_deref())
+            .collect();
         let mut gone = Vec::new();
         let mut revived = Vec::new();
         for (path, t) in self.tails.iter_mut() {
@@ -375,12 +645,29 @@ impl<W: Write> Bridge<W> {
             let old = t.session.status.liveness;
             let tmux =
                 new != Liveness::Gone && in_tmux.contains(t.session.meta.session_id.as_str());
+            let background =
+                new == Liveness::Running && in_shell.contains(t.session.meta.session_id.as_str());
+            let mut hint_changed = false;
+            let q = if new == Liveness::NeedsYou {
+                questions.remove(&t.session.meta.session_id).map(Box::new)
+            } else {
+                None
+            };
+            if t.session.status.question != q {
+                t.session.status.question = q;
+                hint_changed = true;
+            }
             if tmux != t.session.status.tmux {
                 t.session.status.tmux = tmux;
-                if new == old {
-                    revived.push(path.clone()); // header-only patch with the new hint
-                    continue;
-                }
+                hint_changed = true;
+            }
+            if background != t.session.status.background {
+                t.session.status.background = background;
+                hint_changed = true;
+            }
+            if hint_changed && new == old {
+                revived.push(path.clone()); // header-only patch with the new hints
+                continue;
             }
             if new == old {
                 continue;
@@ -401,7 +688,7 @@ impl<W: Write> Bridge<W> {
             if old == Liveness::Unknown && self.dirty.get(&path).is_some_and(|p| p.full) {
                 continue;
             }
-            self.emit(&Frame::Gone { session_id: id })?;
+            self.emit(Frame::Gone { session_id: id })?;
         }
         for p in revived {
             self.dirty.entry(p).or_default();
@@ -428,7 +715,7 @@ impl<W: Write> Bridge<W> {
                 self.send_full(&path)?;
             } else {
                 let f = Frame::patch(&self.tails[&path].session, p.items);
-                self.emit(&f)?;
+                self.emit(f)?;
             }
         }
         self.out.flush()

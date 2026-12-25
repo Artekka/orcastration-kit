@@ -2,13 +2,15 @@
 //!
 //! Writes wire frames (JSON lines) on stdout, diagnostics on stderr. `--once` prints the startup
 //! frames and exits. `--claude-dir` defaults to `~/.claude`. Config: see `config` module doc.
+//! At start, pasted images older than 30 days are pruned from `~/.cache/observatory/paste`.
 
 use std::io::{self, BufWriter};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::SystemTime;
 
 use observatory_bridge::bridge::Bridge;
-use observatory_bridge::{config, run};
+use observatory_bridge::{config, paste_store, run};
 
 const USAGE: &str =
     "usage: observatory-bridge [--once] [--config <path>] [--claude-dir <dir>] [--cutoff-days <n>]";
@@ -56,6 +58,16 @@ fn main() -> ExitCode {
     let claude_dir = claude_dir.unwrap_or_else(|| PathBuf::from(&home).join(".claude"));
     let out = BufWriter::with_capacity(1 << 16, io::stdout().lock());
     let mut bridge = Bridge::new(cfg, claude_dir, out);
+    // No absolute $HOME: no paste folder, so image sends are refused (text is unaffected).
+    if let Some(paste_dir) = paste_store::PasteDir::for_home(Path::new(&home)) {
+        let pruned = paste_store::prune(&paste_dir, SystemTime::now(), paste_store::PRUNE_AGE);
+        if pruned > 0 {
+            eprintln!("observatory-bridge: removed {pruned} pasted images older than 30 days");
+        }
+        bridge = bridge.with_paste_dir(paste_dir);
+    } else {
+        eprintln!("observatory-bridge: $HOME is not an absolute path, so pasted images are off");
+    }
     match run::run(&mut bridge, once) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if run::is_closed(&e) => ExitCode::SUCCESS,

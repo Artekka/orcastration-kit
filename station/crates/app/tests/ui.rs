@@ -1,4 +1,4 @@
-//! Headless UI tests: behaviour checks through the accessibility tree, plus reference snapshots
+//! Headless UI tests: behavior checks through the accessibility tree, plus reference snapshots
 //! (crates/app/tests/snapshots/*.png; regenerate with UPDATE_SNAPSHOTS=1).
 
 use egui::{Theme, vec2};
@@ -25,7 +25,7 @@ fn select(h: &mut Harness<'_, ObservatoryApp>, row_label: &str) {
     h.run();
 }
 
-// ------------------------------------------------------------------ behaviour
+// ------------------------------------------------------------------ behavior
 
 #[test]
 fn opens_on_the_first_projects_seat_even_when_listed_after_a_sibling() {
@@ -44,8 +44,8 @@ fn opens_on_the_first_projects_seat_even_when_listed_after_a_sibling() {
 #[test]
 fn sidebar_groups_by_project_and_shows_every_status() {
     let h = harness(ObservatoryApp::demo(), Theme::Dark);
-    h.get_by_label("REPLAY-VIEWER");
-    h.get_by_label("ASSET-PIPELINE");
+    h.get_by_label("project replay-viewer");
+    h.get_by_label("project asset-pipeline");
     for row in [
         "Orca, seat, needs you, 2m",
         "Sib1, sibling, working, now",
@@ -100,7 +100,7 @@ fn tool_calls_fold_to_one_line_and_expand_on_click() {
 fn restart_divider_header_and_prompt_box_off_in_demo() {
     let h = harness(ObservatoryApp::demo(), Theme::Dark);
     h.get_by_label("Orca restarted · 09:12");
-    h.get_by_label("replay-viewer  ·  seat  ·  claude-opus-5-5[1m]  ·  mode: auto");
+    h.get_by_label("replay-viewer · seat · claude-opus-5-5[1m] · mode: auto");
     h.get_by_label(observatory_app::prompt::DEMO_NOTE);
 }
 
@@ -175,7 +175,7 @@ fn snapshot_agent_messages_and_working() {
 
 fn markdown_snapshot(theme: Theme, name: &str) {
     let md = match &demo::orca().items.last() {
-        Some(observatory_app::model::ChatItem::Assistant { markdown }) => markdown.clone(),
+        Some(observatory_app::model::ChatItem::Assistant { markdown, .. }) => markdown.clone(),
         other => panic!("demo's last Orca item should be the markdown reply: {other:?}"),
     };
     let mut h = Harness::builder()
@@ -248,6 +248,7 @@ fn long_rows_demo() -> ObservatoryApp {
         output: Some("o".into()),
         is_error: false,
         images: Vec::new(),
+        sent: None,
     });
     let notice: String = "Background command \"Run the parser tests on the new branch and write \
         the whole output to a log file in the temp folder\" completed (exit code 0) and then \
@@ -263,7 +264,7 @@ fn long_rows_demo() -> ObservatoryApp {
     items.push(ChatItem::Assistant {
         markdown: format!(
             "| {TABLE_MARK} a | {TABLE_MARK} b | {TABLE_MARK} c |\n|---|---|---|\n| {cell} | {cell} | {cell} |"
-        ),
+        ), images: Vec::new()
     });
     app
 }
@@ -276,10 +277,18 @@ fn assert_pane_fits(h: &Harness<'_, ObservatoryApp>, tag: &str) -> usize {
     let app = h.state();
     let clip = app.chat_viewport.expect("chat pane was drawn");
     let now = app.clock.now();
-    // The sidebar, named: its title, project headings and agent rows.
-    let mut sidebar = vec!["Observatory".to_owned()];
+    // The sidebar, named: its title, "Projects", folder rows, agent rows, the Performance entry,
+    // and the footer (the connection's icon and words, the version).
+    let mut sidebar = vec![
+        "Observatory".to_owned(),
+        "Projects".to_owned(),
+        observatory_app::perf::ROW_LABEL.to_owned(),
+        observatory_app::style::icons::PLUG.to_owned(),
+        "Demo data".to_owned(),
+        concat!("v", env!("CARGO_PKG_VERSION")).to_owned(),
+    ];
     for p in &app.vm.projects {
-        sidebar.push(p.name.to_uppercase());
+        sidebar.push(view::folder_label(p));
         sidebar.extend(p.agents.iter().map(|a| view::row_label(a, now)));
         sidebar.extend(p.gallery.iter().map(|g| view::visuals_row_label(p, g)));
     }
@@ -291,8 +300,12 @@ fn assert_pane_fits(h: &Harness<'_, ObservatoryApp>, tag: &str) -> usize {
         if sidebar.contains(&text) {
             continue;
         }
-        checked += 1;
         let r = n.rect();
+        // The resizable sidebar's drag handle: on the sidebar's edge, wholly left of the pane.
+        if text == "Resize panel" && r.right() <= clip.left() {
+            continue;
+        }
+        checked += 1;
         assert!(
             r.left() >= clip.left() - 0.5,
             "{tag}: {text:?} at {r:?} starts left of the chat pane {clip:?}"
