@@ -276,7 +276,7 @@ nopin() {  # <label> <file> <fixed string that must be gone>
 pin "2436 hooks: the tree guard needs safety_guards" $T "\`discard-guard\` also needs \`safety_guards: on\`"
 pin "2436 hooks: the file guard refuses only what is new beside the project" $T "something NEW directly in the folder that holds the project"
 pin "2436 hooks: both take the escape" $T "Both take the escape \`ALLOW_WORK_LAYOUT=1\`"
-pin "2436 hooks: README says what each hook refuses" README.md "two hooks refuse a \`git worktree add\` outside \`trees/\`"
+pin "2436 hooks: README says what each hook refuses" README.md "the tree guard refuses a \`git worktree add\` outside \`trees/\`"
 pin "2436 hooks: LESSONS says what each hook refuses" docs/LESSONS.md "a new file or folder directly beside the project"
 nopin "2436 hooks: the worktrees key does not gate the layout hooks" $T "With \`worktrees: enforced\` and \`safety_guards: on\` the hooks refuse"
 echo "docs-pins: $pass passed, $fail failed"

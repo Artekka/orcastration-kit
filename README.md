@@ -233,7 +233,7 @@ available memory decides whether it may start.
 By default a session picks its own place for a work tree, an evidence folder and a log. With the team key `work_layout: enforced`
 (`docs/orchestration/ORCHESTRATION.md`) a project keeps all of it in one git-ignored folder, `.work/` in the main checkout:
 `trees/rows/<row>/<session>`, `rows/<row>/` (evidence and verdicts), `seat/`, `logs/` and `archive/`; `work_root:` moves it.
-Scripts and skills ask `bash scripts/work-path.sh` for a place, and the hooks refuse a tree or a new file outside the folder.
+Scripts and skills ask `bash scripts/work-path.sh` for a place, and two hooks hold it (both need the `.kit-hooks` marker and the key): with `safety_guards: on` the tree guard refuses a `git worktree add` outside `trees/`, and the file guard refuses a new file or folder directly in the folder that holds the project; `ALLOW_WORK_LAYOUT=1` is the escape for both.
 `bash <kit>/scripts/work-init.sh` adopts it in one step (a dry run unless `--apply`); it prints the key line and never writes the key.
 The key is a team key, default `off`: every place is where it was, byte for byte. The keys: `templates/ORCHESTRATION.md`; the steps: `docs/GETTING-STARTED.md`.
 

@@ -125,8 +125,10 @@ blocks it) or `enforced` (the kit's PreToolUse hook blocks file edits in the mai
 own work in ONE git-ignored folder, `.work/` in the main checkout (`work_root: <folder>` moves it: relative to the project root, or
 absolute): `trees/rows/<row>/<session>` for work trees, `rows/<row>/` for evidence and verdicts (the evidence dir), `seat/<ref>`,
 `logs/<date>` and `archive/<yyyy-mm>`. Every script and skill asks `bash scripts/work-path.sh` where a place is, so no text types a path.
-With `worktrees: enforced` and `safety_guards: on` the hooks refuse a new work tree or a new file outside the folder (the escape for a
-tree is `ALLOW_WORK_LAYOUT=1`). `bash <kit>/scripts/work-init.sh` adopts the layout in one step (a dry run unless `--apply`) and prints
+Two hooks hold the layout, each needing the `.kit-hooks` marker and `work_layout: enforced`: `discard-guard` also needs `safety_guards: on`
+and refuses a `git worktree add` or `move` to a place outside `<root>/trees`; the file guard (`worktree-guard`; it does not need
+`worktrees:` for this) refuses a Write that would create something NEW directly in the folder that holds the project (the parent of the
+main checkout), not a new file anywhere outside the work folder. Both take the escape `ALLOW_WORK_LAYOUT=1`. `bash <kit>/scripts/work-init.sh` adopts the layout in one step (a dry run unless `--apply`) and prints
 the key line; no step writes the key: turning it on is the owner's act. `work_engine_ignore: <file>, <file>` names more engine-ignore
 files for the folder (a Godot project always gets `.work/.gdignore`).
 `git_guard` is `off` or `on`. With `on` (and the `.kit-hooks` marker) the kit's PreToolUse Bash
