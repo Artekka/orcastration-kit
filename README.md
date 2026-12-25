@@ -239,8 +239,6 @@ The key is a team key, default `off`: every place is where it was, byte for byte
 
 ## What's new
 
-v0.25.17: nine tests that held a wall-clock bound prove the order of events instead (tests only: no script or hook changes; a fake child logs start, term and done, so a script that lost its limit goes red instead of a busy machine turning a seconds bound red; the limit values stay pinned without a clock; the `disk-sweep` hook case now uses the real launch path).
-
 v0.25.16: detached trees leave and closed rows are archived (piece 6 part A of the work folder; under `work_layout: enforced`, key off = as before): the poll and `work-tree-remove.sh` judge a detached tree by its HEAD and every commit of its own HEAD reflog (the nightly tree is refused by name); `scripts/work-archive.sh [--apply] [--month YYYY-MM] <row>` moves a closed row's folder to `archive/<yyyy-mm>/<row>/` (a dry run by default); `work_find`, its Python twin and `brief.sh --verdict` follow the move; `disk-sweep.sh` reports `archive/` and removes nothing; `seat-merge.sh` prints one hint line; the tree guard refuses a loose tree inside `trees/`.
 
 v0.25.15: the `.work/` layout texts (R6 B of the work folder row; text only, no script or hook changes): the team key `work_layout` / `work_root` is documented in `templates/ORCHESTRATION.md`, GETTING-STARTED and a README section; the evidence default and every "own worktree" text name the new places with the key on (key off: unchanged); each layout hook's own keys and scope are stated; lesson 42.
