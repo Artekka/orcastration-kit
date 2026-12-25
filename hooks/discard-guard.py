@@ -56,6 +56,7 @@ or does not exist (the hook never blocks on its own read error: it passes); pyth
 import importlib.util
 import json
 import re
+import shlex
 import os
 import subprocess
 import sys
@@ -273,21 +274,50 @@ def step_cd(sweep, words, start, here, assigns, planned=()):
     return sweep.step_dir(here, args[0], assigns, planned) or here
 
 
-def note_worktree_add(sweep, args, where, assigns, planned):
-    """Record the folder `git worktree add [opts] <path> ...` will create, so a later `cd <path>` in the line lands there."""
-    i, new = 1, None
+def worktree_positionals(sub, args):
+    """The positional words of `git worktree add|move [opts] ...` (args[0] is the subcommand): options, the values of -b/-B/--reason
+    (add only) and a `--` dropped. The ONE parser of these commands: the planned-folder note and the work-layout check both use it."""
+    out, i, opts = [], 1, True
     while i < len(args):
         a = args[i]
-        if a in WORKTREE_ADD_VALUE_OPTS:
-            i += 2
-            continue
-        if not a.startswith("-"):
-            new = a
-            break
+        if opts and a == "--":
+            opts = False
+        elif opts and sub == "add" and a in WORKTREE_ADD_VALUE_OPTS:
+            i += 1
+        elif opts and a.startswith("-"):
+            pass
+        else:
+            out.append(a)
         i += 1
-    word = expand_path(sweep, new, assigns) if new else None
+    return out
+
+
+def worktree_target(sweep, args, where, assigns):
+    """The folder `git worktree add <path> ...` will create, or `git worktree move <tree> <new-path>` will move to (absolute,
+    normalized), or None when the word cannot be known."""
+    pos = worktree_positionals(args[0], args)
+    idx = 1 if args[0] == "move" else 0
+    word = expand_path(sweep, pos[idx], assigns) if len(pos) > idx else None
     if word and (os.path.isabs(word) or where):
-        planned.add(os.path.normpath(word if os.path.isabs(word) else os.path.join(where, word)))
+        return os.path.normpath(word if os.path.isabs(word) else os.path.join(where, word))
+    return None
+
+
+def discard_allowed(words, start):
+    """ALLOW_DISCARD=1 as a prefix of the command or in the hook's environment: it allows a discard only, never the work layout."""
+    return os.environ.get("ALLOW_DISCARD") == "1" or any(w == "ALLOW_DISCARD=1" for w in words[:start])
+
+
+def outside_work_trees(target, where):
+    """The work trees root (physical) when `work_layout: enforced` is set for the project holding `where` and `target` lies outside
+    <work_root>/trees, else None. The root comes from hooks/lib/work_paths.py (the one rule), looked at from `where`."""
+    wp = load_lib("work_paths")
+    if not where or not wp.layout_enforced(where):
+        return None
+    root = wp.work_root(where)
+    trees = os.path.join(os.path.realpath(root), "trees")
+    real = os.path.realpath(target)
+    return None if real == trees or real.startswith(trees + os.sep) else trees
 
 
 def is_tracked(path):
@@ -462,7 +492,7 @@ def judge(sweep, command, here, depth=0):
             here = step_cd(sweep, words, start, here, assigns, planned)
             continue
         note_assignments(sweep, words, start, base, assigns)
-        if not any(w == "ALLOW_DISCARD=1" for w in words[:start]):
+        if not discard_allowed(words, start):
             path = script_path(sweep, words, start, here, assigns)
             form = script_restore(sweep, path, here) if path else None
             if form:
@@ -473,8 +503,14 @@ def judge(sweep, command, here, depth=0):
         name, args = sub
         # `git -C "$W"` expands like `cd` ; a target it cannot know keeps the last known folder, as before
         where = sweep.git_where(words, here, assigns, strict=True, planned=planned) or sweep.git_where(words, here)
-        if name == "worktree" and args[:1] == ["add"]:
-            note_worktree_add(sweep, args, where, assigns, planned)
+        if name == "worktree" and args[:1] in (["add"], ["move"]):
+            target = worktree_target(sweep, args, where, assigns)
+            if target:
+                planned.add(target)
+                if not any(w == "ALLOW_WORK_LAYOUT=1" for w in words[:start]) and os.environ.get("ALLOW_WORK_LAYOUT") != "1":
+                    trees = outside_work_trees(target, where)
+                    if trees:
+                        return "LAYOUT", target, trees, args[0]
             continue
         if name == "checkout":
             target = checkout_target(args, where)
@@ -493,7 +529,7 @@ def judge(sweep, command, here, depth=0):
             continue
         if paths is None:
             continue
-        if any(w == "ALLOW_DISCARD=1" for w in words[:start]):
+        if discard_allowed(words, start):
             continue
         dirty = dirty_paths(sweep, where, paths)
         if dirty:
@@ -507,7 +543,7 @@ def main():
         if hook.get("tool_name") != "Bash":
             return 0
         command = hook.get("tool_input", {}).get("command")
-        if not isinstance(command, str) or os.environ.get("ALLOW_DISCARD") == "1":
+        if not isinstance(command, str):
             return 0
         cwd = hook.get("cwd") if isinstance(hook.get("cwd"), str) else None
         if not load_lib("kitgate").enabled(cwd):
@@ -515,6 +551,19 @@ def main():
         hit = judge(load_lib("shellscan"), command, cwd or os.getcwd())
     except Exception:  # fail open: a broken hook must never block all work
         return 0
+    if hit and hit[0] == "LAYOUT":
+        _, target, trees, verb = hit
+        wp = load_lib("work_paths")
+        helper = shlex.quote(os.path.normpath(os.path.join(HERE, "..", "scripts", "work-path.sh")))  # the kit's own copy: a project may hold none
+        print(
+            f"discard-guard: refused `git worktree {verb}` to {wp.escape_name(target)}: this project keeps its work trees under "
+            f"{wp.escape_name(trees)} (work_layout: enforced). Make the path with: "
+            f'"$(bash {helper} --make tree row <row> <session>)" '
+            "(then `git worktree add <that path> -b <branch>`, or `git worktree move <tree> <that path>`); "
+            "or prefix the command with ALLOW_WORK_LAYOUT=1 if the place is intended.",
+            file=sys.stderr,
+        )
+        return 2
     if hit and hit[0] == "SCRIPT":
         _, path, form = hit
         print(
