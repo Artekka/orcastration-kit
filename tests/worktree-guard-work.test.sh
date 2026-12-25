@@ -176,6 +176,7 @@ dgwant 0 "key on: move inside trees"        "$R" "git worktree move $T $W/trees/
 dgwant 2 "key on: move an existing tree out" "$R" "git worktree move $T $P/dump"
 dgwant 2 "key on: move out, relative"        "$R" "git worktree move $T ../dump"
 dgwant 2 "key on: move with -f"              "$R" "git worktree move -f $T ../dump"
+dgwant 2 "key on: a path that starts with - after --" "$R" "git worktree add -b k40 -- -loose"
 dgwant 2 "key on: move after --"             "$R" "git worktree move -- $T ../dump"
 dgwant 2 "key on: add inside trees, then move out" "$R" "git worktree add $W/trees/rows/ROW5/X -b m1 && git worktree move $W/trees/rows/ROW5/X ../dump"
 dgwant 0 "key on: add then move, both inside trees" "$R" "git worktree add $W/trees/rows/ROW5/X -b m1 && git worktree move $W/trees/rows/ROW5/X $W/trees/rows/ROW5/Y"
@@ -196,7 +197,7 @@ ln -sfn "$P" "$W/trees/out"
 dgwant 2 "key on: a link inside trees that points out" "$R" "git worktree add $W/trees/out/x -b k34"
 dgwant 2 "key on: a link inside trees that points out (move)" "$R" "git worktree move $T $W/trees/out/y"
 ln -sfn "$R" "$TMP/rlink"
-dgwant 0 "key on: a work root reached through a link" "$TMP" "git worktree add $TMP/rlink/envwork/trees/rows/ROW8/S -b k35" KIT_WORK_ROOT="$TMP/rlink/envwork"
+dgwant 0 "key on: a work root reached through a link" "$R" "git worktree add $TMP/rlink/envwork/trees/rows/ROW8/S -b k35" KIT_WORK_ROOT="$TMP/rlink/envwork"
 printf 'changed\n' >> "$R/src/a.ts"
 dgwant 2 "a dirty restore is still refused" "$R" "git checkout -- src/a.ts"
 dgwant 0 "ALLOW_DISCARD in the environment still allows a dirty restore" "$R" "git checkout -- src/a.ts" ALLOW_DISCARD=1
@@ -236,6 +237,22 @@ for v in "work_layout: on" "# work_layout: enforced" "work_layout: advised"; do
   b="$(cd "$R" && python3 -I -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("w",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print("on" if m.layout_enforced() else "off")' "$PYL")"
   eq "layout key [$v] (shell)" off "$a"; eq "layout key [$v] (python)" off "$b"
 done
+conf "worktrees: enforced"
+
+# G. Speed: with the key off a Write that creates something new starts NO extra git process for the layout key (the key is read from
+#    the main checkout's file with shell builtins first). A stub git on PATH logs every call.
+mkdir -p "$TMP/gitlog"; REALGIT="$(command -v git)"
+printf '#!/bin/sh\necho "$@" >> "%s/calls"\nexec "%s" "$@"\n' "$TMP/gitlog" "$REALGIT" > "$TMP/gitlog/git"; chmod +x "$TMP/gitlog/git"
+gitcalls() {  # <cwd> <file> -> number of git processes the hook starts
+  rm -f "$TMP/gitlog/calls"; guard "$1" "$2" PATH="$TMP/gitlog:$PATH" >/dev/null; [ -f "$TMP/gitlog/calls" ] && wc -l < "$TMP/gitlog/calls" | tr -d ' ' || echo 0
+}
+conf "worktrees: enforced"
+c_old="$(gitcalls "$T" "$T/src/a.ts")"; c_new="$(gitcalls "$T" "$T/src/newfile.ts")"; c_out="$(gitcalls "$T" "$TMP/gitlog/newfile.txt")"
+eq "key off: a new file in a tree starts as many git processes as an existing one" "$c_old" "$c_new"
+eq "key off: a new file outside any repo starts one git process (as before)" 1 "$c_out"
+conf "worktrees: enforced" "work_layout: enforced"
+c_on="$(gitcalls "$T" "$T/src/newfile.ts")"
+eq "key on: a new file inside a tree starts no git call for the layout either" "$c_old" "$c_on"
 conf "worktrees: enforced"
 
 # F. work_paths._git has a timeout: a git that hangs gives "no repository" (None) quickly instead of hanging the hook.

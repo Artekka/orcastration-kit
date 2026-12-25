@@ -72,25 +72,24 @@ HELPER="$(cd -- "$HOOKDIR/.." 2>/dev/null && pwd)/scripts/work-path.sh"; HELPERQ
 
 # work_layout: enforced = anything NEW directly in the parent folder of the project's main checkout (a file, or a first folder that
 # does not exist yet) is refused. Cheap first: only when the first part below $phys is new, only when the main checkout's ORCHESTRATION.md
-# (found from the session cwd) says enforced (shell builtins, no process); then git decides which folder is the project's parent.
+# (found from the session cwd) says enforced (shell builtins, no process, and no git call: the parent folder is worked out from the .git paths).
 first="${rest%%/*}"
 if [ ! -e "$phys/$first" ] && [ "${ALLOW_WORK_LAYOUT:-}" != 1 ] && [ -f "$LIBWORK" ]; then
   lcwd="$(json_str cwd)"; [ -n "$lcwd" ] || lcwd="${CLAUDE_PROJECT_DIR:-$PWD}"
-  lconf=""; ld="$lcwd"
+  lmain=""; ld="$lcwd"
   while [ -n "$ld" ]; do                 # the project's MAIN checkout from strings: a linked tree's .git file names it
-    if [ -d "$ld/.git" ]; then lconf="$ld/docs/orchestration/ORCHESTRATION.md"; break; fi
+    if [ -d "$ld/.git" ]; then lmain="$ld"; break; fi
     if [ -f "$ld/.git" ]; then
       lgit=""; IFS= read -r lgit < "$ld/.git" 2>/dev/null; lgit="${lgit#gitdir: }"
-      case "$lgit" in */.git/worktrees/*) lconf="${lgit%/.git/worktrees/*}/docs/orchestration/ORCHESTRATION.md" ;; *) lconf="$ld/docs/orchestration/ORCHESTRATION.md" ;; esac
+      case "$lgit" in */.git/worktrees/*) lmain="${lgit%/.git/worktrees/*}" ;; *) lmain="$ld" ;; esac
       break
     fi
     [ "$ld" = / ] && break
     ld="${ld%/*}"; [ -n "$ld" ] || ld=/
   done
-  if [ -n "$lconf" ] && . "$LIBWORK" 2>/dev/null && work_layout_key_in "$lconf"; then
-    lmain="$(git -C "$lcwd" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
-    if [ -n "$lmain" ] && lmain="$(cd -- "$lmain" 2>/dev/null && pwd -P)" && [ "$(dirname -- "$lmain")" = "$phys" ] \
-       && [ -f "$lmain/docs/orchestration/.kit-hooks" ] && work_layout_key_in "$lmain/docs/orchestration/ORCHESTRATION.md"; then
+  if [ -n "$lmain" ] && . "$LIBWORK" 2>/dev/null && work_layout_key_in "$lmain/docs/orchestration/ORCHESTRATION.md"; then
+    if lmain="$(cd -- "$lmain" 2>/dev/null && pwd -P)" && [ "${lmain%/*}" = "${phys%/}" ] \
+       && [ -f "$lmain/docs/orchestration/.kit-hooks" ]; then
       deny "Blocked by orcastration-kit: this project keeps its work inside its own folder (work_layout: enforced), and $(esc "$first") would be new directly in $phys, the folder that holds every project (a new file or a new top-level folder; a file inside a folder that already exists there is fine). Make the right place with bash $HELPERQ --make row <row> (or seat <ref> or logs [date]) and write there."
     fi
   fi
