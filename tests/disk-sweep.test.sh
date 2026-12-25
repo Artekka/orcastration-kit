@@ -332,7 +332,9 @@ while read -r w pid; do [ "$w" = start ] && { grep -qx "term $pid" "$HLOG" || nu
 [ "$nstart" -ge 1 ] && ok || bad "r1 F2: the sweep never called the hung docker (starts=$nstart)"
 eq "r1 F2: every hung docker call was killed by the sweep's timeout (a term line for each start)" 0 "$nunkilled"
 eq "r1 F2: no hung docker call ran to its end" 0 "$ndone"
-eq "r1 F2: each docker call got KIT_SWEEP_DOCKER_TIMEOUT (2 s) as its limit" "$nstart" "$(grep -cx 2 "$TOLOG")"
+nlimits="$(grep -c . "$TOLOG")"   # a TERM can land before the fake writes "start", so compare with >=, never ==
+eq "r1 F2: every limit the sweep gave a docker call is KIT_SWEEP_DOCKER_TIMEOUT (2 s)" 0 "$(grep -vcx 2 "$TOLOG")"
+[ "$nlimits" -ge "$nstart" ] && ok || bad "r1 F2: fewer limits logged ($nlimits) than docker calls started ($nstart)"
 orphans=0; while read -r p; do kill -0 "$p" 2>/dev/null && orphans=$((orphans+1)); done < "$HPIDS"
 eq "r1 F2: a killed hung docker leaves no sleep behind" 0 "$orphans"
 has "r1 F2: a hung docker counts as not answering" "docker did not answer" "$out"
