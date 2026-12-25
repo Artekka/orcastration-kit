@@ -118,12 +118,18 @@ seat_merge_bg_wait() {
   job=""
   return "$rc"
 }
-# Ends the running job: its direct children (a check's own processes) and the job itself. A process a check put in the
-# BACKGROUND itself survives; that is stated, not fixed.
+# Ends the running job: the job itself FIRST, then the direct children it had (a check's own processes). The old order ended the
+# children first and the job a moment later, so the job's shell went on to the check's NEXT command in that gap (56 ms measured, and
+# any slow kill widens it). The children are read BEFORE the job is signaled: once it is gone they belong to init. No STOP is used, so
+# a death of this script between two signals can never leave a stopped job behind; the job has the default TERM action (the checks
+# run in a plain `bash -c`, no TERM trap), so it dies at once. A process a check put in the BACKGROUND itself survives; that is stated,
+# not fixed.
 seat_merge_end_job() {
   [ -n "$job" ] || return 0
-  pkill -TERM -P "$job" 2>/dev/null
+  local kids
+  kids="$(pgrep -P "$job" 2>/dev/null | tr '\n' ' ')"
   kill -TERM "$job" 2>/dev/null
+  [ -z "$kids" ] || kill -TERM $kids 2>/dev/null
   return 0
 }
 # A refused run keeps its check log (the temp file is removed at exit, so a red could not be classified afterwards). The trigger
