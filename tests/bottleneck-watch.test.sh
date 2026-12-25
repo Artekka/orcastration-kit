@@ -156,14 +156,14 @@ bound "no-merge clock 90" "$(nom "$(aged 5410)")" "$(nom "$(aged 5470)")" "no me
 # because a TERM can land before the fake writes "start". The outer `timeout 120` is only a backstop, never a pass criterion.
 HBIN="$TMP/hbin"; mkdir -p "$HBIN"; HLOG="$TMP/hang.log"; HTO="$TMP/hang.timeout"; HPIDS="$TMP/hang.pids"
 printf '#!/usr/bin/env bash\necho "$*" >> "$HANG_TO"\nexec "%s" "$@"\n' "$(command -v timeout)" > "$HBIN/timeout"; chmod +x "$HBIN/timeout"
-hang_proof() {  # <label> <the fake tmux> <what a hung call is called>
+hang_proof() {  # <label> <the fake tmux> <the tmux subcommand that hangs>
   local fake="$2" out nstart ndone nunkilled=0 orphans=0 w hp sp
   : > "$HLOG"; : > "$HTO"; : > "$HPIDS"
   out="$(cd "$M" && timeout 120 env PATH="$HBIN:$PATH" HANG_LOG="$HLOG" HANG_TO="$HTO" HANG_PIDS="$HPIDS" BOTTLENECK_REPO="$M" BOTTLENECK_PS_FILE=/dev/null BOTTLENECK_NO_FETCH=1 BOTTLENECK_FREE_GB=500 BUDGET_NO_MERGE=100000 BOTTLENECK_TMUX="$fake" BOTTLENECK_TMUX_TIMEOUT=1 RECYCLE_TMUX_SESSION=kit bash "$BW" 2>&1; echo "rc=$?")"
   nstart="$(grep -c '^start ' "$HLOG")"; ndone="$(grep -c '^done ' "$HLOG")"
   while read -r w hp; do [ "$w" = start ] && { grep -qx "term $hp" "$HLOG" || nunkilled=$((nunkilled+1)); }; done < "$HLOG"
   # The shim logs a call BEFORE it starts tmux, so this needs no "start" line: a TERM that lands before the fake writes one cannot redden it.
-  [ "$(grep -cF " $fake " "$HTO")" -ge 1 ] && ok || bad "$1: the poll never called the hung tmux (shim lines=0)"
+  [ "$(grep -cF " $fake $3" "$HTO")" -ge 1 ] && ok || bad "$1: the poll never called the hanging subcommand '$3' (shim lines=0)"
   eq "$1: every hung call was killed by the poll's timeout (a term line for each start)" 0 "$nunkilled"
   eq "$1: no hung call ran to its end" 0 "$ndone"
   eq "$1: every tmux call got the bound BOTTLENECK_TMUX_TIMEOUT (1 s, after the -k 1 grace)" 0 "$(grep -F " $fake " "$HTO" | awk '$1 != "-k" || $2 != 1 || $3 != 1' | grep -c .)"
@@ -182,7 +182,7 @@ sleep 30 & sp=$!; echo "$sp" >> "$HANG_PIDS"
 wait "$sp"; echo "done $$" >> "$HANG_LOG"
 F
 chmod +x "$SLOW"
-hang_proof "a hung tmux" "$SLOW"; out="$HANG_OUT"
+hang_proof "a hung tmux" "$SLOW" has-session; out="$HANG_OUT"
 has "a hung tmux: one warning that names the timeout" "WARNING: tmux did not answer within 1s" "$out"; has "a hung tmux is no outlier and exit 0" "rc=0" "$out"
 # a server that answers has-session and list-panes but hangs on capture-pane (one pane stuck): the poll still ends
 HANG="$TMP/hangtmux"; cat > "$HANG" <<'F'
@@ -196,7 +196,7 @@ case "$1" in
 esac
 F
 chmod +x "$HANG"
-hang_proof "a hung capture-pane" "$HANG"; out="$HANG_OUT"
+hang_proof "a hung capture-pane" "$HANG" capture-pane; out="$HANG_OUT"
 has "a hung capture-pane: the poll still finishes clean" "0 outlier(s)" "$out"
 
 
