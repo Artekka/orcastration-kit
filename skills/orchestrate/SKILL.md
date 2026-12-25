@@ -90,6 +90,7 @@ The seat chooses a session's model at launch; a recycled session **never inherit
 - **A long background job the seat starts runs detached:** `setsid nohup <command> > <log> 2>&1 < /dev/null &` (a nightly run, a sweep, a report job). A plain `&` child dies with the seat's shell at its next recycle. Read its log at the poll.
 - A correction that changes a builder's next hour goes in a **top-of-board banner**, not only a message.
 - **A knob beats etiquette** (LESSON 54). Before telling siblings "don't run X", check whether the toolchain runs X for them; if so the rule is unachievable — ship an env knob and announce it. "I didn't run X" ≠ "X didn't run".
+- **A machine hold (a game-mode flag, `runtime/hold`, a memory floor) stops YOUR OWN running jobs first, then you answer** (C34, LESSON 63). Run `bash scripts/job-run.sh --pause` (prints each frozen job's limit and the running time it has used; the clock pauses with the job, so a pause never costs a job its limit), or `--stop` to end them, then answer with the count it prints. Split a read into "needs no play" and "needs a play" and send the interim at once. Long proofs, sims and probes start through `bash scripts/job-run.sh --row <ROW> -- <command>`, never bare.
 - **Keep a builder's hedges when you summarize** (LESSON 52). "A small piece of evidence" stays exactly that on the board.
 
 ## 5 · Hand-off verify gate — a SIBLING SESSION verifies

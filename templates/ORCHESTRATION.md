@@ -199,6 +199,9 @@ team:
   # sweep_keep_sources: docs/orchestration/BOARD.md, docs/orchestration/briefs   # optional: boards and brief folders that name worktrees in use (default: AGENT_BOARD.md)
   # sweep_idle_days: 14   # optional: idle days before the sweep removes an unmerged, detached or dirty worktree (3 to 365)
   gate_slots:       2
+  # job_slots:      2             # optional: long proofs and sims at once (scripts/job-run.sh; apart from the gate slots)
+  # job_hold_files:   <path>:<path> # optional: files whose presence holds every new job (colon separated; a project's game-mode flag)
+  # job_admit_cmd:   <command>      # optional: a command that exits non-zero to queue a job (a memory floor the kit cannot read)
   second_host:      <ssh-target>
   terminal:         auto
   interface:        cli             # cli | station

@@ -7,6 +7,13 @@ Newest first.
 **The recycle live-shell check no longer misses a live shell** (no key, no new setting)
 - **Fixed: `launch_live_shells` (`scripts/lib-launch.sh`) could report a live shell as none,** so `recycle-sibling.sh` went past its refusal and `tests/recycle-safety.test.sh` failed now and then (S1, S2). Three weak points: the shell's identity was `ps -o lstart=`, which follows the wall clock and reads differently after a clock step (now `/proc/<pid>/stat` field 22, `lstart` only without /proc); an empty first look returned at once (now the wait and the second look always run, and a shell the first look missed counts if /proc says it is older than the gap); a missing `ps` etime dropped the shell (with /proc it no longer does). Pinned by new cases S17, S18, S19.
 
+## 0.25.4 - 2026-12-24
+
+**One runner for long proofs and sims** (C14 + C34; optional team keys `job_slots`, `job_hold_files`, `job_admit_cmd`)
+- **Added: `scripts/job-run.sh`**, the runner for any proof, sim or probe longer than a minute that is not a gate. Own job slots (`job_slots`, default 2, apart from the gate slots); the throttle's load and memory rule in `scripts/lib-load-check.sh` (pinned equal by parity cases); the hold list (`runtime/hold`, `KIT_JOB_HOLD_FILES` or `job_hold_files:`) read before EACH start; an optional `job_admit_cmd:` (non-zero queues the job); start order by ticket (a running job never blocks the next job of its row; a waiter stopped by Ctrl-Z is skipped; ROWS SHARE the slots: the row with the fewest jobs running goes first, a tie goes to the row whose last start is oldest, then to arrival); a time limit that counts RUNNING time only (a stopped group's clock pauses, a zombie is not a live member, a hung running job dies at its limit, exit 124; a job that stops itself is never ended and `--status` says "stopped, not by a pause"); a stop file (exit 130); the `capped-run.sh` process cap (exit 125); rows-and-rate progress after 20 s; results on the caller's machine. `--pause`, `--resume`, `--stop`, `--status` act on the host's jobs.
+- **Added: `capped-run.sh` seam `KIT_CAPPED_PGID_FILE`** (inert unset): writes the command's group id; the variable is taken out of the command's environment, so a job that runs `capped-run.sh` itself never overwrites its runner's file. An admit command that cannot run (exit 124, 126, 127) admits the job with a note.
+- **Skill text (C34):** `orchestrate` and `orient-read`: on a machine hold, stop your own running jobs first, then answer with the count; `falsify`, the brief template and LESSON 63 name the runner. Mutants: see the header of `tests/job-run.test.sh`.
+
 ## 0.25.3 - 2026-12-24
 
 **Train priority slot, gate waits, a flaky test, and fork-safe probes** (no key, no new setting)
