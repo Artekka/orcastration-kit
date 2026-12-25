@@ -19,6 +19,7 @@ import sys
 USAGE = ("usage: work-path.sh [--make|--find] --root | tree row <row> <session> [kind] | tree train <n> | tree cloud <row> <kind> | "
          "tree export | row <row> [file] | seat <ref> | logs [date] | archive <yyyy-mm>")
 CAP = 200
+GIT_TIMEOUT_S = 5  # a git that hangs gives "no repository" (None) instead of holding a hook
 
 
 class WorkPathError(Exception):
@@ -30,6 +31,12 @@ class WorkPathError(Exception):
 
 def _usage():
     return WorkPathError(64, USAGE)
+
+
+def escape_name(n):
+    """A name as one safe printable piece for a message: bytes 0x20 to 0x7E stay (a backslash does not), every other byte becomes
+    \\xNN (two upper-case hex digits), so a newline or an escape byte never reaches the terminal raw. The shell twin does the same."""
+    return "".join(chr(b) if 0x20 <= b <= 0x7E and b != 0x5C else "\\x%02X" % b for b in os.fsencode(n))
 
 
 def check_name(n):
@@ -49,7 +56,7 @@ def check_name(n):
     elif n.startswith("-"):
         why = "starts with '-'"
     if why:
-        raise WorkPathError(64, "refused name '%s': %s" % (n, why))
+        raise WorkPathError(64, "refused name '%s': %s" % (escape_name(n), why))
 
 
 def check_cap(p):
@@ -59,23 +66,23 @@ def check_cap(p):
         raise WorkPathError(64, "refused: the path is %d characters, over the %d cap" % (n, CAP))
 
 
-def _git(args):
+def _git(args, cwd=None):
     try:
-        r = subprocess.run(["git"] + args, capture_output=True, text=True)
-    except OSError:
+        r = subprocess.run(["git"] + args, capture_output=True, text=True, cwd=cwd, timeout=GIT_TIMEOUT_S)
+    except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def main_checkout():
-    """The MAIN checkout's physical path, or None."""
-    cd = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+def main_checkout(cwd=None):
+    """The MAIN checkout's physical path, or None. `cwd`: look from that folder (a hook judges the folder a command runs in)."""
+    cd = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd)
     if not cd:
         return None
     if os.path.basename(cd) == ".git":
         main = os.path.dirname(cd)
     else:
-        out = _git(["worktree", "list", "--porcelain"]) or ""
+        out = _git(["worktree", "list", "--porcelain"], cwd) or ""
         first = out.splitlines()[0] if out else ""
         main = first[len("worktree "):] if first.startswith("worktree ") else ""
     if not main or not os.path.isdir(main):
@@ -83,8 +90,20 @@ def main_checkout():
     return os.path.realpath(main)
 
 
-def work_root():
-    main = main_checkout()
+def layout_enforced(cwd=None):
+    """True when the team key `work_layout: enforced` is set in the MAIN checkout's docs/orchestration/ORCHESTRATION.md (default off)."""
+    main = main_checkout(cwd)
+    if main is None:
+        return False
+    try:
+        with open(os.path.join(main, "docs", "orchestration", "ORCHESTRATION.md"), encoding="utf-8", errors="replace") as f:
+            return bool(re.search(r"^[ \t]*work_layout:[ \t]*enforced([ \t]|#|$)", f.read(), re.M))
+    except OSError:
+        return False
+
+
+def work_root(cwd=None):
+    main = main_checkout(cwd)
     if main is None:
         raise WorkPathError(1, "not inside a git repository")
     v = os.environ.get("KIT_WORK_ROOT", "")

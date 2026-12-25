@@ -20,6 +20,12 @@ _work_usage() {
   return 64
 }
 
+# _work_esc <name>: the name as one safe printable piece for a message: bytes 0x20 to 0x7E stay (a backslash does not), every other
+# byte becomes \xNN (two upper-case hex digits), so a newline or an escape byte never reaches the terminal. Same rule in work_paths.py.
+_work_esc() {
+  printf '%s' "$1" | LC_ALL=C od -An -v -tu1 | LC_ALL=C awk '{ for (i = 1; i <= NF; i++) { b = $i + 0; if (b >= 32 && b <= 126 && b != 92) printf "%c", b; else printf "\\x%02X", b } }'
+}
+
 # _work_name <name>: one path part. Refused: empty, ".", "..", a slash, a leading "-", and any byte outside printable ASCII (0x21 to 0x7E:
 # so no space, control character, non-ASCII or invalid byte). Judged on BYTES with LC_ALL=C, so the answer never depends on the locale;
 # hooks/lib/work_paths.py applies the same rule to the same bytes.
@@ -33,7 +39,7 @@ _work_name() {
   elif [[ "$n" == -* ]];               then why="starts with '-'"
   fi
   [ -z "$why" ] && return 0
-  _work_err "refused name '$n': $why"; return 64
+  _work_err "refused name '$(_work_esc "$n")': $why"; return 64
 }
 
 # _work_cap <path>: refuse a path over 200 BYTES (exit 64, one line).
@@ -53,10 +59,32 @@ _work_main() {
   ( cd "$main" 2>/dev/null && pwd -P )
 }
 
+# work_layout_enforced: true when the team key `work_layout: enforced` is set in the MAIN checkout's ORCHESTRATION.md (default off).
+# work_layout_key_in <file>: true when the file holds `work_layout: enforced` (a comment, `on` or `advised` is off). The ONE place that
+# spells the key in shell (work_paths.py spells it for Python; tests/worktree-guard-work.test.sh pins both and the hook). Starts no process.
+work_layout_key_in() {
+  local line re='^[[:space:]]*work_layout:[[:space:]]*enforced([[:space:]]|#|$)'
+  [ -r "$1" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" =~ $re ]] && return 0
+  done < "$1"
+  return 1
+}
+work_layout_enforced() {
+  local main; main="$(_work_main)" || return 1
+  work_layout_key_in "$main/docs/orchestration/ORCHESTRATION.md"
+}
+
 # work_root: the project's work root, absolute.
 work_root() {
-  local main v
+  local main
   main="$(_work_main)" || { _work_err "not inside a git repository"; return 1; }
+  _work_root_of "$main"
+}
+
+# _work_root_of <main checkout>: the root for a main checkout the caller already knows (a hook that has resolved it).
+_work_root_of() {
+  local main="$1" v
   v="${KIT_WORK_ROOT:-}"
   if [ -z "$v" ]; then
     v="$(sed -n -E 's/^[[:space:]]*work_root:[[:space:]]*(.*[^[:space:]])[[:space:]]*$/\1/p' "$main/docs/orchestration/ORCHESTRATION.md" 2>/dev/null | head -n1)"
