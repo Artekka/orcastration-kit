@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.8 - 2026-12-24
 
 **`tests/job-run.test.sh` no longer fails now and then at case 16b** (test only; no key, no script change)
 - **Fixed: a stand-in job a slow host admitted late outlived its case.** Each case ended with `touch release-all; sleep 0.5`; the next case's `clean_marks` deleted `release-all`, so a job admitted after the wait never ended and held the single slot (`JOB_SLOTS=1`) of the next case. 16b then timed out (2 or 3 of 92 on a loaded PC). `scripts/job-run.sh` was right.
