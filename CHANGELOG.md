@@ -2,6 +2,16 @@
 
 Newest first.
 
+## Unreleased
+
+**The work-tree hooks know the `.work/` layout, R2 of the work folder row** (new optional team key `work_layout: enforced`, default off)
+- **Changed: `hooks/worktree-guard.sh` lets a file in the work folder pass.** A file under `<work_root>/rows`, `seat`, `logs` or `archive` passes in the MAIN checkout when git ignores it (`git check-ignore`); before, all four were refused. The path is resolved first: a `..` component, a link that is the file itself, or a link anywhere in the part below the resolved folder ends the pass, so a path that leaves the four folders is refused. Anything else in the main checkout is refused as before, ignored files outside the work root included (`.env`, `build/`). The root comes from `scripts/lib-work.sh` (the shell twin; no Python start). With the key off this and the new refusal text are the only changes.
+- **Changed: the refusal text** names `git worktree add "$(bash scripts/work-path.sh --make tree row <row> <session>)" -b <branch>` instead of a typed `../<repo>-<session>` path (that path is the parent folder again), and points notes, verdicts, logs and drafts at the work folder. The file name in the text is printed escaped (bytes outside 0x20 to 0x7E and a backslash as `\xNN`).
+- **Added: team key `work_layout: enforced`** (default off; the `.kit-hooks` marker is needed). `worktree-guard.sh` then refuses a NEW file directly in the folder that holds the project (the parent of the main checkout); `discard-guard.py` (it also needs `safety_guards: on`) refuses a `git worktree add` whose folder lies outside `<work_root>/trees` and names the helper command. Both read the path through the one parser of `git worktree add` in `discard-guard.py` and the root through the helper (`hooks/lib/work_paths.py`: `work_root(cwd)` and `layout_enforced(cwd)` now take the folder to look from). Override for one command: the prefix `ALLOW_WORK_LAYOUT=1`.
+- **Changed: a refused name is printed escaped** by `scripts/work-path.sh` and `work_paths.py` (one line, no raw control or escape byte), the same text from both twins.
+- **Known gap:** a file made by a Bash command (`touch`, a redirect) in the parent folder is not judged; only the Write tools are. Nothing existing is moved or removed.
+- **Check:** `tests/worktree-guard-work.test.sh` runs the REAL hooks on fake repos (both cwds, every path form above, the key off and on, a non-default `work_root:` and `KIT_WORK_ROOT` giving the same root in both hooks); `tests/work-paths.test.sh` now pins the two hooks as the only callers of the helper and the escaped names.
+
 ## 0.25.8 - 2026-12-24
 
 **`tests/job-run.test.sh` no longer fails now and then at case 16b** (test only; no key, no script change)
