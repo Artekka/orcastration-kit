@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.9 - 2026-12-25
 
 **The work-tree hooks know the `.work/` layout, R2 of the work folder row** (new optional team key `work_layout: enforced`, default off)
 - **Changed: `hooks/worktree-guard.sh` lets a file in the work folder pass.** A file under `<work_root>/rows`, `seat`, `logs` or `archive` passes in the MAIN checkout when git ignores it (`git check-ignore`); before, all four were refused. The path is resolved first: a `..` component, a link that is the file itself, or a link anywhere in the part below the resolved folder ends the pass, so a path that leaves the four folders is refused. Anything else in the main checkout is refused as before, ignored files outside the work root included (`.env`, `build/`). The root comes from `scripts/lib-work.sh` (the shell twin; no Python start). With the key off this and the new refusal text are the only changes.
