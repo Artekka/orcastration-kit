@@ -9,6 +9,12 @@ Newest first.
 - **Fixed: the `station` job's `eframe_is_built_with_the_system_clipboard` test needs every locked package** (`cargo metadata --offline`, also the ones only other platforms use). `station/scripts/gate.sh` now runs `cargo fetch --locked` before `cargo test`. Offline it prints one NOTE line and goes on: the next test may then fail for missing packages.
 - **Fixed: `aside_name` in `station/scripts/deploy.sh` let a "/" or ".." in the build id from `VERSION.txt` into a file name.** An id outside letters, digits, dot, underscore and hyphen, or with "..", now reads as `unknown`.
 
+## 0.25.8 - 2026-12-24
+
+**`tests/job-run.test.sh` no longer fails now and then at case 16b** (test only; no key, no script change)
+- **Fixed: a stand-in job a slow host admitted late outlived its case.** Each case ended with `touch release-all; sleep 0.5`; the next case's `clean_marks` deleted `release-all`, so a job admitted after the wait never ended and held the single slot (`JOB_SLOTS=1`) of the next case. 16b then timed out (2 or 3 of 92 on a loaded PC). `scripts/job-run.sh` was right.
+- **Added: a `drain` helper** replaces all 17 of those teardowns. It polls (30 s deadline) until none of the file's stand-ins is alive; a real leak FAILS naming each pid, age and command. Case 16c delays one stand-in 1.5 s after admission and is red without the polling. A pin fails if a release-all plus fixed sleep teardown comes back.
+
 ## 0.25.7 - 2026-12-24
 
 **Project work folder helper, R1 of the work folder row** (no key needed, no caller yet: a project that does nothing behaves as before)
