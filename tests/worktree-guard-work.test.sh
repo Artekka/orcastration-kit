@@ -89,6 +89,17 @@ r="$(guard "$R" "$R/src/$(printf 'a\177b\303\251').ts")"
 has "text: DEL escaped" 'x7F' "$r"; has "text: non-ASCII escaped" 'xC3' "$r"
 case "$r" in *$'\177'*) bad "text: a raw DEL reached the output" ;; *) ok ;; esac
 
+# A4b. The command the refusal prints must WORK in a project that holds no scripts/work-path.sh (the fixture has none): it names the
+#      kit's own copy by absolute path (derived from the hook's location); extract it from the text, run it, follow it.
+[ ! -e "$R/scripts/work-path.sh" ] && ok || bad "fixture: the project must not hold scripts/work-path.sh"
+r="$(guard "$R" "$R/src/a.ts")"
+hc="$(printf '%s' "$r" | python3 -c 'import re,sys; m=re.search(r"bash (/\S+) --make tree row <row> <session>", sys.stdin.read()); print(m.group(1) if m else "")')"
+eq "text: the helper is the kit's own copy, by absolute path" "$ROOT/scripts/work-path.sh" "$hc"
+out="$(cd "$R" && bash "$hc" --make tree row ROWX SESSX 2>&1)"; rc=$?
+eq "text: the printed command exits 0" 0 "$rc"; eq "text: it prints a path under the work root" "$W/trees/rows/ROWX/SESSX" "$out"
+git -C "$R" worktree add -q -b followed "$out" >/dev/null 2>&1 && ok || bad "text: git worktree add on the printed path failed"
+git -C "$R" worktree remove --force "$out" >/dev/null 2>&1; git -C "$R" branch -q -D followed >/dev/null 2>&1
+
 # A5. The switches: no marker, or `worktrees: advised` = allow everything (as today).
 rm -f "$R/docs/orchestration/.kit-hooks"; both PASS "no marker" "$R/src/a.ts"; : > "$R/docs/orchestration/.kit-hooks"
 conf "worktrees: advised"; both PASS "advised" "$R/src/a.ts"; conf "worktrees: enforced"
@@ -102,7 +113,19 @@ r="$(guard "$R" "$P/new.txt")"
 has "layout text: the key" "work_layout" "$r"; has "layout text: the row command" "bash scripts/work-path.sh --make row <row>" "$r"
 both PASS   "key on: an existing file there is edited" "$P/old.txt"
 both PASS   "key on: a file in a folder that is not a project" "$P/otherdir/x.txt"
-both PASS   "key on: a new folder below the parent" "$P/newdir/x.txt"
+both REFUSE "key on: a NEW folder below the parent (the dumpster)" "$P/newdir/x.txt"
+both REFUSE "key on: a new folder two levels down" "$P/newdir2/a/b/x.txt"
+both PASS   "key on: a new subfolder inside a folder that exists there" "$P/otherdir/newsub/x.txt"
+both PASS   "key on: override in the hook environment (file)" "$P/new9.txt" ALLOW_WORK_LAYOUT=1
+both PASS   "key on: override in the hook environment (folder)" "$P/newdir9/x.txt" ALLOW_WORK_LAYOUT=1
+r="$(guard "$R" "$P/newdir/x.txt")"; has "layout text: a new folder is named" "work_layout" "$r"
+hc="$(printf '%s' "$r" | python3 -c 'import re,sys; m=re.search(r"bash (/\S+) --make row <row>", sys.stdin.read()); print(m.group(1) if m else "")')"
+eq "layout text: the helper is the kit's own copy, by absolute path" "$ROOT/scripts/work-path.sh" "$hc"
+out="$(cd "$R" && bash "$hc" --make row ROWY 2>&1)"; rc=$?; eq "layout text: the printed command exits 0" 0 "$rc"; eq "layout text: it prints a path under the work root" "$W/rows/ROWY" "$out"
+for v in "work_layout: on" "# work_layout: enforced" "work_layout: advised"; do   # the HOOK itself, not only the lib function
+  conf "worktrees: enforced" "$v"; both PASS "hook: key spelled [$v] is off" "$P/spell.txt"
+done
+conf "worktrees: enforced" "work_layout: enforced"
 both PASS   "key on: a file inside the project (work folder)" "$W/rows/ROW1/v.txt"
 both REFUSE "key on: tracked file in the main checkout (as before)" "$R/src/a.ts"
 conf "worktrees: advised" "work_layout: enforced"
@@ -141,10 +164,43 @@ dgwant 0 "key on: a path only a substitution knows (fail open)" "$R" 'git worktr
 dgwant 0 "key on: not a worktree add"       "$R" "git worktree list"
 dgwant 0 "key on: not a repo (fail open)"   "$TMP" "git worktree add ../x"
 r="$(dg "$R" "git worktree add ../proj-s1 -b k5")"
-has "layout refusal names the helper" "bash scripts/work-path.sh --make tree row <row> <session>" "$r"
+hc="$(printf '%s' "$r" | python3 -c 'import re,sys; m=re.search(r"bash (/\S+) --make tree row <row> <session>", sys.stdin.read()); print(m.group(1) if m else "")')"
+eq "layout refusal: the helper is the kit's own copy, by absolute path" "$ROOT/scripts/work-path.sh" "$hc"
+out="$(cd "$R" && bash "$hc" --make tree row ROWZ SESSZ 2>&1)"; rc=$?
+eq "layout refusal: the printed command exits 0 in a project without the script" 0 "$rc"; eq "layout refusal: it prints a path under the work root" "$W/trees/rows/ROWZ/SESSZ" "$out"
 has "layout refusal names the trees root" "$W/trees" "$r"
 r="$(dg "$R" "git worktree add $P/$(printf 'q\177r') -b k14")"
 case "$r" in *$'\177'*) bad "layout refusal: a raw DEL reached stderr" ;; *) has "layout refusal: DEL escaped" 'x7F' "$r" ;; esac
+# L2. `git worktree move` obeys the same rule (the destination is the second positional word of the one parser).
+dgwant 0 "key on: move inside trees"        "$R" "git worktree move $T $W/trees/rows/ROW1/Sib1b"
+dgwant 2 "key on: move an existing tree out" "$R" "git worktree move $T $P/dump"
+dgwant 2 "key on: move out, relative"        "$R" "git worktree move $T ../dump"
+dgwant 2 "key on: move with -f"              "$R" "git worktree move -f $T ../dump"
+dgwant 2 "key on: move after --"             "$R" "git worktree move -- $T ../dump"
+dgwant 2 "key on: add inside trees, then move out" "$R" "git worktree add $W/trees/rows/ROW5/X -b m1 && git worktree move $W/trees/rows/ROW5/X ../dump"
+dgwant 0 "key on: add then move, both inside trees" "$R" "git worktree add $W/trees/rows/ROW5/X -b m1 && git worktree move $W/trees/rows/ROW5/X $W/trees/rows/ROW5/Y"
+dgwant 2 "key on: git -C then move out"      "$TMP" "git -C $R worktree move $T $P/dump"
+dgwant 0 "key on: worktree list/remove/prune are not moves" "$R" "git worktree remove $T --force"
+r="$(dg "$R" "git worktree move $T ../dump")"; has "move refusal names the helper" "--make tree row <row> <session>" "$r"
+conf "worktrees: enforced"
+dgwant 0 "key off: move out"                "$R" "git worktree move $T ../dump"
+conf "worktrees: enforced" "work_layout: enforced"
+
+# L3. The overrides: only ALLOW_WORK_LAYOUT turns the layout check off, never ALLOW_DISCARD (prefix or environment); a link inside
+#     trees that points out is refused (the target is resolved); a work root reached through a link is judged by where it lives.
+dgwant 2 "key on: the ALLOW_DISCARD prefix does not override the layout" "$R" "ALLOW_DISCARD=1 git worktree add ../proj-s7 -b k30"
+dgwant 2 "key on: ALLOW_DISCARD in the environment does not override the layout" "$R" "git worktree add ../proj-s8 -b k31" ALLOW_DISCARD=1
+dgwant 0 "key on: ALLOW_WORK_LAYOUT in the environment" "$R" "git worktree add ../proj-s9 -b k32" ALLOW_WORK_LAYOUT=1
+dgwant 2 "key on: ALLOW_WORK_LAYOUT=0 is no override" "$R" "ALLOW_WORK_LAYOUT=0 git worktree add ../proj-s10 -b k33"
+ln -sfn "$P" "$W/trees/out"
+dgwant 2 "key on: a link inside trees that points out" "$R" "git worktree add $W/trees/out/x -b k34"
+dgwant 2 "key on: a link inside trees that points out (move)" "$R" "git worktree move $T $W/trees/out/y"
+ln -sfn "$R" "$TMP/rlink"
+dgwant 0 "key on: a work root reached through a link" "$TMP" "git worktree add $TMP/rlink/envwork/trees/rows/ROW8/S -b k35" KIT_WORK_ROOT="$TMP/rlink/envwork"
+printf 'changed\n' >> "$R/src/a.ts"
+dgwant 2 "a dirty restore is still refused" "$R" "git checkout -- src/a.ts"
+dgwant 0 "ALLOW_DISCARD in the environment still allows a dirty restore" "$R" "git checkout -- src/a.ts" ALLOW_DISCARD=1
+git -C "$R" checkout -q -- src/a.ts
 conf "worktrees: enforced"
 
 # D. One root for both hooks: with a non-default `work_root:` key and with KIT_WORK_ROOT set, the shell twin and the Python twin
@@ -181,6 +237,13 @@ for v in "work_layout: on" "# work_layout: enforced" "work_layout: advised"; do
   eq "layout key [$v] (shell)" off "$a"; eq "layout key [$v] (python)" off "$b"
 done
 conf "worktrees: enforced"
+
+# F. work_paths._git has a timeout: a git that hangs gives "no repository" (None) quickly instead of hanging the hook.
+mkdir -p "$TMP/slowbin"; printf '#!/bin/sh\nsleep 5\n' > "$TMP/slowbin/git"; chmod +x "$TMP/slowbin/git"
+t0=$(date +%s)
+res="$(cd "$R" && PATH="$TMP/slowbin:$PATH" python3 -I -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("w",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.GIT_TIMEOUT_S=0.3; print(m.main_checkout())' "$PYL" 2>&1)"
+t1=$(date +%s)
+eq "a hanging git: no repository, no traceback" "None" "$res"; [ $((t1-t0)) -le 3 ] && ok || bad "a hanging git held the call for $((t1-t0)) s"
 
 echo "worktree-guard-work: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

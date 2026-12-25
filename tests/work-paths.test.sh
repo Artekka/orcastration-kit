@@ -204,7 +204,7 @@ $W/rows/A" "$fn"
 # I. A project that does nothing behaves as today (ruling 1): no script, hook, skill, template or agent names the helper yet,
 #    (the two hooks of piece 2 are the only callers; tests/worktree-guard-work.test.sh pins them),
 #    the evidence dir default is the old scratch root, and the helper never reads a key a project did not write.
-callers="$(cd "$ROOT" && grep -rlIE 'lib-work\.sh|work_paths|work-path\.sh|KIT_WORK_ROOT' scripts hooks skills agents templates 2>/dev/null | grep -vE '^(scripts/lib-work\.sh|scripts/work-path\.sh|hooks/lib/work_paths\.py)$' | sort | tr '\n' ' ')"
+callers="$(cd "$ROOT" && grep -rlIE 'lib-work\.sh|work_paths|work-path\.sh|KIT_WORK_ROOT' scripts hooks skills agents templates station extras plugins 2>/dev/null | grep -vE '^(scripts/lib-work\.sh|scripts/work-path\.sh|hooks/lib/work_paths\.py)$' | sort | tr '\n' ' ')"
 eq "only the two work-folder hooks name the helper (piece 2: worktree-guard.sh sources the shell lib, discard-guard.py loads the python twin)" "hooks/discard-guard.py hooks/worktree-guard.sh " "$callers"
 grep -qF 'evidence dir:   ~/.orcastration-kit/scratch/<YYYY>/<Month>/<row>/' "$ROOT/templates/ORCHESTRATION.md" && ok || bad "the evidence dir default changed"
 grep -qF 'work_root' "$ROOT/templates/ORCHESTRATION.md" && bad "the overlay template names work_root before a project can adopt it" || ok
