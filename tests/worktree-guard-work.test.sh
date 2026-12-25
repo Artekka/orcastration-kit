@@ -135,6 +135,25 @@ both REFUSE "key on, worktrees advised: parent folder still refused" "$P/new2.tx
 rm -f "$R/docs/orchestration/.kit-hooks"; both PASS "key on, no marker" "$P/new3.txt"; : > "$R/docs/orchestration/.kit-hooks"
 conf "worktrees: enforced"
 
+# B2. A tree whose .git file holds a RELATIVE gitdir (git 2.48+ with --relative-paths writes it): resolved against the folder of the .git
+#     file, never against the hook's own working folder; from the tree root and from a subfolder, the parent-folder refusal still holds.
+git -C "$R" worktree add -q --detach "$W/trees/rows/ROW1/Rel" >/dev/null 2>&1
+TR="$W/trees/rows/ROW1/Rel"; mkdir -p "$TR/sub/deeper"
+gd="$(sed -n 's/^gitdir: //p' "$TR/.git")"
+printf 'gitdir: %s\n' "$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$gd" "$TR")" > "$TR/.git"
+case "$(cat "$TR/.git")" in "gitdir: ../"*) ok ;; *) bad "fixture: the .git file is not relative: $(cat "$TR/.git")" ;; esac
+git -C "$TR" rev-parse --show-toplevel >/dev/null 2>&1 && ok || bad "fixture: git cannot use the relative .git file"
+conf "worktrees: enforced" "work_layout: enforced"
+for c in "$TR" "$TR/sub" "$TR/sub/deeper"; do
+  r="$(guard "$c" "$P/relnew.txt")";   case "$r" in REFUSE*) ok ;; *) bad "relative .git, cwd ${c#"$TR"}: a new file in the parent was not refused: ${r:0:100}" ;; esac
+  r="$(guard "$c" "$P/reldir/x.txt")"; case "$r" in REFUSE*) ok ;; *) bad "relative .git, cwd ${c#"$TR"}: a new top-level folder was not refused: ${r:0:100}" ;; esac
+  r="$(guard "$c" "$P/otherdir/x.txt")"; case "$r" in PASS*) ok ;; *) bad "relative .git, cwd ${c#"$TR"}: a file in an existing folder must pass: ${r:0:100}" ;; esac
+done
+r="$(guard "$TR/sub" "$P/old.txt")"; eq "relative .git: an existing file in the parent passes" PASS "${r%% *}"
+conf "worktrees: enforced"
+for c in "$TR" "$TR/sub"; do r="$(guard "$c" "$P/relnew2.txt")"; eq "relative .git, key off: unchanged (passes)" PASS "${r%% *}"; done
+conf "worktrees: enforced" "work_layout: enforced"
+
 # C. discard-guard: `git worktree add` outside <work_root>/trees is refused only under the key; one parser (the tool's own).
 dg() {  # <cwd> <command> [env assignments] -> "rc=N <stderr>"
   local cwd="$1" cmd="$2" j rc err; shift 2
@@ -255,6 +274,8 @@ eq "key off: a new file outside any repo starts one git process (as before)" 1 "
 conf "worktrees: enforced" "work_layout: enforced"
 c_on="$(gitcalls "$T" "$T/src/newfile.ts")"
 eq "key on: a new file inside a tree starts no git call for the layout either" "$c_old" "$c_on"
+c_rel_old="$(gitcalls "$TR" "$TR/src/a.ts")"; c_rel_new="$(gitcalls "$TR" "$TR/src/newfile.ts")"
+eq "relative .git, key on: a new file in the tree starts no extra git process" "$c_rel_old" "$c_rel_new"
 conf "worktrees: enforced"
 
 # F. work_paths._git has a timeout: a git that hangs gives "no repository" (None) quickly instead of hanging the hook.
