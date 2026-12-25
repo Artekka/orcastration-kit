@@ -388,6 +388,35 @@ sandbox; branch feat src/b.txt new; G -C "$SB/merge" fetch -q; G -C "$SB/merge" 
 sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"; has "T29 removed the worktree that held a node_modules link" "removed builder worktree" "$OUT"; eq "T29 it is gone" no "$([ -d "$SB/bw" ] && echo yes || echo no)"; eq "T29 the install behind the link stays" yes "$([ -d "$SB/shared-nm" ] && echo yes || echo no)"
 
 
+# 29b. the removal log and the work_layout key. Key off: the output is the same line as before and ONE log line is written
+#      in the runtime override's parent; a kept tree writes none. Key on (work_layout: enforced, committed on main): the row's other trees
+#      are named, never removed; the last tree of a row takes its empty row folder with it.
+sandbox; branch feat src/b.txt new; G -C "$SB/merge" fetch -q; G -C "$SB/merge" worktree add -q "$SB/bw" -b feat origin/feat
+tipbw=$(git -C "$SB/bw" rev-parse HEAD); bwp="$(cd "$SB/bw" && pwd -P)"
+sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"
+eq "T29b key off: the removal line, exactly as before" "seat-merge: removed builder worktree $bwp (clean: no tracked, untracked or non-rebuildable ignored file; no commit beyond origin/main; no file changed in 0 min; no process cwd inside)" "$(grep '^seat-merge: removed builder worktree' "$SB/out")"
+eq "T29b key off: no layout line" "" "$(grep 'other trees of this row' "$SB/out")"
+eq "T29b one log line" 1 "$(wc -l < "$SB/work-tree-removals.log" | tr -d ' ')"
+eq "T29b log: path, branch, tip, who" "$(printf '%s\tfeat\t%s\tseat-merge' "$bwp" "$tipbw")" "$(cut -f2- "$SB/work-tree-removals.log")"
+sandbox; branch feat src/b.txt new; G -C "$SB/merge" fetch -q; G -C "$SB/merge" worktree add -q "$SB/bw" -b feat origin/feat; echo wip > "$SB/bw/untracked.txt"
+sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"; eq "T29b a kept tree writes no log line" no "$([ -f "$SB/work-tree-removals.log" ] && echo yes || echo no)"
+# key on
+keyon_sandbox() {
+  sandbox; G -C "$SB/builder" fetch -q origin; G -C "$SB/builder" checkout -q -B main origin/main
+  mkdir -p "$SB/builder/docs/orchestration"; printf 'work_layout: enforced\n' > "$SB/builder/docs/orchestration/ORCHESTRATION.md"
+  G -C "$SB/builder" add docs/orchestration/ORCHESTRATION.md; G -C "$SB/builder" commit -q -m "docs: key"; G -C "$SB/builder" push -q origin main
+  branch feat src/b.txt new; G -C "$SB/merge" fetch -q
+}
+keyon_sandbox; mkdir -p "$SB/x/trees/rows/R1"; G -C "$SB/merge" worktree add -q "$SB/x/trees/rows/R1/s1" -b feat origin/feat; G -C "$SB/merge" worktree add -q "$SB/x/trees/rows/R1/s2" -b other origin/main
+sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"
+has "T29b key on: the merged tree is removed" "removed builder worktree" "$OUT"; has "T29b key on: the row's other tree is named" "other trees of this row still stand: $(cd "$SB/x/trees/rows/R1/s2" && pwd -P)" "$OUT"
+eq "T29b key on: the other tree is NOT removed" yes "$([ -d "$SB/x/trees/rows/R1/s2" ] && echo yes || echo no)"
+keyon_sandbox; mkdir -p "$SB/x/trees/rows/R1"; G -C "$SB/merge" worktree add -q "$SB/x/trees/rows/R1/s1" -b feat origin/feat
+sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"
+eq "T29b key on: the last tree of the row takes its empty row folder" no "$([ -d "$SB/x/trees/rows/R1" ] && echo yes || echo no)"; eq "T29b key on: the parent folders stay" yes "$([ -d "$SB/x/trees/rows" ] && echo yes || echo no)"
+keyon_sandbox; G -C "$SB/merge" worktree add -q "$SB/bw" -b feat origin/feat; sm SEAT_MERGE_IDLE_MINUTES=0 -- feat "$BSHA" "m"
+eq "T29b key on, a tree outside trees/rows: no layout line" "" "$(grep 'other trees of this row' "$SB/out")"; has "T29b and it is removed as before" "removed builder worktree" "$OUT"
+
 # 30. a conflict ONLY on generated paths (the `generated:` list, read before the merge) is resolved: main's copy, then the generator
 # rebuilds it in its own commit; the checks run on that tree. Anything else conflicting, a generator that fails or writes an unlisted
 # path, or a generated path one side deleted, is refused as before.

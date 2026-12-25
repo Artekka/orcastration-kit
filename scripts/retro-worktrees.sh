@@ -39,32 +39,28 @@ bw_load_rebuildable_dirs "$(bw_main_tree)"
 # One retry. A stale origin/main only makes fewer trees look merged, which is the safe direction.
 git fetch origin >/dev/null 2>&1 || { sleep 2; git fetch origin >/dev/null 2>&1; } || echo "retro-worktrees: fetch failed; using the local origin/main" >&2
 
-# empty_fresh_reason <path> <branch>: prints why a young empty worktree is kept, or nothing.
-empty_fresh_reason() {
-  local path=$1 br=$2 hours="${RETRO_EMPTY_KEEP_HOURS:-24}" gd made age
-  [[ "$hours" =~ ^[0-9]+$ ]] || hours=24
-  [ "$hours" -gt 0 ] && [ -d "$path" ] || return 0
-  if git reflog show --format=%gs "refs/heads/$br" 2>/dev/null | grep -qE '^(commit|cherry-pick|revert|merge|am|pull)([ :(]|$)'; then return 0; fi
-  gd=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || gd=""
-  made=""; [ -n "$gd" ] && { made=$(stat -c %Y "$gd/commondir" 2>/dev/null) || made=$(stat -f %m "$gd/commondir" 2>/dev/null) || made=""; }
-  if ! [[ "$made" =~ ^[0-9]+$ ]]; then
-    echo "branch $br has no commit of its own and the age of the worktree could not be read (an empty tree is kept for $hours h: it waits for its builder)"; return 0
-  fi
-  age=$(( ($(date +%s) - made) / 3600 ))
-  [ "$age" -ge "$hours" ] && return 0
-  echo "branch $br has no commit of its own and the worktree was made $age h ago (an empty tree is kept for $hours h: it waits for its builder)"
-}
-
+# the team key work_layout: enforced (lib-work.sh, only where the project installed it): key off = the retro below, as before
+layout=0
+if [ -r "$LIB/lib-work.sh" ] && ( . "$LIB/lib-work.sh" && work_layout_enforced ) 2>/dev/null; then layout=1; fi
 removed=0; kept=0; verb=removed; [ "$dry" = 1 ] && verb="would remove"
 handle() {  # $1 = path, $2 = branch
   local path=$1 br=$2 why err
   if [ -d "$path" ] && [ "$(cd "$path" && pwd -P)" = "$(cd "$here" && pwd -P)" ]; then
     echo "retro-worktrees: kept $path: it is the worktree this ran in"; kept=$((kept + 1)); return
   fi
+  if [ "$layout" = 1 ]; then
+    # work_layout: enforced: the seat removes a tree at the merge, not the session at its retro (Art, 2026-12-24). Nothing is removed here;
+    # every tree is named for the seat with its state, landed or not (bash scripts/work-trees-poll.sh lists what the seat may remove).
+    local lnd="not landed" st why2
+    git merge-base --is-ancestor "refs/heads/$br" origin/main 2>/dev/null && lnd=landed
+    why2=$(worktree_removal_blocker "$path" "$br" "$here")
+    st=$(bw_state_of_reason "$why2")
+    echo "retro-worktrees: kept $path: the seat removes it at the merge ($lnd, $st): tell the seat"; kept=$((kept + 1)); return
+  fi
   if ! git merge-base --is-ancestor "refs/heads/$br" origin/main 2>/dev/null; then
     echo "retro-worktrees: kept $path: branch $br is not merged into origin/main"; kept=$((kept + 1)); return
   fi
-  why=$(empty_fresh_reason "$path" "$br")
+  why=$(bw_empty_fresh_reason "$path" "$br")
   if [ -n "$why" ]; then echo "retro-worktrees: kept $path: $why"; kept=$((kept + 1)); return; fi
   why=$(worktree_removal_blocker "$path" "$br" "$here")
   if [ -n "$why" ]; then echo "retro-worktrees: kept $path: $why"; kept=$((kept + 1)); return; fi

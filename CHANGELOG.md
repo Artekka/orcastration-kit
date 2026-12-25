@@ -2,6 +2,17 @@
 
 Newest first.
 
+## Unreleased
+
+**The seat sees every landed work tree and removes it on purpose, R4 of the work folder row** (no new key; the retro change is under `work_layout: enforced`)
+- **Added: `scripts/work-trees-poll.sh`** (read-only; works with or without the key). One line per linked tree whose tip is on origin's default branch and that still stands, nested or old: `path, row, branch, CLEAN|DIRTY|GONE, LIVE|LIVE?|-, what to do`. A removable tree carries its removal command. `EMPTY-NEW` marks a builder's brand-new tree (its tip is on main, but nobody has started): never offered. A count line ends the output.
+- **Added: `scripts/work-tree-remove.sh [--dry-run] <tree>`** removes ONE tree through the same verdict as the poll (`worktree_removal_blocker`, then `worktree_remove_clean`; never `--force`). It refuses a path git does not list for the project, the main checkout, the tree it runs in, a detached tree, a tip not on the default branch, an EMPTY-NEW tree, a tracked change, an untracked file, an ignored file that is not a cache, a live session or process in it, a recent file and a locked tree; a refusal writes no log line.
+- **Added: one removal log line** (`work-tree-removals.log` in the kit state home: UTC time, path, branch, tip sha, who = `seat-merge` or `work-tree-remove`). `seat-merge.sh` writes it too; its output is unchanged.
+- **Changed (key on): `seat-merge.sh` names the row's other trees** (`other trees of this row still stand: ...`, never removed) and takes the empty row folder with the last tree. **`retro-worktrees.sh` removes nothing**: it names each tree for the seat with `landed|not landed, CLEAN|DIRTY`. Key off: both behave as before, byte for byte.
+- **Fixed (new code only): `git reflog | grep -q` under `set -o pipefail`** read grep's early exit as "no commit", so a landed tree could read EMPTY-NEW; the empty-tree rule (moved from `retro-worktrees.sh` into `lib-builder-worktree.sh`, `bw_empty_fresh_reason`) reads the reflog into a variable first.
+- **Changed: the live-session check attributes a folder to the deepest tree** (`bw_live_in`): a session in a tree nested inside the main checkout does not mark the checkout or a neighbor tree.
+- Tests: `tests/work-trees-poll.test.sh` (new), nested-tree pins in `tests/live-sessions.test.sh`, removal-log and key pins in `tests/seat-merge.test.sh`. The install lists (`bootstrap.sh`, kit-init) do not carry the new scripts yet: that is piece 5.
+
 ## 0.25.11 - 2026-12-25
 
 **The makers and readers use the `.work/` layout, R3 of the work folder row** (follows the team key `work_layout: enforced`, default off; a project that does nothing sees no change, byte for byte)
@@ -10,6 +21,7 @@ Newest first.
 - **Changed: the order text names the helper, not a typed path.** `falsify`, `audit-train`, `assemble-train` and `orient-read` carry the same two resolver lines: `WP=` finds `work-path.sh` (a project copy, then `$CLAUDE_PLUGIN_ROOT`, then the newest cached plugin copy by version, so it runs where the variable is unset; the path is never split, a config dir with a space works) and `KEYF=` points at the MAIN checkout's `ORCHESTRATION.md` (so the key is read the same from a subfolder or a linked tree). With the key on, the block stops with a named line and makes no tree when the helper is not found (`STOP: work-path.sh not found`) or makes no path, for example an older plugin copy without the kind (`STOP: work-path.sh made no tree path`); before, an empty path reached `git worktree add` and git aborted (exit 134). Key off or absent: the old text and paths, and no helper is needed. The refusal of `scripts/seat-merge.sh` in the shared checkout names the helper beside it by absolute path.
 - **Added: `work-path.sh tree nightly`** (shell, Python twin and usage text) prints `<work root>/trees/nightly`. The path passes `worktree-guard.sh` and the `git worktree add` check of `discard-guard.py` with the key enforced (pinned).
 - **Tests:** new `tests/work-makers.test.sh`; `tests/work-paths.test.sh` pins the new kind and the list of files that name the helper.
+
 
 ## 0.25.10 - 2026-12-25
 

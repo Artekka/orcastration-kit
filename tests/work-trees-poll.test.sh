@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# Tests for the seat's work-tree poll and removal command (R4 of the work folder row):
+#   scripts/work-trees-poll.sh (read-only list of landed trees that still stand), scripts/work-tree-remove.sh (removes ONE of them),
+#   the shared helpers in scripts/lib-builder-worktree.sh, and retro-worktrees.sh under the team key `work_layout: enforced`.
+# Safety: every repo is a throwaway under mktemp (a bare "origin" plus a clone); HOME and git config are temp; /proc and the Claude
+# account folders are FAKE (BW_PROC_ROOT, BW_CLAUDE_CONFIG_DIRS), so no real session or process decides anything; no network, no tmux.
+# Run: bash tests/work-trees-poll.test.sh   (needs bash, git, python3)
+set -u
+unset TMUX TMUX_PANE BW_LIVE_SESSIONS_FILE BW_EXEMPT_PIDS KIT_REMOVAL_LOG_DIR RETRO_EMPTY_KEEP_HOURS SEAT_MERGE_IDLE_MINUTES
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+POLL="$ROOT/scripts/work-trees-poll.sh"; RM="$ROOT/scripts/work-tree-remove.sh"; RW="$ROOT/scripts/retro-worktrees.sh"; LIB="$ROOT/scripts/lib-builder-worktree.sh"
+command -v python3 >/dev/null 2>&1 || { echo "work-trees-poll: SKIP (no python3)"; exit 0; }
+pass=0; fail=0; SANDBOXES=()
+ok()  { pass=$((pass+1)); }
+bad() { fail=$((fail+1)); echo "FAIL $1"; }
+eq()  { if [ "$3" = "$2" ]; then ok; else bad "$1: want [$2] got [$3]"; fi; }
+has() { case "$3" in *"$2"*) ok ;; *) bad "$1: want '$2' in: $3" ;; esac; }
+hasnt() { case "$3" in *"$2"*) bad "$1: did not want '$2' in: $3" ;; *) ok ;; esac; }
+cleanup() { local d; for d in ${SANDBOXES[@]+"${SANDBOXES[@]}"}; do chmod -R u+rwx "$d" 2>/dev/null; rm -rf "$d"; done; }
+trap cleanup EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+G() { git "$@" >/dev/null 2>&1; }
+
+# sandbox: SB/origin.git (bare), SB/work (the clone = the main checkout), a fake /proc and fake account folders, a temp HOME.
+# SB/work/.gitignore ignores *.env so an ignored, NON-cache file can be made.
+sandbox() {
+  SB="$(mktemp -d)"; SANDBOXES+=("$SB"); SB="$(cd "$SB" && pwd -P)"
+  git init -q --bare -b main "$SB/origin.git"
+  git clone -q "$SB/origin.git" "$SB/work" 2>/dev/null; G -C "$SB/work" checkout -q -b main
+  printf '*.env\n' > "$SB/work/.gitignore"; echo hi > "$SB/work/README.md"
+  G -C "$SB/work" add .gitignore README.md; G -C "$SB/work" commit -q -m seed; G -C "$SB/work" push -q origin main; G -C "$SB/work" fetch -q origin
+  mkdir -p "$SB/proc" "$SB/cfg" "$SB/home"
+  export HOME="$SB/home" BW_PROC_ROOT="$SB/proc" BW_CLAUDE_CONFIG_DIRS="$SB/cfg"
+}
+# tree <path> <branch> <merged 0|1>: a worktree at <path> on a new branch at origin/main; merged=1 puts one commit of it on origin/main.
+# Files are aged 3 hours so the idle check passes. Sets TREE.
+tree() {
+  local path=$1 br=$2
+  mkdir -p "$(dirname "$path")"
+  G -C "$SB/work" worktree add -q -b "$br" "$path" origin/main
+  if [ "$3" = 1 ]; then
+    echo x > "$path/${br//\//-}.txt"; G -C "$path" add . ; G -C "$path" commit -q -m "feat: $br"
+    G -C "$path" push -q origin "$br:main"; G -C "$SB/work" fetch -q origin
+  fi
+  find "$path" -type f -not -path '*/.git/*' -exec touch -d '3 hours ago' {} + 2>/dev/null
+  touch -d '3 hours ago' "$SB/work/.git/worktrees/$(basename "$path")/commondir" 2>/dev/null
+  TREE="$path"
+}
+# a live session standing in <folder>
+session() { local pid=$1 dir=$2; mkdir -p "$SB/proc/$pid" "$SB/cfg/sessions" "$SB/cfg/projects/p"
+  printf '%s (claude) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 777 0 0\n' "$pid" > "$SB/proc/$pid/stat"
+  printf '{"pid": %s, "sessionId": "s-%s", "cwd": "%s", "procStart": "777"}\n' "$pid" "$pid" "$dir" > "$SB/cfg/sessions/$pid.json"
+  printf '{"type":"user","cwd":"%s"}\n' "$dir" > "$SB/cfg/projects/p/s-$pid.jsonl"; }
+poll() { (cd "$SB/work" && bash "$POLL" "$@" 2>&1; echo "rc=$?"); }
+rmv()  { (cd "$SB/work" && bash "$RM" "$@" 2>&1; echo "rc=$?"); }
+LOG() { echo "$SB/home/.orcastration-kit/work-tree-removals.log"; }
+nlog() { [ -f "$(LOG)" ] && wc -l < "$(LOG)" | tr -d ' ' || echo 0; }
+line_of() { printf '%s\n' "$2" | grep -F -- "$1" | head -1; }
+
+# ── A. the poll ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+sandbox; out="$(poll)"; has "A1 no trees: a count line" "work-trees-poll: 0 landed trees, 0 removable, 0 kept" "$out"; has "A1 exit 0" "rc=0" "$out"
+sandbox; tree "$SB/work/.work/trees/rows/R1/s1" r1/a 1; a="$TREE"
+out="$(poll)"; l="$(line_of "$a" "$out")"
+has "A2 a landed, clean, idle nested tree is listed" "$a" "$l"
+eq "A2 the columns: path, row, branch, state, live, what" "$(printf '%s\tR1\tr1/a\tCLEAN\t-\tremovable: bash scripts/work-tree-remove.sh %s' "$a" "$a")" "$l"
+has "A2 the count" "work-trees-poll: 1 landed trees, 1 removable, 0 kept" "$out"
+hasnt "A2 the main checkout never shows" "$SB/work	" "$out"
+[ -d "$a" ] && ok || bad "A2 the poll removed a tree"
+eq "A2 and the trees git lists are unchanged" 2 "$(git -C "$SB/work" worktree list | wc -l | tr -d ' ')"
+# an old tree outside .work/trees shows too, with row "-"
+sandbox; tree "$SB/old-tree" r2/b 1; out="$(poll)"; has "A3 an old tree elsewhere shows, row -" "$(printf '%s\t-\tr2/b\tCLEAN' "$SB/old-tree")" "$out"
+# a tip NOT on the default branch is not listed
+sandbox; tree "$SB/wip" r3/c 0; echo y > "$SB/wip/y.txt"; G -C "$SB/wip" add .; G -C "$SB/wip" commit -q -m own; out="$(poll)"
+hasnt "A4 a tree whose tip is not on origin/main is not listed" "r3/c" "$out"
+# DIRTY: tracked change, untracked file, ignored non-cache file
+sandbox; tree "$SB/t1" d/one 1; echo more >> "$SB/t1/README.md"; out="$(poll)"; l="$(line_of "$SB/t1" "$out")"
+has "A5 a tracked change reads DIRTY" "$(printf 'd/one\tDIRTY')" "$l"; hasnt "A5 and is not offered" "removable:" "$l"
+sandbox; tree "$SB/t2" d/two 1; echo n > "$SB/t2/notes.txt"; out="$(poll)"; l="$(line_of "$SB/t2" "$out")"
+has "A6 an untracked file reads DIRTY" "$(printf 'd/two\tDIRTY')" "$l"; hasnt "A6 not offered" "removable:" "$l"
+sandbox; tree "$SB/t3" d/three 1; echo k > "$SB/t3/secret.env"; out="$(poll)"; l="$(line_of "$SB/t3" "$out")"
+has "A7 an ignored file that is not a cache reads DIRTY" "$(printf 'd/three\tDIRTY')" "$l"; hasnt "A7 not offered" "removable:" "$l"
+# LIVE: a session in the tree or a subfolder; a session in /x/ab does not mark /x/a; a session in tree A marks neither main nor tree B
+sandbox; tree "$SB/a" l/a 1; tree "$SB/ab" l/ab 1; tree "$SB/b" l/b 1; mkdir -p "$SB/a/sub/deeper"; session 301 "$SB/a/sub/deeper"
+out="$(poll)"
+has "A8 a session in a subfolder marks the tree LIVE" "$(printf 'l/a\tCLEAN\tLIVE')" "$out"
+has "A8 the live tree is not offered" "$(printf 'LIVE\ta live session')" "$out"
+has "A8 /x/ab is not marked by a session in /x/a" "$(printf 'l/ab\tCLEAN\t-\tremovable')" "$out"
+has "A8 tree B is not marked" "$(printf 'l/b\tCLEAN\t-\tremovable')" "$out"
+session 302 "$SB/work/.work/trees/rows/R9/zz"; mkdir -p "$SB/work/.work/trees/rows/R9/zz"
+tree "$SB/work/.work/trees/rows/R9/s1" l/n 1; session 303 "$SB/work/.work/trees/rows/R9/s1/src"; mkdir -p "$SB/work/.work/trees/rows/R9/s1/src"
+out="$(poll)"; has "A9 a session in a nested tree marks that tree" "$(printf 'l/n\tCLEAN\tLIVE')" "$out"
+# an unreadable session may stand anywhere: LIVE?
+sandbox; tree "$SB/q" l/q 1; mkdir -p "$SB/proc/401" "$SB/cfg/sessions"; printf '{torn' > "$SB/cfg/sessions/401.json"; out="$(poll)"
+has "A10 a session that cannot be read marks every tree LIVE?" "$(printf 'l/q\tCLEAN\tLIVE?')" "$out"
+# EMPTY-NEW: a tree with no commit of its own is a builder that has not started
+sandbox; tree "$SB/e" e/new 0; touch "$SB/work/.git/worktrees/e/commondir"; out="$(poll)"; l="$(line_of "$SB/e" "$out")"
+has "A11 an empty fresh tree is listed as EMPTY-NEW" "EMPTY-NEW" "$l"; hasnt "A11 and not offered" "removable:" "$l"
+out="$(cd "$SB/work" && RETRO_EMPTY_KEEP_HOURS=0 bash "$POLL" 2>&1)"; has "A11 the rule is the shared one: keep hours 0 offers it" "removable:" "$(line_of "$SB/e" "$out")"
+# a path with a space, and a prunable tree (folder gone, still registered)
+sandbox; tree "$SB/with space/t" s/sp 1; out="$(poll)"; has "A12 a path with a space is one line" "$(printf '%s\t-\ts/sp\tCLEAN' "$SB/with space/t")" "$out"
+has "A12 the command is quoted for a shell" "work-tree-remove.sh $(printf '%q' "$SB/with space/t")" "$out"
+sandbox; tree "$SB/gone" g/one 1; rm -rf "$SB/gone"; out="$(poll)"; l="$(line_of "$SB/gone" "$out")"
+has "A13 a registered tree whose folder is gone: a GONE line, no crash" "$(printf 'g/one\tGONE')" "$l"; has "A13 exit 0" "rc=0" "$out"; hasnt "A13 not offered" "removable:" "$l"
+# a detached tree on main
+sandbox; mkdir -p "$SB/dt"; G -C "$SB/work" worktree add -q --detach "$SB/dt" origin/main; out="$(poll)"; l="$(line_of "$SB/dt" "$out")"
+has "A14 a detached tree is listed" "(detached)" "$l"; hasnt "A14 never offered" "removable:" "$l"
+# usage and outside a repo
+sandbox; out="$(cd "$SB/work" && bash "$POLL" extra 2>&1; echo "rc=$?")"; has "A15 an argument is a usage error" "rc=2" "$out"
+out="$(cd "$SB" && bash "$POLL" 2>&1; echo "rc=$?")"; has "A15 outside a repository: exit 2" "rc=2" "$out"
+# it works from inside a tree (the tree it runs in is never offered)
+sandbox; tree "$SB/me" m/e 1; out="$(cd "$SB/me" && bash "$POLL" 2>&1)"; hasnt "A16 the tree the poll runs in is not offered" "removable: bash scripts/work-tree-remove.sh $SB/me" "$out"
+
+# ── B. the removal command ───────────────────────────────────────────────────────────────────────────────────────────────────
+sandbox; tree "$SB/work/.work/trees/rows/R1/s1" b/one 1; a="$TREE"; tip=$(git -C "$a" rev-parse HEAD)
+out="$(rmv "$a")"; has "B1 removed" "work-tree-remove: removed $a" "$out"; has "B1 exit 0" "rc=0" "$out"
+[ ! -d "$a" ] && ok || bad "B1 the tree is still there"
+[ -n "$(git -C "$SB/work" branch --list b/one)" ] && ok || bad "B1 the branch ref was deleted (it must stay)"
+eq "B1 exactly one log line" 1 "$(nlog)"
+IFS=$'\t' read -r t_ p_ b_ s_ w_ x_ < "$(LOG)"
+eq "B1 log: path" "$a" "$p_"; eq "B1 log: branch" "b/one" "$b_"; eq "B1 log: the tip sha" "$tip" "$s_"; eq "B1 log: who" "work-tree-remove" "$w_"; eq "B1 log: no sixth field" "" "$x_"
+case "$t_" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ok ;; *) bad "B1 log: time is UTC ISO: $t_" ;; esac
+# every refusal: exit 2, a "refused" line, the tree stays, NO log line
+refused() {  # <label> <path> [args...]
+  local label=$1 path=$2 before out; shift 2; before=$(nlog)
+  out="$(rmv "$@" "$path")"
+  has "$label: refused" "work-tree-remove: refused" "$out"; has "$label: exit 2" "rc=2" "$out"
+  [ -e "$path" ] && ok || bad "$label: the path is gone"
+  eq "$label: a refused removal writes no log line" "$before" "$(nlog)"
+  REFUSAL="$out"
+}
+sandbox; tree "$SB/x1" r/tracked 1; echo more >> "$SB/x1/README.md"; refused "B2 tracked change" "$SB/x1"; has "B2 says why" "uncommitted or untracked" "$REFUSAL"
+sandbox; tree "$SB/x2" r/untracked 1; echo n > "$SB/x2/notes.txt"; refused "B3 untracked file" "$SB/x2"; has "B3 names the file" "notes.txt" "$REFUSAL"
+sandbox; tree "$SB/x3" r/ignored 1; echo k > "$SB/x3/secret.env"; refused "B4 ignored non-cache file" "$SB/x3"
+sandbox; tree "$SB/x4" r/live 1; mkdir -p "$SB/x4/deep"; session 501 "$SB/x4/deep"; refused "B5 live session in a subfolder" "$SB/x4"; has "B5 says so" "live session" "$REFUSAL"
+sandbox; tree "$SB/x5" r/unlanded 0; echo y > "$SB/x5/y.txt"; G -C "$SB/x5" add .; G -C "$SB/x5" commit -q -m own; refused "B6 tip not on the default branch" "$SB/x5"; has "B6 says so" "not on origin/main" "$REFUSAL"
+sandbox; tree "$SB/x6" r/moved 1; echo z > "$SB/x6/z.txt"; G -C "$SB/x6" add .; G -C "$SB/x6" commit -q -m after-merge; refused "B7 a branch that moved after the merge" "$SB/x6"
+sandbox; refused "B8 the main checkout" "$SB/work"; has "B8 says so" "main checkout" "$REFUSAL"
+sandbox; mkdir -p "$SB/plain/dir"; refused "B9 a plain folder outside the project" "$SB/plain/dir"; has "B9 says so" "does not list" "$REFUSAL"
+sandbox; git init -q "$SB/other"; G -C "$SB/other" commit -q --allow-empty -m s; G -C "$SB/other" worktree add -q "$SB/other-wt" -b o/x; refused "B10 a tree of another project" "$SB/other-wt"
+sandbox; before=$(nlog); out="$(rmv "$SB/nope")"; has "B11 a path that does not exist is refused" "rc=2" "$out"; eq "B11 no log line" "$before" "$(nlog)"
+sandbox; tree "$SB/x7" r/empty 0; touch "$SB/work/.git/worktrees/x7/commondir"; refused "B12 EMPTY-NEW" "$SB/x7"; has "B12 says so" "EMPTY-NEW" "$REFUSAL"
+sandbox; mkdir -p "$SB/x8"; G -C "$SB/work" worktree add -q --detach "$SB/x8" origin/main; refused "B13 a detached tree" "$SB/x8"
+sandbox; tree "$SB/x9" r/self 1; out="$(cd "$SB/x9" && bash "$RM" "$SB/x9" 2>&1; echo "rc=$?")"; has "B14 the tree it runs in is refused" "rc=2" "$out"; [ -d "$SB/x9" ] && ok || bad "B14 removed itself"
+sandbox; tree "$SB/x10" r/locked 1; G -C "$SB/work" worktree lock "$SB/x10"; refused "B15 a locked tree (git's own guard, never --force)" "$SB/x10"
+sandbox; tree "$SB/x11" r/gone 1; rm -rf "$SB/x11"; before=$(nlog); out="$(rmv "$SB/x11")"; has "B16 a tree whose folder is gone is refused (prune is not this command)" "rc=2" "$out"; eq "B16 no log line" "$before" "$(nlog)"
+# --dry-run, usage
+sandbox; tree "$SB/d1" r/dry 1; out="$(rmv --dry-run "$SB/d1")"; has "B17 --dry-run says would remove" "work-tree-remove: would remove $SB/d1" "$out"; [ -d "$SB/d1" ] && ok || bad "B17 dry run removed it"; eq "B17 no log line" 0 "$(nlog)"
+out="$(rmv)"; has "B18 no path: usage, exit 2" "rc=2" "$out"; out="$(rmv a b)"; has "B18 two paths: usage" "rc=2" "$out"; out="$(rmv --force "$SB/d1")"; has "B18 an unknown option is refused (there is no --force)" "rc=2" "$out"
+# a tree with a space; and a nested tree removed leaves its row folder alone (the command removes ONE tree)
+sandbox; tree "$SB/with space/t" s/sp 1; out="$(rmv "$SB/with space/t")"; has "B19 a path with a space is removed" "removed $SB/with space/t" "$out"
+# a log that cannot be written: the removal stands, one line on stderr
+sandbox; tree "$SB/lg" r/log 1; mkdir -p "$SB/home/.orcastration-kit"; mkdir "$SB/home/.orcastration-kit/work-tree-removals.log"; out="$(rmv "$SB/lg")"
+has "B20 an unwritable log is said" "removal log: could not write" "$out"; [ ! -d "$SB/lg" ] && ok || bad "B20 the tree should be removed (the log is not a gate)"
+# the poll and the command agree: every "removable" line is removed, every other line is refused
+sandbox; tree "$SB/p1" p/one 1; tree "$SB/p2" p/two 1; echo n > "$SB/p2/n.txt"; tree "$SB/p3" p/three 1; mkdir -p "$SB/p3/s"; session 601 "$SB/p3/s"
+out="$(poll)"
+for p in p1 p2 p3; do
+  l="$(line_of "$SB/$p" "$out")"; r="$(rmv --dry-run "$SB/$p")"
+  case "$l" in *removable:*) has "B21 $p: poll removable = command would remove" "would remove" "$r" ;; *) has "B21 $p: poll kept = command refused" "refused" "$r" ;; esac
+done
+
+# ── C. the lib helpers ───────────────────────────────────────────────────────────────────────────────────────────────────────
+eq "C1 clean" CLEAN "$(. "$LIB"; bw_state_of_reason 'a process (pid 3) has its cwd inside it')"
+eq "C1 clean for a branch reason" CLEAN "$(. "$LIB"; bw_state_of_reason 'branch x has 2 commit(s) not on origin/main')"
+eq "C1 dirty: uncommitted" DIRTY "$(. "$LIB"; bw_state_of_reason 'it has uncommitted or untracked files (?? a)')"
+eq "C1 dirty: ignored" DIRTY "$(. "$LIB"; bw_state_of_reason 'it has an ignored file that is not rebuildable output (a.env)')"
+eq "C1 dirty: skip-worktree" DIRTY "$(. "$LIB"; bw_state_of_reason 'it has a skip-worktree or assume-unchanged file (S a)')"
+eq "C1 dirty: git could not say" DIRTY "$(. "$LIB"; bw_state_of_reason 'git status failed (x)')"
+eq "C1 gone" GONE "$(. "$LIB"; bw_state_of_reason 'its directory is gone (git worktree prune removes the entry)')"
+eq "C1 empty reason = clean" CLEAN "$(. "$LIB"; bw_state_of_reason '')"
+# the cache: a set cache decides the live check (no helper run); unset = the old path
+sandbox; tree "$SB/c1" c/one 1; mkdir -p "$SB/c1/in"
+r="$(cd "$SB/work" && . "$LIB" && _BW_SESSIONS_CACHE=$(printf '9\t%s' "$SB/c1/in") && worktree_removal_blocker "$SB/c1" c/one "")"; has "C2 a cached session list keeps the tree" "a live session (pid 9) stands in it" "$r"
+r="$(cd "$SB/work" && . "$LIB" && _BW_SESSIONS_CACHE="" && worktree_removal_blocker "$SB/c1" c/one "")"; eq "C2 an empty cache: no session, removable" "" "$r"
+# who is logged: seat-merge writes the same line shape
+sandbox; tree "$SB/c2" c/two 1; ( cd "$SB/work" && . "$LIB" && KIT_REMOVAL_LOG_DIR="$SB/logs" bw_remove_logged "$SB/c2" c/two seat-merge ) 2>&1
+eq "C3 a log dir override is used, with the who" "seat-merge" "$(cut -f5 "$SB/logs/work-tree-removals.log")"; eq "C3 the kit home stays untouched" no "$([ -e "$SB/home/.orcastration-kit" ] && echo yes || echo no)"
+
+# ── D. retro-worktrees.sh under the team key ─────────────────────────────────────────────────────────────────────────────────
+keyon() { mkdir -p "$SB/work/docs/orchestration"; printf 'work_layout: enforced\n' > "$SB/work/docs/orchestration/ORCHESTRATION.md"; }
+rwr() { (cd "$SB/work" && bash "$RW" --prefix "$1" 2>&1; echo "rc=$?"); }
+sandbox; tree "$SB/work/.work/trees/rows/R1/s1" s9/a 1; a="$TREE"; out="$(rwr s9/)"
+has "D1 key off: a landed clean tree is removed (today's retro)" "retro-worktrees: removed $a" "$out"; has "D1 summary" "retro-worktrees: removed 1, kept 0" "$out"
+sandbox; keyon; tree "$SB/work/.work/trees/rows/R1/s1" s9/a 1; a="$TREE"; out="$(rwr s9/)"
+has "D2 key on: a LANDED clean tree is NOT removed, it is named for the seat" "retro-worktrees: kept $a: the seat removes it at the merge (landed, CLEAN): tell the seat" "$out"
+[ -d "$a" ] && ok || bad "D2 the retro removed a tree with the key on"; has "D2 summary" "retro-worktrees: removed 0, kept 1" "$out"
+sandbox; keyon; tree "$SB/b" s9/b 0; echo y > "$SB/b/y.txt"; G -C "$SB/b" add .; G -C "$SB/b" commit -q -m own; echo dirty >> "$SB/b/README.md"; out="$(rwr s9/)"
+has "D3 key on: an unlanded, dirty tree is named with both facts" "(not landed, DIRTY): tell the seat" "$out"; [ -d "$SB/b" ] && ok || bad "D3 removed"
+sandbox; keyon; tree "$SB/c" s9/c 1; out="$(cd "$SB/work" && bash "$RW" --prefix s9/ --dry-run 2>&1)"; has "D4 key on, --dry-run: nothing would be removed" "would remove 0, kept 1" "$out"
+sandbox; printf 'work_layout: advised\n' > /dev/null; mkdir -p "$SB/work/docs/orchestration"; printf 'work_layout: advised\n' > "$SB/work/docs/orchestration/ORCHESTRATION.md"; tree "$SB/d" s9/d 1; out="$(rwr s9/)"
+has "D5 any value but enforced is key off" "retro-worktrees: removed $SB/d" "$out"
+# key off, byte for byte: the retro's lines for a landed clean tree, an unmerged tree and a dirty landed tree, and its summary
+sandbox; tree "$SB/k1" s8/a 1; tree "$SB/k2" s8/b 0; echo y > "$SB/k2/y.txt"; G -C "$SB/k2" add .; G -C "$SB/k2" commit -q -m own; tree "$SB/k3" s8/c 1; echo w >> "$SB/k3/README.md"
+out="$(rwr s8/)"
+eq "D6 key off: the three lines and the summary, exactly" "$(printf 'retro-worktrees: removed %s\nretro-worktrees: kept %s: branch s8/b is not merged into origin/main\nretro-worktrees: kept %s: it has uncommitted or untracked files ( M README.md)\nretro-worktrees: removed 1, kept 2\nrc=0' "$SB/k1" "$SB/k2" "$SB/k3")" "$(printf '%s\n' "$out" | grep -v 'TEST SEAM')"
+# static pins: the empty-tree rule lives once, in the lib, and does not pipe git into grep -q (pipefail reads grep's early exit as no match)
+eq "D7 retro-worktrees.sh no longer holds its own empty-tree rule" 0 "$(grep -c '^empty_fresh_reason()' "$RW")"
+eq "D7 the lib does not pipe the reflog into grep" 0 "$(grep -c 'reflog show.*| *grep' "$LIB")"
+# the sandbox of the poll test never reads a real session: every run above had the seams set
+has "D8 the seams are set for every check" "BW_PROC_ROOT=$SB/proc" "$(cd "$SB/work" && bash -c '. "$0"; worktree_removal_blocker "$1" "" "" 2>&1' "$LIB" "$SB/k1")"
+
+echo "work-trees-poll: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
