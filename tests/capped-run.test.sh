@@ -46,8 +46,11 @@ D=$((d+1)) bash "$0" "$m" & D=$((d+1)) bash "$0" "$m" & wait
 R
 # No clock number: the exit code says WHICH limit ended the run. 125 is the cap, 124 would be the timeout (20 s) doing the work, so a cap
 # that is removed or whose value is ignored gives 124 and goes red here (it cannot win a race against a slow machine, only against the timeout).
-KIT_CAPPED_NO_SYSTEMD=1 bash "$CR" --cap 40 --timeout 20 -- bash "$TMP/rec.sh" "$M3" >/dev/null 2>&1; rc=$?
+# The default cap (200) also trips on this tree, so the exit code alone cannot tell the given value from the default: the watchdog's message
+# names the cap it enforced ("passed 40 tasks"), and that is pinned too.
+KIT_CAPPED_NO_SYSTEMD=1 bash "$CR" --cap 40 --timeout 20 -- bash "$TMP/rec.sh" "$M3" >/dev/null 2>"$TMP/cap3.err"; rc=$?
 eq "the watchdog stops a recursive group with 125 (not the timeout's 124)" 125 "$rc"
+grep -q 'the group passed 40 tasks' "$TMP/cap3.err" && ok || bad "the watchdog did not enforce the given cap of 40: $(head -c 200 "$TMP/cap3.err")"
 sleep 0.5; eq "no process of the recursive case is left" 0 "$(left "$M3")"
 # with the systemd scope (when it works here) the kernel cap holds and the group is still gone after the exit
 bash "$CR" --cap 40 --timeout 6 -- bash "$TMP/rec.sh" "$M3" >/dev/null 2>&1; rc=$?
