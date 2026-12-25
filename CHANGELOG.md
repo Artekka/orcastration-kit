@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.14 - 2026-12-25
 
 **A project adopts the work folder in one step, R5 of the work folder row** (no new key; the step never writes the team key)
 - **Added: `scripts/work-init.sh`**, run in the project's main checkout. A dry run by default; `--apply` writes; `--refresh-old` also refreshes unedited old copies. It refuses a folder that is not a git main checkout, a work root that is a file, and a work root that holds files it did not make (no `.kit-work` marker). With `--apply` it makes `.work/` (trees/rows, trees/trains, trees/cloud, rows, seat, logs, archive) and the marker, the engine ignore (`.gdignore` for a Godot project; the team key `work_engine_ignore:` names more), the ignore line `/.work/` in `.git/info/exclude` and `.gitignore` (each line said), and the scripts `lib-work.sh`, `work-path.sh`, `work-trees-poll.sh`, `work-tree-remove.sh` (plus `lib-builder-worktree.sh`, `lib-kit-home.sh`, `live_session_cwds.py` when missing). It prints a read-only report of the tool configs ("from the tools' docs, not measured") and the key line `work_layout: enforced` for the owner. It never commits, never writes the key, never moves or removes anything. A second run says "nothing to change" and changes no byte. A failed write stops the run and says what was written.
@@ -12,6 +12,10 @@ Newest first.
 - **Changed: the install lists** (`skills/kit-init/SKILL.md`, `scripts/bootstrap.sh`) copy `lib-work.sh`, `work-path.sh`, `work-trees-poll.sh` and `work-tree-remove.sh`; the kit-init skill offers `work-init.sh` as a step.
 - **README text:** `git clean -fdx` removes row files; `-ffdx` removes trees; without the ignore line even `-fd` removes the row files.
 - Tests: `tests/work-init.test.sh` (new): refusals, dry run, apply, idempotence, copies and refresh rules, the six `git clean` outcomes with real git, the project's own copies reading the key as on, the manifest pins.
+
+## 0.25.13 - 2026-12-25
+
+- **Fixed (test only): `tests/disk-sweep.test.sh` case r1 F2 no longer fails under load.** It bounded the whole sweep at 15 s while the sweep's own git work takes 5 s idle and 18+ s on a busy core, so a loaded machine failed it with nothing wrong in the sweep. The fake docker now logs `start`, `term` and `done`; the case asserts every started call was killed by the sweep's timeout, none ran to its end, no sleep is left behind, and the sweep still ends clean. No wall-clock number remains. Proven red by three mutants: the timeout removed, the timeout raised to 600 s, and `KIT_SWEEP_DOCKER_TIMEOUT` ignored (default 30). A fake `timeout` on PATH logs the limit each docker call gets, so the third needs no clock; the fake docker traps TERM first, and the limit check allows a TERM that lands before its `start` line.
 
 ## 0.25.12 - 2026-12-25
 

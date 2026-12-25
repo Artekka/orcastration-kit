@@ -302,12 +302,43 @@ sandbox; dirty15; tree s1/b 1; b="$TREE"
 out="$(ds KIT_SWEEP_DOCKER="$FDX" -- --apply)"
 there "r1 F2: daemon stopped: the dirty idle tree stays" "$a/new.txt"; eq "r1 F2: daemon stopped: nothing is saved" 0 "$(nsaves)"
 there "r1 F2: daemon stopped: the clean merged tree stays" "$b"; has "r1 F2: the report says docker did not answer" "docker did not answer" "$out"
-# F2: a hung docker cannot hold the sweep: each call has a timeout
-FDH="$TMP/fakedocker-hang"; printf '#!/usr/bin/env bash\nexec sleep 20\n' > "$FDH"; chmod +x "$FDH"
-sandbox; tree s1/a 1; t0=$(date +%s)
-out="$(ds KIT_SWEEP_DOCKER="$FDH" KIT_SWEEP_DOCKER_TIMEOUT=2 -- --apply)"; t1=$(date +%s)
-[ $((t1 - t0)) -lt 15 ] && ok || bad "r1 F2: a hung docker held the sweep for $((t1 - t0)) s"
+# F2: a hung docker cannot hold the sweep: each call has a timeout. The proof is the ORDER of events, not a wall-clock bound
+# (the whole sweep's own git work takes 5 s idle and 18+ s on a busy core, so any bound on the sweep's total time is a bound
+# on machine speed). The fake docker logs "start PID" when called and "term PID" when the sweep's timeout kills it; it would log
+# "done PID" only if nobody killed it (its sleep is finite, 60 s, so a sweep without the timeout ends by itself and the test goes
+# red instead of hanging). The TERM trap is the first line, so a TERM that arrives early still ends the call cleanly. A fake
+# `timeout` first on PATH logs the seconds it was given and then runs the real one, so the case also proves the sweep passes
+# KIT_SWEEP_DOCKER_TIMEOUT (2) to each docker call, with no clock. Passing = every call that started was killed, none ran to its
+# end, each had the 2 s limit, and no sleep is left behind.
+FDH="$TMP/fakedocker-hang"; HLOG="$TMP/hang.log"; HPIDS="$TMP/hang.pids"; TOLOG="$TMP/timeout.log"
+cat > "$FDH" <<'FAKEHANG'
+#!/usr/bin/env bash
+sp=
+trap 'echo "term $$" >> "$HANG_LOG"; [ -n "$sp" ] && kill "$sp" 2>/dev/null; exit 143' TERM
+echo "start $$" >> "$HANG_LOG"
+sleep 60 & sp=$!; echo "$sp" >> "$HANG_PIDS"
+wait "$sp"; echo "done $$" >> "$HANG_LOG"
+FAKEHANG
+chmod +x "$FDH"; : > "$HLOG"; : > "$HPIDS"; : > "$TOLOG"
+FTB="$TMP/fakebin-timeout"; mkdir -p "$FTB"; REALTO="$(command -v timeout)"
+printf '#!/usr/bin/env bash
+echo "$1" >> "$TIMEOUT_LOG"
+exec "%s" "$@"
+' "$REALTO" > "$FTB/timeout"; chmod +x "$FTB/timeout"
+sandbox; tree s1/a 1
+out="$(ds PATH="$FTB:$PATH" TIMEOUT_LOG="$TOLOG" KIT_SWEEP_DOCKER="$FDH" HANG_LOG="$HLOG" HANG_PIDS="$HPIDS" KIT_SWEEP_DOCKER_TIMEOUT=2 -- --apply)"
+nstart="$(grep -c '^start ' "$HLOG")"; ndone="$(grep -c '^done ' "$HLOG")"; nunkilled=0
+while read -r w pid; do [ "$w" = start ] && { grep -qx "term $pid" "$HLOG" || nunkilled=$((nunkilled+1)); }; done < "$HLOG"
+[ "$nstart" -ge 1 ] && ok || bad "r1 F2: the sweep never called the hung docker (starts=$nstart)"
+eq "r1 F2: every hung docker call was killed by the sweep's timeout (a term line for each start)" 0 "$nunkilled"
+eq "r1 F2: no hung docker call ran to its end" 0 "$ndone"
+nlimits="$(grep -c . "$TOLOG")"   # a TERM can land before the fake writes "start", so compare with >=, never ==
+eq "r1 F2: every limit the sweep gave a docker call is KIT_SWEEP_DOCKER_TIMEOUT (2 s)" 0 "$(grep -vcx 2 "$TOLOG")"
+[ "$nlimits" -ge "$nstart" ] && ok || bad "r1 F2: fewer limits logged ($nlimits) than docker calls started ($nstart)"
+orphans=0; while read -r p; do kill -0 "$p" 2>/dev/null && orphans=$((orphans+1)); done < "$HPIDS"
+eq "r1 F2: a killed hung docker leaves no sleep behind" 0 "$orphans"
 has "r1 F2: a hung docker counts as not answering" "docker did not answer" "$out"
+has "r1 F2: the sweep ends clean after the hung docker (rc 0)" "rc=0" "$out"
 # F3: a save that fails leaves no partial folder, is remembered, and is not retried while the tree is unchanged
 sandbox; dirty15; echo secret > "$a/locked.txt"; chmod 000 "$a/locked.txt"; age "$a" 15
 out="$(ds -- --apply)"; has "r1 F3: a failed save is listed for a decision" "needs a decision" "$out"; there "r1 F3: the tree whose save failed stays" "$a/new.txt"
@@ -554,7 +585,7 @@ out="$(cd "$SB/work" && env HOME="$SB/home" KIT_DF_BIN="$FDF" KIT_SWEEP_DF="$FDF
 eq "the guard in a repo that did not opt in starts nothing" "" "$(cat "$SB/launch.log")"
 
 # ── N. docs and version pins ───────────────────────────────────────────────────────────────────────────────────────────────────
-grep -q '"version": "0.25.12"' "$ROOT/.claude-plugin/plugin.json" && ok || bad "plugin.json is not 0.25.12"
+grep -q '"version": "0.25.14"' "$ROOT/.claude-plugin/plugin.json" && ok || bad "plugin.json is not 0.25.14"
 first="$(grep -m1 -A3 '^## 0\.18\.0' "$ROOT/CHANGELOG.md")"   # the 0.18.0 entry itself, not whatever release is newest (newer releases sit above it)
 has "the CHANGELOG has a 0.18.0 entry" "0.18.0" "$first"
 has "the CHANGELOG's first line says what the kit removes by itself" "removes idle merged worktrees" "$first"
