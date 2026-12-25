@@ -33,7 +33,8 @@ def _usage():
 
 
 def check_name(n):
-    """One path part: refused when empty, '.', holding '..', a slash, white space or a control character, or a leading '-'."""
+    """One path part: refused when empty, '.', holding '..' or a slash, holding any byte outside printable ASCII (0x21 to 0x7E), or
+    starting with '-'. Judged on the BYTES (os.fsencode round-trips an undecodable byte), so it never depends on the locale."""
     why = ""
     if n == "":
         why = "empty"
@@ -43,12 +44,19 @@ def check_name(n):
         why = "holds '..'"
     elif "/" in n:
         why = "holds a slash"
-    elif any(c in " \t\n\r\v\f" or ord(c) < 32 or ord(c) == 127 for c in n):
-        why = "holds white space or a control character"
+    elif any(not 0x21 <= b <= 0x7E for b in os.fsencode(n)):
+        why = "holds a byte outside printable ASCII (white space, control and non-ASCII bytes are refused)"
     elif n.startswith("-"):
         why = "starts with '-'"
     if why:
         raise WorkPathError(64, "refused name '%s': %s" % (n, why))
+
+
+def check_cap(p):
+    """Refuse a path over CAP BYTES."""
+    n = len(os.fsencode(p))
+    if n > CAP:
+        raise WorkPathError(64, "refused: the path is %d characters, over the %d cap" % (n, CAP))
 
 
 def _git(args):
@@ -159,9 +167,7 @@ def work_path(kind, *a):
     else:
         raise _usage()
     p = work_root() + "/" + p
-    n = len(p.encode("utf-8"))
-    if n > CAP:
-        raise WorkPathError(64, "refused: the path is %d characters, over the %d cap" % (n, CAP))
+    check_cap(p)
     return p
 
 
@@ -169,12 +175,15 @@ def work_find(kind, *a):
     """row <row> [file] | seat <ref>: the new path if it exists, else the old scratch path, else the new path."""
     scratch = os.environ.get("HOME", "") + "/.orcastration-kit/scratch"
     a = list(a)
-    fil = ""
+    fil = None
     if kind == "row":
         if not 1 <= len(a) <= 2:
             raise _usage()
-        fil = a[1] if len(a) == 2 else ""
+        fil = a[1] if len(a) == 2 else None
         new = work_path("row", a[0])
+        if fil is not None:
+            check_name(fil)
+            check_cap(new + "/" + fil)
         if not os.path.exists(new):
             best = None
             try:
@@ -200,19 +209,29 @@ def work_find(kind, *a):
             new = scratch + "/seat/" + a[0]
     else:
         return work_path(kind, *a)
-    if fil:
-        check_name(fil)
+    if fil is not None:
         new = new + "/" + fil
     return new
 
 
-def make_dir(kind, path, nargs):
+def make_target(kind, path, nargs):
     """The folder --make makes: for a tree only the parent (git makes the tree); for a row file the row folder."""
-    d = path
     if kind == "tree" or (kind == "row" and nargs == 2):
-        d = os.path.dirname(path)
+        return os.path.dirname(path)
+    return path
+
+
+def make_dir(kind, path, nargs):
+    d = make_target(kind, path, nargs)
     os.makedirs(d, exist_ok=True)
     return d
+
+
+def _emit(stream, line):
+    """One line as raw bytes (a refused name may hold an undecodable byte that a text stream would crash on)."""
+    stream.flush()
+    stream.buffer.write(os.fsencode(line) + b"\n")
+    stream.buffer.flush()
 
 
 def main(argv):
@@ -229,20 +248,21 @@ def main(argv):
         if args[:1] == ["--root"]:
             if len(args) != 1 or make or find:
                 raise _usage()
-            print(work_root())
+            _emit(sys.stdout, work_root())
             return 0
         if not args:
             raise _usage()
         p = work_find(*args) if find else work_path(*args)
         if make:
+            d = make_target(args[0], p, len(args) - 1)
             try:
-                make_dir(args[0], p, len(args) - 1)
+                os.makedirs(d, exist_ok=True)
             except OSError:
-                raise WorkPathError(1, "cannot make the folder")
-        print(p)
+                raise WorkPathError(1, "cannot make " + d)
+        _emit(sys.stdout, p)
         return 0
     except WorkPathError as e:
-        sys.stderr.write("work-path: %s\n" % e.line)
+        _emit(sys.stderr, "work-path: %s" % e.line)
         return e.status
 
 

@@ -22,6 +22,6 @@ if [ "$find" = 1 ]; then p="$(work_find "$@")"; rc=$?; else p="$(work_path "$@")
 if [ "$make" = 1 ]; then
   d="$p"
   case "$1" in tree) d="$(dirname "$p")" ;; row) [ "$#" -eq 3 ] && d="$(dirname "$p")" ;; esac
-  mkdir -p "$d" || { echo "work-path: cannot make $d" >&2; exit 1; }
+  mkdir -p "$d" 2>/dev/null || { echo "work-path: cannot make $d" >&2; exit 1; }
 fi
 printf '%s\n' "$p"

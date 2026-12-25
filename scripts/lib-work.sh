@@ -20,18 +20,27 @@ _work_usage() {
   return 64
 }
 
-# _work_name <name>: one path part. Refused: empty, ".", "..", a slash, a space or control character, a leading "-".
+# _work_name <name>: one path part. Refused: empty, ".", "..", a slash, a leading "-", and any byte outside printable ASCII (0x21 to 0x7E:
+# so no space, control character, non-ASCII or invalid byte). Judged on BYTES with LC_ALL=C, so the answer never depends on the locale;
+# hooks/lib/work_paths.py applies the same rule to the same bytes.
 _work_name() {
   local n="$1" why=""
   if   [ -z "$n" ];                    then why="empty"
   elif [ "$n" = "." ];                 then why="is '.'"
   elif [[ "$n" == *..* ]];             then why="holds '..'"
   elif [[ "$n" == */* ]];              then why="holds a slash"
-  elif [[ "$n" == *[[:space:]]* || "$n" == *[[:cntrl:]]* ]]; then why="holds white space or a control character"
+  elif [ "$(printf '%s' "$n" | LC_ALL=C tr -d '!-~' | wc -c | tr -d ' ')" != 0 ]; then why="holds a byte outside printable ASCII (white space, control and non-ASCII bytes are refused)"
   elif [[ "$n" == -* ]];               then why="starts with '-'"
   fi
   [ -z "$why" ] && return 0
   _work_err "refused name '$n': $why"; return 64
+}
+
+# _work_cap <path>: refuse a path over 200 BYTES (exit 64, one line).
+_work_cap() {
+  local n; n="$(printf '%s' "$1" | LC_ALL=C wc -c | tr -d ' ')"
+  [ "$n" -le 200 ] && return 0
+  _work_err "refused: the path is $n characters, over the 200 cap"; return 64
 }
 
 # _work_main: the MAIN checkout's physical path (the same from a linked tree), or return 1.
@@ -95,18 +104,19 @@ work_path() {
   esac
   root="$(work_root)" || return $?
   p="$root/$p"
-  local n; n="$(printf '%s' "$p" | wc -c | tr -d ' ')"
-  if [ "$n" -gt 200 ]; then _work_err "refused: the path is $n characters, over the 200 cap"; return 64; fi
+  _work_cap "$p" || return $?
   printf '%s\n' "$p"
 }
 
 # work_find row <row> [file] | seat <ref>: the new path if it exists, else the old scratch path if it exists, else the new path.
-# A file argument is appended to the chosen row folder (it need not exist). Logs, trees and archive have no old home: the new path.
+# A file argument is appended to the chosen row folder (it need not exist); its name is checked like any name, and the new path with the
+# file must fit the 200-byte cap whichever folder is chosen. Logs, trees and archive have no old home: the new path.
 work_find() {
-  local kind="${1:-}" new old file="" scratch="${HOME:-}/.orcastration-kit/scratch" m best
+  local kind="${1:-}" new old file="" hasfile=0 scratch="${HOME:-}/.orcastration-kit/scratch" m best
   case "$kind" in
-    row)  { [ "$#" -ge 2 ] && [ "$#" -le 3 ]; } || { _work_usage; return $?; }; file="${3:-}"
+    row)  { [ "$#" -ge 2 ] && [ "$#" -le 3 ]; } || { _work_usage; return $?; }; [ "$#" -eq 3 ] && { hasfile=1; file="$3"; }
           new="$(work_path row "$2")" || return $?
+          if [ "$hasfile" = 1 ]; then _work_name "$file" || return $?; _work_cap "$new/$file" || return $?; fi
           if [ ! -e "$new" ]; then
             best=""; for m in "$scratch"/*/*/"$2"; do [ -d "$m" ] || continue
               if [ -z "$best" ] || [ "$m" -nt "$best" ]; then best="$m"; fi; done
@@ -117,6 +127,6 @@ work_find() {
           [ -e "$new" ] || { [ -d "$scratch/seat/$2" ] && new="$scratch/seat/$2"; } ;;
     *)    work_path "$@"; return $? ;;
   esac
-  if [ -n "$file" ]; then _work_name "$file" || return $?; new="$new/$file"; fi
+  [ "$hasfile" = 1 ] && new="$new/$file"
   printf '%s\n' "$new"
 }
