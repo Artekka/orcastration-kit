@@ -512,7 +512,7 @@ remove_tree() {  # $1 path, $2 what to print
 wt_one() {  # $1 path, $2 branch ("" = detached), $3 locked ("1" or "")
   local p=$1 br=$2 why sha
   if [ "$3" = 1 ]; then keep worktrees "$p" "locked (git worktree lock)"; return; fi
-  if [ ! -d "$p" ]; then keep worktrees "$p" "its directory is gone; the entry is stale (the seat or Art runs `git worktree prune`; a builder or reader leaves it)"; return; fi
+  if [ ! -d "$p" ]; then keep worktrees "$p" "its directory is gone; the entry is stale (the seat or Art runs \`git worktree prune\`; a builder or reader leaves it)"; return; fi
   p=$(cd "$p" && pwd -P)
   if [ "$p" = "$MAIN" ]; then return; fi
   if [ -n "$here" ] && [ "$p" = "$here" ]; then keep worktrees "$p" "it is the worktree this ran in"; return; fi

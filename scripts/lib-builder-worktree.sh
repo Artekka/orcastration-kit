@@ -99,7 +99,7 @@ worktree_removal_blocker() {
   [ -z "$seams" ] || echo "builder-worktree: TEST SEAM SET (${seams# }): the busy check reads that, not this host's live processes and sessions" >&2
   first=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
   bw_load_rebuildable_dirs "$first"   # a no-op when the caller's main shell loaded it already (the warning must not repeat per tree)
-  if [ ! -d "$path" ]; then echo "its directory is gone; the entry is stale (the seat or Art runs `git worktree prune`; a builder or reader leaves it)"; return 0; fi
+  if [ ! -d "$path" ]; then echo "its directory is gone; the entry is stale (the seat or Art runs \`git worktree prune\`; a builder or reader leaves it)"; return 0; fi
   path=$(cd "$path" && pwd -P)
   if [ -n "$exempt" ] && [ -d "$exempt" ] && [ "$path" = "$(cd "$exempt" && pwd -P)" ]; then echo "it is the merge worktree this ran in"; return 0; fi
   if [ -n "$first" ] && [ -d "$first" ] && [ "$path" = "$(cd "$first" && pwd -P)" ]; then echo "it is the main working tree"; return 0; fi

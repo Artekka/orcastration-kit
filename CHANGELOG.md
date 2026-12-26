@@ -2,6 +2,14 @@
 
 Newest first.
 
+## Unreleased
+
+**Four small faults of a project's first READs.**
+- **Fixed: the seat's hand-off check names a path a project has.** The orchestrate skill and the brief README said `bash skills/orient-brief/brief.sh --check`; they now say `bash <orient-brief folder>/brief.sh --check` (exit 127 from a project root before). A pin covers every skill, template, doc and agent file.
+- **Fixed: a reader's verdict is written where the look finds it.** The brief template tells a READ to write `verdict-<sha12>.md` through `brief.sh --evidence-dir`, with other evidence in the same folder; the `--verdict` miss line names the expected file.
+- **Changed: "its directory is gone" says what to do.** The entry is stale; the seat or Art runs `git worktree prune`; a builder or reader leaves it. The GONE state still matches. The command is escaped inside the message, and two behavior tests prove the text runs nothing (a gone folder leaves the other stale entry in place).
+- **Changed: the brief template says how to read a tip in a fresh clone** (`git switch -c read-<row> <sha>` or `git worktree add <dir> <sha>`), since a project hook can refuse a detached checkout there.
+
 ## 0.25.17 - 2026-12-25
 
 **Nine tests that held a wall-clock bound prove the order of events instead** (tests only: no line under `scripts/` or `hooks/` changes; the same cure as `disk-sweep` r1 F2 in 0.25.13, for the same cause: a bound in seconds is a bound on machine speed, and a busy machine turned it red)
