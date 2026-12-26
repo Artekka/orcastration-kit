@@ -22,16 +22,15 @@ for f in "$ROOT"/tests/*.test.sh; do
 done
 
 # 2. dynamic: the suites that start launchers, run with a fake pane and a logging tmux on PATH, call no tmux at all
-case "$ROOT" in *" "*) echo "no-real-tmux: dynamic half skipped (the checkout path has a space, so the launcher suites skip themselves and prove nothing)"; echo "no-real-tmux: $pass passed, $fail failed"; [ "$fail" -eq 0 ]; exit ;; esac
 SB="$(mktemp -d)"; trap 'rm -rf "$SB"' EXIT; mkdir -p "$SB/bin"
 printf '#!/usr/bin/env bash\necho "tmux $*" >> "%s/tmux.log"\nexit 0\n' "$SB" > "$SB/bin/tmux"; chmod +x "$SB/bin/tmux"
 : > "$SB/tmux.log"
-for f in $(grep -l -E 'sibling-shell\.sh|recycle-sibling\.sh|start-team\.sh|lib-launch\.sh' "$ROOT"/tests/*.test.sh); do
+while IFS= read -r -d '' f; do   # NUL-separated: a kit path with a space must not split into two files
   n="$(basename "$f")"
   case "$n" in "$SELF"|tmux-session.test.sh) continue ;; esac   # tmux-session stubs its own tmux and starts with env -u itself
   : > "$SB/tmux.log"
   TMUX="$SB/fake-sock,1,0" TMUX_PANE=%99 PATH="$SB/bin:$PATH" bash "$f" >/dev/null 2>&1 </dev/null
   if [ -s "$SB/tmux.log" ]; then bad "$n called tmux with a fake pane: $(head -2 "$SB/tmux.log" | tr '\n' '|')"; else ok; fi
-done
+done < <(grep -lZ -E 'sibling-shell\.sh|recycle-sibling\.sh|start-team\.sh|lib-launch\.sh' "$ROOT"/tests/*.test.sh)
 echo "no-real-tmux: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
