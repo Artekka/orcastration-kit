@@ -607,7 +607,7 @@ out="$(cd "$SB/work" && env HOME="$SB/home" KIT_DF_BIN="$FDF" KIT_SWEEP_DF="$FDF
 eq "the guard in a repo that did not opt in starts nothing" "" "$(cat "$SB/launch.log")"
 
 # ── N. docs and version pins ───────────────────────────────────────────────────────────────────────────────────────────────────
-grep -q '"version": "0.25.18"' "$ROOT/.claude-plugin/plugin.json" && ok || bad "plugin.json is not 0.25.18"
+grep -q '"version": "0.25.19"' "$ROOT/.claude-plugin/plugin.json" && ok || bad "plugin.json is not 0.25.19"
 first="$(grep -m1 -A3 '^## 0\.18\.0' "$ROOT/CHANGELOG.md")"   # the 0.18.0 entry itself, not whatever release is newest (newer releases sit above it)
 has "the CHANGELOG has a 0.18.0 entry" "0.18.0" "$first"
 has "the CHANGELOG's first line says what the kit removes by itself" "removes idle merged worktrees" "$first"
@@ -615,6 +615,14 @@ has "the CHANGELOG's first line says dry run first" "dry run" "$first"; has "the
 grep -q '^## Disk sweep' "$ROOT/README.md" && ok || bad "README.md has no 'Disk sweep' section"
 grep -q 'disk-sweep/' "$ROOT/README.md" && ok || bad "README.md does not say where the report goes"
 grep -q 'disk-sweep' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "the setup skill does not mention the disk sweep"
+
+# The sweep's "directory is gone" reason prints the command and runs nothing (see work-trees-poll H1: backticks inside double quotes pruned).
+sandbox; tree s9/a 0; ga="$TREE"; tree s9/b 0; gb="$TREE"; rm -rf "$ga" "$gb"
+n0="$(git -C "$SB/work" worktree list | wc -l | tr -d ' ')"
+out="$(ds)"
+n1="$(git -C "$SB/work" worktree list | wc -l | tr -d ' ')"
+eq "H2 a dry run with two gone folders prunes nothing (entry count unchanged)" "$n0" "$n1"
+has "H2 the report prints the command: git worktree prune" 'git worktree prune' "$(cat "$SB"/reports/*.txt 2>/dev/null)$out"
 
 echo "disk-sweep: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

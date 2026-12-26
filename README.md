@@ -239,6 +239,8 @@ The key is a team key, default `off`: every place is where it was, byte for byte
 
 ## What's new
 
+v0.25.19: four small faults of a project's first READs (the hand-off check in `orchestrate` and the brief README names the path a project has; the brief template tells a reader where to write the verdict so `brief.sh --verdict` finds it, and how to read a tip in a fresh clone; the "its directory is gone" text in `disk-sweep.sh` and `lib-builder-worktree.sh` says the entry is stale and that the seat or Art runs `git worktree prune`).
+
 v0.25.18: one command runs every kit suite for a merge (`scripts/run-all-suites.sh <logdir>`: one log and one rc line a suite, a last line `ALL SUITES GREEN n of n` or `SUITES RED k of n: names`, and a list of any process a suite left alive, found by an environment marker and never killed). The suites no longer leave processes behind: the deploy-mode monitor of a priority gate ends when its state folder is gone or its gate is signaled in its exit path, four suites end their own children, and `seat-merge.sh` ends a check's job before its children.
 
 v0.25.17: nine tests that held a wall-clock bound prove the order of events instead (tests only: no script or hook changes; a fake child logs start, term and done, so a script that lost its limit goes red instead of a busy machine turning a seconds bound red; the limit values stay pinned without a clock; the `disk-sweep` hook case now uses the real launch path).

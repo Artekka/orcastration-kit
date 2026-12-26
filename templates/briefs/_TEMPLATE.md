@@ -55,4 +55,6 @@ Waits on: <a train | a slot | nothing>   (every "run the gate" line says what it
   record · fill from `python3 scripts/ctx-fill.py <uuid> --window <1m|200k>`, window from YOUR env block).
 - Every sentence that says all, none, never, only, every or always names its count or its source; "not shown" (with the error, window and sample size) is never written as "no"; a count or cause taken from the builder is quoted as the builder's.
 - Questions and permission prompts → stop and message the seat. No deploy, no merge to main.
+- A READ writes its verdict to `$(bash <orient-brief folder>/brief.sh --evidence-dir <ROW>)verdict-<sha12>.md` (first 12 characters of the sha), the one path the seat's `brief.sh --verdict <ROW> <sha>` looks under. Other evidence files (mutant logs, probes) go in the same folder.
+- To read a tip in a fresh clone, make a branch at it (`git switch -c read-<row> <sha>`) or add a work tree (`git worktree add <dir> <sha>`); a detached checkout in a clone's first work tree can be refused by a project hook.
 - Scratch and evidence (probes, logs, mutant outputs) → the evidence dir (ORCHESTRATION.md), never `/tmp`; with `work_layout: enforced` the evidence dir is `.work/rows/<row>/`.
