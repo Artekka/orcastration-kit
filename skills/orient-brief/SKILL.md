@@ -11,6 +11,12 @@ Everything below the line was produced by `brief.sh` before you saw this text (f
 
 !`bash "${CLAUDE_SKILL_DIR}/brief.sh" '$0'`
 
+**Hook forms** (each hook refuses the other form once per session, and a refusal cancels the whole Bash call, so no part of it runs):
+- Edit then stage as one chain: `edit && git add <paths> && git commit` (never `;`, a newline or `||`), or use the Write tool for the edit.
+- Status after a run: `set -o pipefail` first, or read `PIPESTATUS[0]`; never run `<tool> | tail` and then read `&&` or `$?`.
+- A background run that writes (commit, push, mv) never goes before its gate call in the same chain: commit in the foreground, background only the gate.
+- Never chain a restore (`git checkout -- <file>`, `git restore`, `git reset --hard`) with other work: the guard refuses the whole call when the file is dirty; copy the saved bytes back instead.
+
 ## Do now
 
 1. A `NO BRIEF` line = tell the seat and run the full `/orcastration-kit:orient`. A `NO BANNER` line = no seat: ask the human.

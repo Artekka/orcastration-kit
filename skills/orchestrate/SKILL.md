@@ -42,6 +42,7 @@ Every brief is a hypothesis — a builder correcting it upward is expected, not 
 | Brief rule | Why |
 |---|---|
 | **Never illustrate a "find every X" requirement.** Name the enumeration itself as the deliverable ("send me the table, then fix"); the verifier rebuilds it independently | An illustration inside a requirement is read AS the requirement — two rows guarded exactly the 3 named sites of populations of 8 and 13 (LESSON 42) |
+| **Before a brief is drafted from a find, check that main holds the file.** A find made on an unmerged branch waits for that branch, and the brief names it as its base | Most of the open finds of one train sat in files only the next train's riders held |
 | **"X is broken" rows report the POPULATION COUNT before building.** Say "zero" out loud on the row | Zero is a finding; two rows died that way in one session (LESSON 58) |
 
 ## 3 · DAG + assignment
@@ -49,6 +50,7 @@ Every brief is a hypothesis — a builder correcting it upward is expected, not 
 1. Decompose into a DAG: nodes = fenced rows, edges = verify-gated hand-offs. **Concurrent nodes' fences must be disjoint** — check BEFORE assigning, including each row's acceptance-criteria surface (tests, fixtures, docs it must touch).
 2. Wait for **READY** from each sibling (format in `/orcastration-kit:orient` Step 7): `READY <PREFIX> [<ref>] · model <id> · fill <current> · marks <p>/<h> · saw <seat Name [ref]> era-<N> · <can take> · seen: <rows already read>`. The `seen:` list decides who may later VERIFY what.
 3. **Assignment = SendMessage + the same assignment on the board row** (an undelivered message is silent; the board always works).
+3a. **One round, one part.** A brief that holds a large part and a cure in one round runs a session far past its marks: the brief names the mark where the builder hands the second part over, and a fix round goes to a fresh session.
 4. First reply confirms receipt. No reply in ~10 min → check the board; still nothing → banner note, reassign when someone frees up.
 
 ## 3a · Model per lane

@@ -2,6 +2,17 @@
 
 Newest first.
 
+## Unreleased
+
+**The second batch of lessons from a project's first weeks, as text.** No code changes.
+- **Added: a "Hook forms" block** above "Do now" in `orient-brief` and `orient-read`: a refusal cancels the whole call; edit then stage as one `&&` chain; no pipe before a status read; no background write before its gate; no restore chained with other work.
+- **Added: train lessons** in `assemble-train` (rows inside a rider, merge-message checks, a rider that moves by test files alone, a clash kept as both terms) and `audit-train` (an own chain first, a standing control for `tree_eq=NO`, a control for a pin player).
+- **Added: falsify lessons** (a staged act asserted, a mutant that breaks the play, the cure among the mutants, a negative case with one reason, rules counted before mutants, one-process mutants).
+- **Added: reader checks** in `orient-read` (readings by number carry their words, a closed file stays closed, a shortened sentence loses its limit, which main a trial merge joined, round two, a tools-only row's gate line, a sparse sandbox, the brief at the read's sha).
+- **Added: brief template and orchestrate lines** (a find keeps its qualifier, the shipped-today arm of a measure, a value "it has today" is looked up, a memory slug names its machine, a hand-off lists files from `git show --stat`, a find needs main to hold its file, one round one part).
+- **Added: `docs/LESSONS.md` 70 to 75.**
+- Tests: new pins in `tests/docs-pins.test.sh`.
+
 ## 0.25.20 - 2026-12-25
 
 **The lessons of a train, a falsify battery, a READ and a brief, as text.** No code changes.

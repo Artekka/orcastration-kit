@@ -378,3 +378,15 @@ correcting the orchestrator, or a sibling correcting itself.*
 
 69. **A list of tests made by grep says in which configuration each one runs.** A file that matches the grep may be skipped,
     filtered or run only in another mode; the list names the mode, or it overstates what ran.
+
+70. **A check that only prints is no gate.** The start must depend on the reading: a command that prints a limit or a warning and then starts or writes anyway guards nothing; assert or stop first, and make the write a second command.
+
+71. **A count takes its condition from the script that made it,** not from the sentence around it; read the script's filter before quoting the number.
+
+72. **A launch is proven by a run, not by the launch command.** A launcher that never started is found hours later unless the waiter says when the result is overdue.
+
+73. **A fuzz oracle's first loss is a claim about the oracle.** Print one whole case before the count is told.
+
+74. **Play the human's example under the picked option before you build.** An example that stops halfway is a question nobody asked.
+
+75. **A board state cell is not the row's state.** Check the verdict files and branches before a report names a row as open or assigned.
