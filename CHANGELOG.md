@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.18 - 2026-12-25
 
 **One command runs every kit suite for the seat's merge, and no suite leaves a process behind**
 - **Added: `scripts/run-all-suites.sh <logdir>`.** Runs every `tests/*.test.sh` on the tree it stands in (each through `KIT_TEST_ONLY=<file> bash tests/run.sh`, so `run.sh`'s checks and its `env -u TMUX` stay in one place) plus the status HUD's own suite, the way a full `tests/run.sh` runs it (SKIP line without the `claude` CLI or under a selection). One log a suite in the folder you name, a `<name> rc=<n> <secs>s` line a suite, the same lines in `summary.txt`, and a last line to wait on: `ALL SUITES GREEN <n> of <n>` (exit 0) or `SUITES RED <k> of <n>: <names>` (exit 1). A selection that runs nothing is exit 2, as in `run.sh`. A suite quiet for `KIT_SUITE_QUIET_S` seconds (default 300) gets `still running <name> <minutes> min` in the summary; no suite is ended for being slow (only a TERM, INT or HUP to the script ends the running suite). After the last suite it lists every live process that carries the run's `KIT_SUITE_RUN` marker (pid, age, command line), counts any as RED (`leftover-processes`, one more entry in `<k> of <n>`, so k is never above n) and ends none. Limit: a process whose environment was emptied (`env -i`) carries no marker and is not listed. The marker is exact, so another session's process on the same host is never listed. `CONTRIBUTING.md` names it as the way to run the whole suite for a merge.
