@@ -36,6 +36,8 @@ R=scripts/recycle-sibling.sh
 # ---- the busier machine
 has "--here on the busier machine: refused" "rc=2" "$(run "bash $R Sib9 --here" STUB_HERE="$BUSY")"
 has "the refusal shows where-to-run's line" "busier machine (CPU 80% against 10%)" "$(run "bash $R Sib9 --here" STUB_HERE="$BUSY")"
+has "a --here recycle of a name that runs here: the refusal says to leave out --here" "leave out --here and the recycle replaces it where it runs" "$(run "bash $R Sib7 --here" STUB_HERE="$BUSY")"
+hasnt "a name that does not run here: no such line" "replaces it where it runs" "$(run "bash $R Sib9 --here" STUB_HERE="$BUSY")"
 has "the refusal names the way out" 'WHERE_REASON="<why>"' "$(run "bash $R Sib9 --here" STUB_HERE="$BUSY")"
 eq "it asked about this machine" "session --on here" "$(run "bash $R Sib9 --here" STUB_HERE="$BUSY" >/dev/null; asked)"
 has "--host on the busier machine: refused" "rc=2" "$(run "bash $R --host u@box Sib9" STUB_SECOND="$BUSY")"
