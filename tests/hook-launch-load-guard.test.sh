@@ -31,6 +31,7 @@ run() {  # run <command> [env pairs...]
   feed "$H" "$(mkjson Bash command "$c")" LAUNCH_LOAD_WHERE="$TMP/where.sh" WLOG="$TMP/wlog" LAUNCH_LOAD_PROC_ROOT="$P" "$@"
 }
 asked() { cat "$TMP/wlog"; }
+hasnt() { case "$3" in *"$2"*) bad "$1: did not want '$2' in: $3" ;; *) ok ;; esac; }   # <label> <unwanted substring> <got>
 R=scripts/recycle-sibling.sh
 
 # ---- the busier machine
