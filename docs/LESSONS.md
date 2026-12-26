@@ -203,15 +203,6 @@ kit's whole reason to exist.
     exhaustive sweep must run before trains or nightly — a change can be green on its own
     evidence and break a suite one directory over.
 
-42. **Give a project one folder for its own work, ignored from the first second, and let every maker and reader ask ONE helper where it is.**
-    A project that let each session pick a path ended with 131 work trees spread over its parent folder (64 detached read sandboxes nobody
-    removed), evidence in three places and a repo that tools scanned twice. What fixed it: (1) one helper (`scripts/work-path.sh`) that scripts,
-    skills and hooks call, so no text types a path; (2) the folder git-ignored before the first tree, because `git clean -x` in a checkout that
-    holds it deletes every row folder; (3) hooks that refuse a work tree outside its trees folder and a new file or folder directly beside the project, with a named escape; (4) a removal command that
-    shares ONE verdict with its poll and refuses anything git would lose; (5) readers that follow a moved folder before they say "missing";
-    (6) the key off keeps every old behavior byte for byte, and no step writes the key.
-    *Provenance:* the `.work/` layout line of work (two projects, 2026-12-24 to 2026-12-25).
-
 ## Enumeration, evidence and honest claims (harvest 2026-08-28)
 
 *One 12-hour orchestrated session, three sibling builders, two deploy trains, nine rows
@@ -360,3 +351,12 @@ correcting the orchestrator, or a sibling correcting itself.*
     group is not a live member; a hung running job still dies), a stop file, the capped-run.sh process cap. A job that stops
     ITSELF (or is stopped by hand) is never ended, by design: its clock pauses and `--status` names it "stopped, not by a
     pause". On a machine hold, stop your own running jobs first (`job-run.sh --pause`), then answer with the count.
+
+64. **Give a project one folder for its own work, ignored from the first second, and let every maker and reader ask ONE helper where it is.**
+    A project that let each session pick a path ended with 131 work trees spread over its parent folder (64 detached read sandboxes nobody
+    removed), evidence in three places and a repo that tools scanned twice. What fixed it: (1) one helper (`scripts/work-path.sh`) that scripts,
+    skills and hooks call, so no text types a path; (2) the folder git-ignored before the first tree, because `git clean -x` in a checkout that
+    holds it deletes every row folder; (3) hooks that refuse a work tree outside its trees folder and a new file or folder directly beside the project, with a named escape; (4) a removal command that
+    shares ONE verdict with its poll and refuses anything git would lose; (5) readers that follow a moved folder before they say "missing";
+    (6) the key off keeps every old behavior byte for byte, and no step writes the key.
+    *Provenance:* the `.work/` layout line of work (two projects, 2026-12-24 to 2026-12-25).
