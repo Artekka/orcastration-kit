@@ -448,6 +448,7 @@ dm_told=0
 # Test seams (inert unless set): a pause INSIDE a race window, so a test can prove the window is closed, never narrowed.
 #   KIT_DM_PAUSE_ENTER   seconds dm_enter waits between writing `confined` and writing `active`
 #   KIT_DM_PAUSE_MONITOR seconds the monitor waits between its owner re-check and its restore
+#   KIT_DM_PAUSE_START   seconds the monitor waits before it first looks for `active` (a test removes the state folder inside that wait)
 #   KIT_DM_LOCK_WAIT     seconds to wait for the state lock (default 30), so a test can outlast it without a 30 s run
 #   KIT_DM_READY_FILE    the monitor creates this file when it reaches its main loop (a test waits for it before pausing the monitor)
 dm_pause() { [ -n "${1:-}" ] && sleep "$1"; return 0; }
@@ -616,7 +617,10 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
   (
     exec 9>&- 7>&- </dev/null >/dev/null 2>&1   # 7: the state lock belongs to dm_enter, never to this helper
     succ_owns() { local o; o="$(sed -n 's/^pid=//p' "$dm_active" 2>/dev/null)"; [ -n "$o" ] && [ "$o" != "$me" ]; }
-    until [ -f "$dm_active" ]; do sleep 0.1; [ -d "/proc/$me" ] || exit 0; done
+    dm_pause "${KIT_DM_PAUSE_START:-}"
+    # The state folder can go before the monitor ever sees `active` (a runtime folder removed under a live owner): the folder check ends
+    # the wait, as the main loop's does; without it the monitor waited here until its owner died.
+    until [ -f "$dm_active" ]; do sleep 0.1; [ -d "/proc/$me" ] || exit 0; [ -d "$dm_dir" ] || exit 0; done
     [ -n "${KIT_DM_READY_FILE:-}" ] && : > "$KIT_DM_READY_FILE"
     while :; do
       # The state folder is gone (a runtime folder removed under a live owner): nothing to watch or restore from, and the lock below

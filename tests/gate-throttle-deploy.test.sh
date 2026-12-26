@@ -143,12 +143,47 @@ eq "and the mask is back" "$before" "$(mask "$NS")"
 # Mutant: drop the `[ -d "$dm_dir" ] || exit 0` line at the top of the monitor loop. The case waits for the EVENT (the monitor is gone). The wait is long (120 s):
 # a monitor mid-sweep on a busy host finishes its pass before it looks at the folder again (one full run saw 30 s too few).
 gone_pid() { local s; s="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')"; [ -z "$s" ] || [ "${s#Z}" != "$s" ]; }
-reset; PRIO_PAYLOAD_S=600 prio; until_ 10 fileset "$ACTIVE"   # a payload far longer than the wait: only the monitor's own exit can end it inside the wait
+reset; PRIO_PAYLOAD_S=600 prio KIT_DM_READY_FILE="$TMP/mon.ready"; until_ 10 fileset "$ACTIVE"   # a payload far longer than the wait: only the monitor's own exit can end it inside the wait
 mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; STRAYS+=("$mon")
 [ -n "$mon" ] && ! gone_pid "$mon" && ok || bad "6a premise: the monitor is not running (monitor='$mon')"
+# The folder goes only once the monitor is in its MAIN loop (it has read `active`): this case is about the main loop's folder check. The
+# startup wait has its own case (6a3); without this wait a monitor that had not yet read `active` made this case flake on a busy host.
+until_ 10 exists "$TMP/mon.ready" || bad "6a premise: the monitor never reached its main loop"
 rm -rf "$RT/deploy-mode"
 until_ 120 gone_pid "$mon" && ok || bad "6a the monitor is still running after its state folder was removed"
 kill -0 "$PT" 2>/dev/null && ok || bad "6a the owner gate itself was ended (only the monitor may end)"
+kill -TERM "$PS" 2>/dev/null
+
+# ── 6a3. a monitor that has NOT read `active` yet, its state folder gone, ends (the startup wait checks the folder too) ──
+# The startup loop (`until [ -f active ]`) had no folder check: a folder removed before the monitor read `active` left it waiting until its
+# owner died (6a's old form flaked on a busy host by exactly this). KIT_DM_PAUSE_START holds the monitor before its first look, so the
+# folder goes inside that wait EVERY time. The wait is 3 s, the monitor must be alive at 1 s (the removal really came first) and gone by 10 s,
+# while its owner (a 600 s payload) still lives. Mutant: drop the `[ -d "$dm_dir" ] || exit 0` in the startup loop.
+reset; PRIO_PAYLOAD_S=600 prio KIT_DM_PAUSE_START=3; until_ 10 fileset "$ACTIVE"
+mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; STRAYS+=("$mon")
+rm -rf "$RT/deploy-mode"
+sleep 1
+[ -n "$mon" ] && ! gone_pid "$mon" && ok || bad "6a3 premise: the monitor was already gone inside its start pause (monitor='$mon')"
+until_ 10 gone_pid "$mon" && ok || bad "6a3 the monitor is still running 10 s after its state folder was removed before it read active"
+kill -0 "$PT" 2>/dev/null && ok || bad "6a3 the owner gate itself was ended (only the monitor may end)"
+kill -TERM "$PS" 2>/dev/null
+
+# ── 6a4. KIT_DM_PAUSE_START unset changes nothing: no pause sleep, and a monitor that starts as fast as before ──
+# A shim `sleep` logs every sleep any part of the gate starts. With the seam unset, dm_pause must start none: the log holds only the
+# values this suite sets itself (GATE_POLL 0.1, KIT_DEPLOY_POLL 0.3, the 60 s payload and the monitor's own 0.1 startup poll). The monitor reaches its main
+# loop (ready file) within 5 s of `active`. Control: with the seam set to 2, the log gains a `2` and the ready file is NOT there at 1 s.
+# Mutant: `${KIT_DM_PAUSE_START:-}` -> `${KIT_DM_PAUSE_START:-1}` (a pause when unset: a `1` in the log).
+REALSLEEP="$(command -v sleep)"; mkdir -p "$TMP/shim"
+printf '#!/usr/bin/env bash\necho "$*" >> "$SLEEP_LOG"\nexec "%s" "$@"\n' "$REALSLEEP" > "$TMP/shim/sleep"; chmod +x "$TMP/shim/sleep"
+reset; : > "$TMP/sleep.log"; prio PATH="$TMP/shim:$PATH" SLEEP_LOG="$TMP/sleep.log" KIT_DM_READY_FILE="$TMP/mon.ready"; until_ 10 fileset "$ACTIVE"
+until_ 5 exists "$TMP/mon.ready" && ok || bad "6a4 the monitor did not reach its main loop within 5 s with the seam unset"
+extra="$(sort -u "$TMP/sleep.log" | grep -vxE '0\.1|0\.3|60' | tr '\n' ' ')"
+eq "6a4 no sleep other than the suite's own values with the seam unset" "" "$extra"
+kill -TERM "$PS" 2>/dev/null
+reset; : > "$TMP/sleep.log"; prio PATH="$TMP/shim:$PATH" SLEEP_LOG="$TMP/sleep.log" KIT_DM_READY_FILE="$TMP/mon.ready" KIT_DM_PAUSE_START=2; until_ 10 fileset "$ACTIVE"
+sleep 1; [ ! -e "$TMP/mon.ready" ] && ok || bad "6a4 control: the seam set to 2 did not hold the monitor at 1 s"
+until_ 10 exists "$TMP/mon.ready" && ok || bad "6a4 control: the monitor never started after the seam's pause"
+has "6a4 control: the seam's pause is a sleep of 2" "2" "$(grep -x 2 "$TMP/sleep.log")"
 kill -TERM "$PS" 2>/dev/null
 
 # ── 6a2. a TERM inside the gate's exit path must not skip the monitor's stop ──
