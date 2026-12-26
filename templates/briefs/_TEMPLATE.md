@@ -20,6 +20,11 @@
 One paragraph: what is wrong or missing, for whom, and what "done" looks like. State the ruling it
 rests on (the human or the seat, with the date). A brief that retells a question card quotes the card's literal words with its id, never a paraphrase.
 
+A find keeps its qualifier through every hand-over (made case or shipped case, check or product, who can meet it).
+A list line without a qualifier says "reach not known".
+A measure of a new thing plays today's shipped state as an arm of its own and names its command ("the arm as shipped today").
+A brief with two parts for two models has the launch line name the part.
+
 ## Acceptance (numbered, each checkable)
 
 1. …
@@ -36,6 +41,8 @@ Files the row may touch (globs ok). Everything else is out of fence: stop and me
 - …
 
 Every fact stated here names the grep or command that showed it; a count carries its source.
+A value the brief says something has today is looked up first, and the brief names where.
+A brief that names a memory by its slug says which machine holds it.
 
 ## Data and size
 
@@ -61,6 +68,7 @@ Waits on: <a train | a slot | nothing>   (every "run the gate" line says what it
 - A READ writes its verdict to `$(bash <orient-brief folder>/brief.sh --evidence-dir <ROW>)verdict-<sha12>.md` (first 12 characters of the sha), the one path the seat's `brief.sh --verdict <ROW> <sha>` looks under, on the machine the seat reads it. Other evidence files (mutant logs, probes) go in the same folder.
 - To read a tip in a fresh clone, make a branch at it (`git switch -c read-<row> <sha>`) or add a work tree (`git worktree add <dir> <sha>`); a detached checkout in a clone's first work tree can be refused by a project hook.
 - A handover or board line about a card copies its id, not its title.
+- A hand-off lists its files from `git show --stat <tip>`, never from memory.
 - Before the first edit of a PAUSED row, run `git branch -r --contains <tip>`: another row may have taken the work.
 - A cloud launch needs a contract file on the branch; the brief names every file the launcher asks for.
 - Scratch and evidence (probes, logs, mutant outputs) → the evidence dir (ORCHESTRATION.md), never `/tmp`; with `work_layout: enforced` the evidence dir is `.work/rows/<row>/`.

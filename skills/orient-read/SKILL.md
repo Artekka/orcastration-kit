@@ -11,6 +11,12 @@ You are the READER of this row, not its builder. Everything below the line was p
 
 !`bash "${CLAUDE_SKILL_DIR}/../orient-brief/brief.sh" --read '$0'`
 
+**Hook forms** (a refusal cancels the whole Bash call, so no part of it runs):
+- Edit then stage as one chain: `edit && git add <paths> && git commit` (never `;`, a newline or `||`), or use the Write tool for the edit.
+- Status after a run: `set -o pipefail` first, or read `PIPESTATUS[0]`; never run `<tool> | tail` and then read `&&` or `$?`.
+- A background run that writes (commit, push, mv) never goes before its gate call in the same chain: commit in the foreground, background only the gate.
+- A restore (`git checkout -- <file>`, `git restore`, `git reset --hard`) of a file with uncommitted changes is refused, alone or in a chain; copy the saved bytes back instead.
+
 ## Do now
 
 1. A `NO BRIEF` line = tell the seat and stop. A `CONTRACT REFUSED` line = the brief holds a builder's result (a RULER, gate or verdict line): tell the seat, read nothing past it, and never open the file or `<ROW>.evidence.md` yourself. A `NO BANNER` line = no seat: ask the human.
@@ -40,7 +46,7 @@ TREE=<dir>; grep -qE '^[[:space:]]*work_layout:[[:space:]]*enforced([[:space:]]|
 git worktree add "$TREE" <sha>   # remove it once the verdict is SENT: git worktree remove "$TREE"
 ```
 
-7. When the sha or the page pin arrives, check two things before you read: the builder's gate log names that exact sha (its first line), and origin's branch is at it (`git ls-remote origin refs/heads/<branch>` prints the sha; the branch is the one the hand-off names). No log at that sha, a different sha on origin, a missing branch, or origin not answering = send that line to the seat and start no READ. Also look for a verdict already written at that sha: `bash <orient-brief folder>/brief.sh --verdict <ROW> <sha>` (the script sits in the orient-brief skill folder beside this one; it reads the project's `evidence dir:` key and globs the dated parts). Exit 0 prints a path = send the path and its verdict line to the seat and start no READ (a sha that passed is not read twice); exit 1 = none, and its line names the pattern and the machine searched (a verdict on another host is not seen).
+7. When the sha or the page pin arrives, check two things before you read: the builder's gate log names that exact sha (its first line), and origin's branch is at it (`git ls-remote origin refs/heads/<branch>` prints the sha; the branch is the one the hand-off names). A tools-only row has no gate log by its brief: ask for the brief's gate line first. No log at that sha, a different sha on origin, a missing branch, or origin not answering = send that line to the seat and start no READ. Also look for a verdict already written at that sha: `bash <orient-brief folder>/brief.sh --verdict <ROW> <sha>` (the script sits in the orient-brief skill folder beside this one; it reads the project's `evidence dir:` key and globs the dated parts). Exit 0 prints a path = send the path and its verdict line to the seat and start no READ (a sha that passed is not read twice); exit 1 = none, and its line names the pattern and the machine searched (a verdict on another host is not seen).
 8. Every verdict you reach (PASS, DEVIATES, BROKEN) is written to `$(bash <orient-brief folder>/brief.sh --evidence-dir <ROW>)verdict-<sha12>.md` (the first 12 characters of the sha; the same rule step 7 looks under; contents: verdict, DERIVED or consistency-only, the findings) before you send it, so the next seat finds it, written where `--evidence-dir` says, on the machine the seat reads it (a verdict on the other machine is not searched); a verdict that exists only in a message is lost at the next recycle.
 9. A machine hold arrives while your own proofs run: stop them FIRST (`bash scripts/job-run.sh --pause`, or `--stop`), then answer the seat with the count it prints. Any proof, sim or probe over a minute starts as `bash scripts/job-run.sh --row <ROW> -- <command>` (it queues on load, memory and holds; its limit counts running time only). A project without that file: the kit's copy sits in the plugin's scripts folder (`bash <plugin scripts folder>/job-run.sh ...`), and it needs `capped-run.sh`, `lib-load-check.sh`, `lib-kit-home.sh` and `lib-mono-clock.sh` beside it.
 
@@ -53,3 +59,10 @@ git worktree add "$TREE" <sha>   # remove it once the verdict is SENT: git workt
 - Compare the red LINES of a mutant under the old and the new test, not only the counts.
 - Do not open the builder's evidence folder before your own list of checks is written.
 - Run every check script that names the changed file or page, not only the gate.
+- A hand-off that names readings by number carries their words: ask for each reading word for word before judging it.
+- A file the brief keeps closed stays closed until your verdict file exists, even when the hand-off names it; the seat leaves the path out until then.
+- A shortened sentence loses its limit and its exceptions first: read each counted, limited or rule sentence beside its source line, for the words "not asked", "but" and "only".
+- A clean trial merge on main as the base says nothing about a later main: the verdict names which main it joined.
+- Round two with a new reader: the brief's reader line is amended, and the reader copies the drafts at the first read, so round two is a diff against what was READ.
+- A sandbox that lacks part of the tree cannot run the tests that need it: say "not proven either way", and never count a survivor there.
+- Compare the brief at your read's sha with the brief on main before the report: a pick can arrive after the start.

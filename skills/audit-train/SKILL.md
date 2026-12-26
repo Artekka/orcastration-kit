@@ -26,6 +26,10 @@ Exit 0 = every merge tree-equal (and approved); 1 = at least one line to explain
 
 **Positive control first:** run it over an already-audited range AND over one merge known to conflict (`mt_rc` must read 1 there). A sweep that cannot show NO proves nothing.
 
+**Build your own chain first:** from the cut, merge each approved sha with `git merge-tree --write-tree` and `git commit-tree` (no refs), then make one compare: `git diff --stat <own last synth> <tip>` lists the declared files alone.
+
+**Name an old train with a hand resolution as the standing control for `tree_eq=NO`**, since a trial commit that keeps conflict markers reads `mt_rc=1` but `tree_eq=YES`.
+
 ## 2. Per line
 
 | line | pass condition |
@@ -40,6 +44,8 @@ Exit 0 = every merge tree-equal (and approved); 1 = at least one line to explain
 **Declared `--merge-base=X` where X is not a common ancestor:** compare the declared tree with the DEFAULT merge (`git merge-tree --write-tree P1 P2`); they may differ only in the conflict-marker lines of the declared hunks. With two merge bases, prove the union against the right one: compare it with the default merge on each base and say which base the declared text matches.
 
 **A text proof of a union says nothing of the two rules together:** play a declared resolution that joins two rules with the project's own makers (its generator, its build) and read the result.
+
+**A pin player gets its own control:** change one data value so that every pin must move, else "no pin moved" and "the player cannot see a move" look the same.
 
 **A finding of "not wired" or "absent" needs two searches with different words** (LESSON 61); the report names both.
 
