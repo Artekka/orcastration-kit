@@ -479,5 +479,7 @@ pin "2457 brief: a repro script starts with set -euo pipefail" templates/briefs/
 pin "2457 brief: measure a test file alone" templates/briefs/_TEMPLATE.md "Measure a test file alone, then write its timeout"
 pin "2457 brief: a STEP 0 reproduction per part" templates/briefs/_TEMPLATE.md "A STEP 0 with a reproduction per part drops a part"
 pin "2457 orchestrate: the fill limit is checked before the next read" skills/orchestrate/SKILL.md "the seat checks the brief's fill limit for a second read"
+pin "2459 the READ message for a kit row, orchestrate" $O "**The READ message for a kit row names the kit's command**, \`bash <plugin scripts folder>/read-handoff.sh <branch> <sha>\`"
+pin "2459 the READ message for a kit row, brief template" templates/briefs/_TEMPLATE.md "The READ message for a kit row names \`bash <plugin scripts folder>/read-handoff.sh <branch> <sha>\`"
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
