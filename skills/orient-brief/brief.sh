@@ -88,7 +88,7 @@ if [ "$mode" = evdir ] || [ "$mode" = verdict ]; then
     done
   fi
   if found="$(compgen -G "$pat" | head -1)" && [ -n "$found" ]; then echo "$found"; exit 0; fi
-  echo "NO VERDICT for $row at $sha12: searched $pat on $(hostname 2>/dev/null || echo unknown) (a verdict on another machine is not searched)"
+  echo "NO VERDICT for $row at $sha12: searched $pat on $(hostname 2>/dev/null || echo unknown) (a verdict on another machine is not searched); expected file verdict-$sha12.md in the folder --evidence-dir prints (a verdict-delta.txt or a file in another folder is not found)"
   exit 1
 fi
 # optional spaces and marks (- + * > # |): "- Tests ...", "> **GATE GREEN**". A LIST NUMBER ("5. Gate green; ...") is an acceptance
