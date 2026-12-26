@@ -133,5 +133,60 @@ has "rendered skill: injects the live banner" "era-3 · Seat" "$OUT"
 # allowed-tools must cover the injected command, or the loader's permission check blocks it
 grep -q '^allowed-tools: Bash(bash \*orient-brief/brief.sh\*)' "$SK" && ok || bad "allowed-tools does not cover the injected brief.sh call"
 
+# 9. the path modes keep their refusal text OFF stdout: a caller that takes the output as a path (E=$(brief.sh --evidence-dir R))
+#    must get nothing, not a sentence it would make a folder of. The text goes to stderr; the exit codes stay.
+pm() {  # <dir> <args...> -> SO (stdout only), SE (stderr only), RC
+  local d="$1"; shift
+  SO="$(cd "$d" && bash "$BS" "$@" 2>"$TMP/pm.err")"; RC=$?; SE="$(cat "$TMP/pm.err")"
+}
+pm "$BUILDER" --evidence-dir "bad row"; [ "$RC" = 2 ] && ok || bad "9 --evidence-dir bad row: exit $RC"
+[ -z "$SO" ] && ok || bad "9 --evidence-dir bad row: stdout not empty: $SO"; has "9 --evidence-dir bad row: the text is on stderr" "NO BRIEF: bad or missing row id" "$SE"
+pm "$BUILDER" --verdict "bad row" aaaaaaaaaaaa; [ "$RC" = 2 ] && ok || bad "9 --verdict bad row: exit $RC"
+[ -z "$SO" ] && ok || bad "9 --verdict bad row: stdout not empty: $SO"; has "9 --verdict bad row: the text is on stderr" "NO BRIEF: bad or missing row id" "$SE"
+pm "$TMP/plain" --evidence-dir S3-1; [ "$RC" = 2 ] && ok || bad "9 --evidence-dir outside git: exit $RC"
+[ -z "$SO" ] && ok || bad "9 --evidence-dir outside git: stdout not empty: $SO"; has "9 --evidence-dir outside git: the text is on stderr" "not inside a git repository" "$SE"
+pm "$TMP/plain" --verdict S3-1 aaaaaaaaaaaa; [ "$RC" = 2 ] && ok || bad "9 --verdict outside git: exit $RC"
+[ -z "$SO" ] && ok || bad "9 --verdict outside git: stdout not empty: $SO"
+pm "$BUILDER" --verdict S3-1 "zz"; [ "$RC" = 2 ] && ok || bad "9 --verdict bad sha: exit $RC"
+[ -z "$SO" ] && ok || bad "9 --verdict bad sha: stdout not empty: $SO"; has "9 --verdict bad sha: the usage is on stderr" "usage: brief.sh --verdict" "$SE"
+pm "$BUILDER" --verdict S3-1 aaaaaaaaaaaa; [ "$RC" = 1 ] && ok || bad "9 --verdict miss: exit $RC"
+[ -z "$SO" ] && ok || bad "9 --verdict miss: stdout not empty: $SO"; has "9 --verdict miss: NO VERDICT is on stderr" "NO VERDICT for S3-1 at aaaaaaaaaaaa" "$SE"
+pm "$BUILDER" --evidence-dir S3-1; [ "$RC" = 0 ] && ok || bad "9 --evidence-dir happy: exit $RC"
+[ -n "$SO" ] && [ -z "$SE" ] && ok || bad "9 --evidence-dir happy: want a path on stdout and nothing on stderr (got '$SO' / '$SE')"
+# --check keeps its text on stdout (the seat reads it as a report, not as a path)
+OUT="$(cd "$TMP/plain" && bash "$BS" --check S3-1 2>/dev/null)"; has "9 --check outside git: stdout keeps the text" "not inside a git repository" "$OUT"
+
+# 10. the branches that hold a sha the brief names (a brief, a resume file and a board row once named an old tip while another
+#     row had taken the work on): after the banner, one line per remote branch with the date of its last commit.
+git -C "$SEAT" switch -q -c side-a main 2>/dev/null; echo side > "$SEAT/side.txt"; git -C "$SEAT" add side.txt
+git -C "$SEAT" commit -qm "side work" && SIDE="$(git -C "$SEAT" rev-parse HEAD)"; SIDE10="${SIDE:0:10}"
+git -C "$SEAT" branch side-b "$SIDE"; git -C "$SEAT" push -q origin side-a side-b 2>/dev/null
+git -C "$SEAT" switch -q main
+printf '# S3-23 brief\nthe old tip is %s, a hex word that is no object: deadbeefdeadbeef\n' "$SIDE10" > "$SEAT/docs/orchestration/briefs/S3-23.md"
+printf '# S3-24 brief\nno sha here, and the word deadbeefcafe is no object\n' > "$SEAT/docs/orchestration/briefs/S3-24.md"
+git -C "$SEAT" add docs/orchestration/briefs/S3-23.md docs/orchestration/briefs/S3-24.md && git -C "$SEAT" commit -qm briefs && git -C "$SEAT" push -q origin main 2>/dev/null
+run "$BUILDER" S3-23; [ "$RC" = 0 ] && ok || bad "10 sha brief: exit $RC"
+has "10 the heading" "=== BRANCHES HOLDING THE SHAS THE BRIEF NAMES ===" "$OUT"
+has "10 names the first branch" "$SIDE10 origin/side-a" "$OUT"
+has "10 names the second branch" "$SIDE10 origin/side-b" "$OUT"
+case "$OUT" in *"$SIDE10 origin/side-a "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*) ok ;; *) bad "10 the line carries the date of the last commit: $OUT" ;; esac
+hasnt "10 main does not hold it" "$SIDE10 origin/main" "$OUT"
+hasnt "10 a hex word that is no object is not listed" "deadbeef" "${OUT#*=== BOARD BANNER ===}"
+run "$BUILDER" S3-24; [ "$RC" = 0 ] && ok || bad "10 no-sha brief: exit $RC"
+hasnt "10 a brief with no sha prints no heading" "BRANCHES HOLDING" "$OUT"
+OUT="$(cd "$BUILDER" && bash "$BS" --read S3-23 2>&1)"; has "10 the reader's start prints it too" "$SIDE10 origin/side-a" "$OUT"
+# a git error never changes the exit code: a broken object store still ends in exit 0 with no heading
+mkdir -p "$TMP/brokengit" && cp -r "$BUILDER/." "$TMP/brokengit/" && git -C "$TMP/brokengit" remote set-url origin "$TMP/no-such-origin.git"
+for r in $(git -C "$TMP/brokengit" for-each-ref --format='%(refname)' refs/remotes); do git -C "$TMP/brokengit" update-ref -d "$r"; done
+mkdir -p "$TMP/brokengit/docs/orchestration/briefs"; printf '# S3-23 brief\nthe old tip is %s\n' "$SIDE10" > "$TMP/brokengit/docs/orchestration/briefs/S3-23.md"
+run "$TMP/brokengit" S3-23; [ "$RC" = 0 ] && ok || bad "10 a git error: exit $RC"
+hasnt "10 a git error prints no heading" "BRANCHES HOLDING" "$OUT"
+# the reader's start refuses a contract that holds a result line: it prints no list either (the list would show a builder's tips)
+printf '# S3-25 brief\nthe old tip is %s\nGATE GREEN at 0123456789ab\n' "$SIDE10" > "$SEAT/docs/orchestration/briefs/S3-25.md"
+git -C "$SEAT" add docs/orchestration/briefs/S3-25.md && git -C "$SEAT" commit -qm "brief with a result" && git -C "$SEAT" push -q origin main 2>/dev/null
+OUT="$(cd "$BUILDER" && bash "$BS" --read S3-25 2>&1)"; has "10 --read on a contract with a result line is refused" "CONTRACT REFUSED" "$OUT"; hasnt "10 --read refused: no branch list" "BRANCHES HOLDING" "$OUT"
+# the other modes print no list
+OUT="$(cd "$BUILDER" && bash "$BS" --check S3-23 2>&1)"; hasnt "10 --check prints no list" "BRANCHES HOLDING" "$OUT"
+
 echo "orient-brief: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
