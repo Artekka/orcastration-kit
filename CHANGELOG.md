@@ -2,6 +2,16 @@
 
 Newest first.
 
+## 0.25.20 - 2026-12-25
+
+**The lessons of a train, a falsify battery, a READ and a brief, as text.** No code changes.
+- **Added: train lessons.** `assemble-train` (the next train's first trial starts on the prior train's tip; a merge message draws every fact from the rider's whole chain; a rider that waits for a pick goes last) and `audit-train` (a union proved against the right merge base; a text proof of a union says nothing of two rules together; "not wired" needs two searches; one read can judge two rows, the full gate waits for it).
+- **Added: falsify lessons.** A mutant that did not start is NOT STARTED, not red; reds counted per case; a fix that loosens a check gets its own mutant; a race-window seam stays in the window; a text pin's needle is counted first; a harness copies `.git`; a redirection swap still runs the redirection; a probe plays the product's own setting; a live mutant is a question to the product.
+- **Added: reader checks** in `orient-read` (an earlier crash's order text first; three trees in one probe; `git grep` the tests for each changed name; every older tip beside the new one; the merge tree compared at every merging READ; red lines under old and new test; the evidence folder stays closed until the list is written; every check that names the changed file).
+- **Added: brief template lines** (a retold card keeps its literal words and id; a fact names the grep behind it; the population is what the row touches; a card line copies the id; a paused row checks `git branch -r --contains`; a cloud launch names every file it asks for; a banner line never names a result before its READ is back) and **`orchestrate` lines** (the READ waiver in the first message of the assignment; a hook's text does not lift a ruled rule; a hand-over carries standing approvals and spend).
+- **Added: `docs/LESSONS.md` 64 to 69** (a count proves only its stages; a near run plays the files together; a new gate branch per sha; a script-written file:line table; a cloud time guess from block 1; a grep-made test list names its configuration).
+- Tests: 41 new pins in `tests/docs-pins.test.sh`.
+
 ## 0.25.19 - 2026-12-25
 
 **Four small faults of a project's first READs.**
