@@ -390,3 +390,33 @@ correcting the orchestrator, or a sibling correcting itself.*
 74. **Play the human's example under the picked option before you build.** An example that stops halfway is a question nobody asked.
 
 75. **A board state cell is not the row's state.** Check the verdict files and branches before a report names a row as open or assigned.
+
+76. **A zero needs a counter or a control.** A count of 0 faults means nothing until a counter shows the case came, or a control arm that must find it did.
+
+77. **A check first proves its instrument.** Print what it measures with beside what is drawn or run; two blind tests were green.
+
+78. **A check that skips a case names the case and the reason.** The normal cases come from the running program, not from a list; 11 hidden pages passed in silence.
+
+79. **The first start of a new probe gets a short limit, alone.** A parse error once held an engine open for 200 seconds.
+
+80. **A claim in a message is checked against the code, like any other claim.** A merge message or a resume note is a claim; a resume note's test list fits only the diff of the session that wrote it.
+
+81. **A rule that hides entries from a list is read by two questions:** what does it hide, and which hidden entry does nothing name.
+
+82. **Do not commit while a check run plays in the same tree:** the run ends VOID. Play the landing's own checks on the row's tip before the hand-over.
+
+83. **One matcher that reads 0 may be right or broken.** Plant a case it must find before you believe the 0.
+
+84. **Each reason in an exceptions list is a claim.** Render with and without what it covers; 1 of 15 was false.
+
+85. **"X never happens" looks in the raw rows,** and a screen of numbers is proved by a count over the states the program can reach, run again on fresh seeds.
+
+86. **Count how often a rare case comes before a page is planned for it.**
+
+87. **A program killed for memory: name the cause and shorten the run.**
+
+88. **A long-line file is searched with a fixed string.** A pattern with wide gaps ran past 120 seconds.
+
+89. **A find is held against the brief's acceptance points, not its title.** A title that fits can hide a point it does not meet.
+
+90. **A brief may ask for a test the code cannot run: build the smallest input the code accepts, and say so.**

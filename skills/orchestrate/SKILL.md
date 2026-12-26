@@ -43,6 +43,11 @@ Every brief is a hypothesis — a builder correcting it upward is expected, not 
 |---|---|
 | **Never illustrate a "find every X" requirement.** Name the enumeration itself as the deliverable ("send me the table, then fix"); the verifier rebuilds it independently | An illustration inside a requirement is read AS the requirement — two rows guarded exactly the 3 named sites of populations of 8 and 13 (LESSON 42) |
 | **Before a brief is drafted from a find, check that main holds the file.** A find made on an unmerged branch waits for that branch, and the brief names it as its base | Most of the open finds of one train sat in files only the next train's riders held |
+| **A brief's "no open branch holds this file" is true for the minute it was written.** Ask again before the hand-off, with a trial merge | A branch opened in between collides at the merge |
+| **A list of finds with no row is checked against the rows minted since it was written, by their words** | 2 of 14 finds already had a row |
+| **A new place where things wait asks "who loops over the old places"** | A loop that reads only the old places never sees the new queue |
+| **Before a rule lets an event go on for one listener, list who else hears it; count the whole class before the cure** | A cure for one listener changed what the others saw |
+| **A path with a space gets its worktree recipe from the seat** (quote it, or use the work-path helper) | A bare path splits on the space |
 | **"X is broken" rows report the POPULATION COUNT before building.** Say "zero" out loud on the row | Zero is a finding; two rows died that way in one session (LESSON 58) |
 
 ## 3 · DAG + assignment
@@ -51,6 +56,7 @@ Every brief is a hypothesis — a builder correcting it upward is expected, not 
 2. Wait for **READY** from each sibling (format in `/orcastration-kit:orient` Step 7): `READY <PREFIX> [<ref>] · model <id> · fill <current> · marks <p>/<h> · saw <seat Name [ref]> era-<N> · <can take> · seen: <rows already read>`. The `seen:` list decides who may later VERIFY what.
 3. **Assignment = SendMessage + the same assignment on the board row** (an undelivered message is silent; the board always works).
 3a. **One round, one part.** A brief that holds a large part and a cure in one round runs a session far past its marks: the brief names the mark where the builder hands the second part over, and a fix round goes to a fresh session.
+3b. **A row whose expected cost would carry a session past its report mark goes to a fresh session;** the builder says so in STEP 0.
 4. First reply confirms receipt. No reply in ~10 min → check the board; still nothing → banner note, reassign when someone frees up.
 
 ## 3a · Model per lane
@@ -118,6 +124,10 @@ Every hand-off edge (downstream consumes upstream output) and every high-risk cl
 **READ hand-off check (before the sha goes to a reader):** one command runs the steps below: `bash <plugin scripts folder>/read-handoff.sh <branch> <sha> <ROW> [--log <the builder's gate log>]` (read only; one line, exit 0 = go; 3 = already read; 64 usage, 65 contract, 66 gate evidence, 67 origin mismatch, 68 origin cannot be asked). A project's own receipt check is called through the `receipt check:` key of its `ORCHESTRATION.md`; with no key and no `--log`, the OK line says `gate: NOT CHECKED (none configured)`. The steps by hand: the builder's gate log names that exact sha, and origin's branch is at it: `git ls-remote origin refs/heads/<branch>` prints the sha. A different sha or no branch = the builder pushes first; origin not answering = wait and ask again. A reader handed an unpushed or ungated sha reads a tree no one else can see. Then two more checks: `bash <orient-brief folder>/brief.sh --check <ROW>` (the script sits in the plugin's orient-brief skill folder; a project has no `skills/` path) exits 0 (the contract file holds no RULER, gate or verdict line; a builder's results live in `<ROW>.evidence.md`, never in the brief; exit 1 = move them before the sha goes out), and `brief.sh --verdict <ROW> <sha>` finds no verdict at that sha (exit 0 and a path = no READ; exit 1 names the pattern and the machine searched; the verdict is written and found under the project's `evidence dir:` key, on the machine the seat reads it). Every PASS leaves that file, not only a message.
 
 **READ assignment, first message:** a READ of a row whose project keeps no receipt for it says so in that message; a contract that names an earlier crash gets its exact order text run first (orient-read holds the step).
+
+**The READ message names the branch AND the tip.** Before the next read goes out, the seat checks the brief's fill limit for a second read.
+
+**Riders planned for one train are trial-merged against each other, and each waiting rider is trial-merged against main after every landing** (`git merge-tree --write-tree <rider> origin/main`): a rider's PASS says nothing of main as it moves.
 
 **A hook's text for an allowed form does not lift a rule the seat ruled in the brief:** follow the brief; a refused call stays unrun.
 
