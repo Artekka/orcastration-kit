@@ -4,7 +4,7 @@
 > message. The builder runs `/orcastration-kit:orient-brief <ROW>`, which injects ONLY this file + the
 > board banner. Contract only: no reasoning, no history of how you got here, and NO results: a RULER, gate or
 > verdict line makes a reader's start refuse the file. The builder's gate lines, counts and notes go in
-> `<ROW>.evidence.md` (the evidence dir, or beside this file), which no start ever prints.
+> `<ROW>.evidence.md` (the evidence dir, or beside this file), which no start ever prints. A banner line never names a builder's result for a row whose READ is not back.
 
 | field | value |
 |---|---|
@@ -18,7 +18,7 @@
 ## Goal
 
 One paragraph: what is wrong or missing, for whom, and what "done" looks like. State the ruling it
-rests on (the human or the seat, with the date).
+rests on (the human or the seat, with the date). A brief that retells a question card quotes the card's literal words with its id, never a paraphrase.
 
 ## Acceptance (numbered, each checkable)
 
@@ -35,11 +35,14 @@ Files the row may touch (globs ok). Everything else is out of fence: stop and me
 - `path/to/file:123` — what lives there and why it matters
 - …
 
+Every fact stated here names the grep or command that showed it; a count carries its source.
+
 ## Data and size
 
 - Raw data: who may read which (a closed builder folder also closes the raw data; say so, or name who may open it).
 - Open question cards: which ones read this row's data ("needs no answer" is wrong for a row that records data).
 - Size: size the row again after the first count.
+- Population: the set THIS row touches, not the set the fault lives in; say the count and how it was counted.
 
 ## Gate
 
@@ -57,4 +60,7 @@ Waits on: <a train | a slot | nothing>   (every "run the gate" line says what it
 - Questions and permission prompts → stop and message the seat. No deploy, no merge to main.
 - A READ writes its verdict to `$(bash <orient-brief folder>/brief.sh --evidence-dir <ROW>)verdict-<sha12>.md` (first 12 characters of the sha), the one path the seat's `brief.sh --verdict <ROW> <sha>` looks under. Other evidence files (mutant logs, probes) go in the same folder.
 - To read a tip in a fresh clone, make a branch at it (`git switch -c read-<row> <sha>`) or add a work tree (`git worktree add <dir> <sha>`); a detached checkout in a clone's first work tree can be refused by a project hook.
+- A handover or board line about a card copies its id, not its title.
+- Before the first edit of a PAUSED row, run `git branch -r --contains <tip>`: another row may have taken the work.
+- A cloud launch needs a contract file on the branch; the brief names every file the launcher asks for.
 - Scratch and evidence (probes, logs, mutant outputs) → the evidence dir (ORCHESTRATION.md), never `/tmp`; with `work_layout: enforced` the evidence dir is `.work/rows/<row>/`.

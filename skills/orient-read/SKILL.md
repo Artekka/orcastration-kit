@@ -43,3 +43,13 @@ git worktree add "$TREE" <sha>   # remove it once the verdict is SENT: git workt
 7. When the sha or the page pin arrives, check two things before you read: the builder's gate log names that exact sha (its first line), and origin's branch is at it (`git ls-remote origin refs/heads/<branch>` prints the sha; the branch is the one the hand-off names). No log at that sha, a different sha on origin, a missing branch, or origin not answering = send that line to the seat and start no READ. Also look for a verdict already written at that sha: `bash <orient-brief folder>/brief.sh --verdict <ROW> <sha>` (the script sits in the orient-brief skill folder beside this one; it reads the project's `evidence dir:` key and globs the dated parts). Exit 0 prints a path = send the path and its verdict line to the seat and start no READ (a sha that passed is not read twice); exit 1 = none, and its line names the pattern and the machine searched (a verdict on another host is not seen).
 8. Every verdict you reach (PASS, DEVIATES, BROKEN) is written to `$(bash <orient-brief folder>/brief.sh --evidence-dir <ROW>)verdict-<sha12>.md` (the first 12 characters of the sha; the same rule step 7 looks under; contents: verdict, DERIVED or consistency-only, the findings) before you send it, so the next seat finds it; a verdict that exists only in a message is lost at the next recycle.
 9. A machine hold arrives while your own proofs run: stop them FIRST (`bash scripts/job-run.sh --pause`, or `--stop`), then answer the seat with the count it prints. Any proof, sim or probe over a minute starts as `bash scripts/job-run.sh --row <ROW> -- <command>` (it queues on load, memory and holds; its limit counts running time only).
+
+**Reader checks** (each has cost a held READ or a wrong verdict):
+- A contract that names an earlier crash: run its exact order text first, with the helper missing, before any other proof.
+- A READ of a tool repo compares three trees in one probe: main, the last READ tip, the new tip.
+- git grep the tests for every changed function and seam name and run every file it finds: a red can sit in a file nobody ran.
+- A delta read plays every older tip beside the new one, not the new one alone.
+- Compare the merge tree with `git merge-tree --write-tree <P1> <P2>` at every READ that merges: a builder's merge can carry undeclared edits.
+- Compare the red LINES of a mutant under the old and the new test, not only the counts.
+- Do not open the builder's evidence folder before your own list of checks is written.
+- Run every check script that names the changed file or page, not only the gate.

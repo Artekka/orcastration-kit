@@ -360,3 +360,21 @@ correcting the orchestrator, or a sibling correcting itself.*
     group is not a live member; a hung running job still dies), a stop file, the capped-run.sh process cap. A job that stops
     ITSELF (or is stopped by hand) is never ended, by design: its clock pauses and `--status` names it "stopped, not by a
     pause". On a machine hold, stop your own running jobs first (`job-run.sh --pause`), then answer with the count.
+
+64. **A count proves only what its stages hold.** A green count from a gate whose stages skip a file says nothing about that
+    file. Read which stages ran and what each one holds before quoting the number.
+
+65. **A near run plays the row's files together in the gate's order, after playing them apart.** Files green one at a time can
+    be red together (shared state, order). The gate runs them together; the near run must too.
+
+66. **A new gate branch for each new sha, never a forced push.** A forced push moves the tip under a gate or a reader that is
+    already looking at it, and the log then names a sha the branch no longer holds.
+
+67. **A cited file:line table is written by a script that refuses to write when the word is not on the line.** A table typed by
+    hand drifts at the first edit above it; the script fails instead of printing a wrong line number.
+
+68. **A time guess for a cloud run comes from its first block of output, not from a local run.** The machines differ; the
+    first block already shows the pace of the real one.
+
+69. **A list of tests made by grep says in which configuration each one runs.** A file that matches the grep may be skipped,
+    filtered or run only in another mode; the list names the mode, or it overstates what ran.

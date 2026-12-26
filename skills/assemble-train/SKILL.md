@@ -38,7 +38,7 @@ git worktree add -b <you>/train-asm "$TREE" origin/<train-branch>   # a scratch 
 **Taking over from another assembler** (the branch is checked out in their worktree, so git refuses a second one): `git worktree add -b <you>/train-asm <tree path> origin/<train-branch>` (<tree path>: see "Where a tree goes"), push with `git push origin HEAD:<train-branch>` (fast-forward only: a stray push from the old worktree bounces yours instead of being overwritten). Install dependencies there, then run one **baseline gate** before the first landing; it must reproduce the previous assembler's numbers.
 
 ## 1. Trial the WHOLE phase before the GO (touches no refs)
-Chain in landing order, each trial on the previous `SYNTH`:
+Chain in landing order, each trial on the previous `SYNTH`; the first trial of a next train starts on the tip of the train before it, never on the base:
 ```bash
 cd "$W" || exit 1
 B=<train tip> R=<rider1> bash "$H/trial.sh"      # → RC, RIDER/TRAIN/NEITHER per rider file, SYNTH <sha1>
@@ -59,6 +59,8 @@ B=<base>      C=<commit> bash "$H/cptrial.sh"    # a CHERRY-PICK-ONLY rider: one
 | rider cut from MAIN, not the train | The merge also carries every main commit since the train's last main merge. `git diff <last main merge> <rider-base> -- <code paths>` must be empty (docs-only carry); say so in the merge body. Non-empty → STOP: it is an unannounced main merge. |
 
 **Cherry-pick riders:** land with `git cherry-pick -x <c1> <c2>`. A NEITHER file also needs: the later fix's ADDED lines all present in the landed blob AND mostly ABSENT from the rider's own blob (the positive control that a blob landing would have reverted the fix).
+
+**A rider that waits for a human pick goes last in the landing order, and is added by a trial commit on the tip already played**, never by trialing the whole chain again.
 
 ## 2. Predict the deltas before reading any gate
 - Count test declarations per changed test file, train side vs rider side (`git show <sha>:<file> | grep -cE '<your framework's test-declaration regex>'`), and assign each file to its gate stage. Files ±1 from `git diff --name-status` (a rename is net 0 files; a modified file adds tests, not files).
@@ -89,7 +91,7 @@ MSG
 git merge --no-ff -q -F "$S/msg-rN.txt" <rider-tip>
 git push -q origin <train-branch>    # IMMEDIATELY (a hand-resolved merge: only after its acceptance checks)
 ```
-- **Message body:** the READ record and finding ids only, never characterizations. A merge body is an orientation surface.
+- **Message body:** the READ record and finding ids only, never characterizations. A merge body is an orientation surface. Every fact in it comes from the contracts of the rider's whole chain, not its last link.
 - **Checks after landing:** landed tree = the trial tree · every rider-owned file (`git diff --name-only <train-base>...<rider>`, THREE dots; two dots also lists main's own changes and false-alarms) has `git rev-parse <rider>:<f>` = `HEAD:<f>` · only the rider's files changed vs the previous tip · earlier riders' fixes survive (their ADDED lines present, not blob equality, when a later rider legitimately edited the file). For a STACKED rider: absent lines ⊆ the lines the rider's own reviewed diff removed (`git diff <rider-base> <rider> -- <f> | grep '^-'`); anything else absent was lost in the merge.
 - **Hand-resolved conflict (ruling A):** build the expected file BEFORE resolving, run the formatter on it, then hash it. Assert the working-copy conflict equals the trial's (normalize marker labels: `sed -E 's/^(<<<<<<<|>>>>>>>) .*/\1/'`). Acceptance, all BEFORE push: an exact `+/-` line diff vs the previous tip, blob = the expected file, gate green. The body names the file and "union of …, no other edit".
 - **Gate:** from INSIDE `$W`, in the background, logged:
