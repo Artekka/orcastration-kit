@@ -339,5 +339,9 @@ pin "lessons 66: a new gate branch per sha" docs/LESSONS.md "66. **A new gate br
 pin "lessons 67: a cited file:line table is script-written" docs/LESSONS.md "67. **A cited file:line table is written by a script"
 pin "lessons 68: a cloud time guess comes from block 1" docs/LESSONS.md "68. **A time guess for a cloud run comes from its first block"
 pin "lessons 69: a grep-made test list names the configuration" docs/LESSONS.md "69. **A list of tests made by grep says in which configuration"
+pin "lessons 68: the cloud machine" docs/LESSONS.md "the pace of the cloud machine"
+nopin "lessons 68: no 'real one'" docs/LESSONS.md "the pace of the real one"
+pin "falsify: a build that did not start is named once (VOID)" skills/falsify/SKILL.md "A mutant that did not start (a parse, a missing harness) prints NOT STARTED"
+nopin "falsify: 'a build' is not in the NOT STARTED list" skills/falsify/SKILL.md "did not start (a build, a parse"
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
