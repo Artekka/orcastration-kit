@@ -23,6 +23,7 @@ fake_claude() {  # <name> <shell|plain>
   local c; for c in $(pgrep -P "$FC"); do PIDS+=("$c"); CHILD=$c; done
 }
 stop_fake() {  # kill the exact recorded pids of this fake and wait until its name is gone
+  local q; for q in $(descendants "$FC"); do kill -KILL "$q" 2>/dev/null; done   # the sleep under a `bash -c` child too, or it runs out its 120 s under init
   kill -KILL "$CHILD" "$FC" 2>/dev/null
   wait_for "fake claude gone" bash -c "! pgrep -f '^claude --name ${1}( |\$)'"
 }
@@ -272,7 +273,7 @@ printf '%s' "$FC" > "$SB/ps-reuse"; mk_ps_reuse "$SB/ps-reuse"
 recycle "PATH=$SB/psbin:$SB/bin:$PATH" STUB_MODE=term-trap -- "$n" go --model haiku
 has "S16 new-tab: the re-check refused the pid" "not signalling pid $FC" "$ERR"
 alive "$FC" && ok || bad "S16 the old claude was signalled although it no longer looked like the session"
-kill -KILL "$CHILD" "$FC" 2>/dev/null   # the fresh session (a stub) is reaped by the harness cleanup
+for q in $(descendants "$FC"); do kill -KILL "$q" 2>/dev/null; done; kill -KILL "$CHILD" "$FC" 2>/dev/null   # the fresh session (a stub) is reaped by the harness cleanup
 
 # S17-S19. The live-shell look must not depend on a ps answer that can wobble (it failed now and then on a busy PC,
 #      so a live shell was reported as none and a real run went on to recycle). Each case wraps ps with a stand-in that breaks ONE

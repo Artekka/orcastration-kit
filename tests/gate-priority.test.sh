@@ -9,7 +9,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"; GP="$ROOT/scripts/gate-priority.sh"; G
 command -v flock >/dev/null 2>&1 || { echo "gate-priority: skipped (no flock)"; exit 0; }
 command -v timeout >/dev/null 2>&1 || { echo "gate-priority: skipped (no timeout)"; exit 0; }
 TMP="$(mktemp -d)"; PIDS=()
-cleanup() { for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$TMP"; }
+HELD=()   # "pid:name" of every gate bg() started
+# A gate whose hold has logged "end <name>" is leaving by itself: wait for it (an event, with a generous safety count) before a
+# cleanup signals it, so no TERM lands inside its exit path and no state folder is removed under its deploy-mode monitor.
+settle() { local e p n i; for e in ${HELD[@]+"${HELD[@]}"}; do p=${e%%:*}; n=${e#*:}; grep -qx "end $n" "$LOG" 2>/dev/null || continue; i=0; while kill -0 "$p" 2>/dev/null && [ "$i" -lt 1200 ]; do i=$((i+1)); sleep 0.05; done; done; }
+cleanup() { settle; for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
 export KIT_RUNTIME_DIR="$TMP/rt" GATE_POLL=0.1 GATE_MAX_LOAD=1000000 LOG="$TMP/log" GATE_ALLOW_SECOND_SLOT=1 GATE_SLOTS=1
 export KIT_DSTATE_COUNT_FILE="$TMP/dzero"; echo 0 > "$TMP/dzero"
@@ -60,8 +64,8 @@ while [ ! -e "$(dirname "$LOG")/release-$1" ] && [ -d "$(dirname "$LOG")" ]; do 
 echo "end $1" >> "$LOG"
 HEOF
 waitfor() { local i=0 n=$(( ${2:-10} * 20 )); while ! grep -qx "$1" "$LOG" 2>/dev/null; do i=$((i+1)); [ "$i" -gt "$n" ] && return 1; sleep 0.05; done; }
-bg() { (cd "${2:-$TMP}" && exec bash "$GT" bash "$HOLD" "$1" 2>>"$TMP/err") & PIDS+=($!); }
-reset() { for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; PIDS=(); rm -rf "$TMP/rt" "$LOG" "$TMP"/release-* "$TMP/err"; mkdir -p "$KIT_RUNTIME_DIR"; }
+bg() { (cd "${2:-$TMP}" && exec bash "$GT" bash "$HOLD" "$1" 2>>"$TMP/err") & PIDS+=($!); HELD+=("$!:$1"); }
+reset() { settle; for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; PIDS=(); HELD=(); rm -rf "$TMP/rt" "$LOG" "$TMP"/release-* "$TMP/err"; mkdir -p "$KIT_RUNTIME_DIR"; }
 # a FRESH tab line gives the priority slot while the one normal slot is held
 reset; bash "$GP" set "$TRAIN" >/dev/null
 bg A; waitfor "start A" || bad "T1 A never started"

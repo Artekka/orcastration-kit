@@ -619,6 +619,9 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
     until [ -f "$dm_active" ]; do sleep 0.1; [ -d "/proc/$me" ] || exit 0; done
     [ -n "${KIT_DM_READY_FILE:-}" ] && : > "$KIT_DM_READY_FILE"
     while :; do
+      # The state folder is gone (a runtime folder removed under a live owner): nothing to watch or restore from, and the lock below
+      # could never be taken again, so the retry loop would run for ever as a child with parent 1. The monitor ends.
+      [ -d "$dm_dir" ] || exit 0
       cur_owner="$(sed -n 's/^pid=//p' "$dm_active" 2>/dev/null)"
       # A successor owns the state now (a new priority gate wrote its own active file): this monitor's job is over, and it must
       # not restore (that deletes the successor's confined list) or delete the successor's active file.
@@ -647,10 +650,15 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
   echo "gate-throttle: DEPLOY MODE on: new normal gates wait, running ones are confined to CPUs ${cpus:-none}" >&2
 }
 dm_leave() {
+  # Stop OUR OWN monitor helper first (never a gate), so no sweep is mid-flight while we restore. This runs on EVERY call, not only
+  # for the owner's first: a TERM that lands after the owner flag is zeroed re-enters through the EXIT trap, and that second call must
+  # still end the monitor (it used to return at once and leave the monitor to find the dead owner one poll later).
+  if [ -n "$dm_mon" ]; then pkill -P "$dm_mon" 2>/dev/null; kill "$dm_mon" 2>/dev/null; wait "$dm_mon" 2>/dev/null; dm_mon=""; fi
   [ "$dm_owner" = 1 ] || return 0
   dm_owner=0
-  # Stop OUR OWN monitor helper first (never a gate), so no sweep is mid-flight while we restore.
-  if [ -n "$dm_mon" ]; then pkill -P "$dm_mon" 2>/dev/null; kill "$dm_mon" 2>/dev/null; wait "$dm_mon" 2>/dev/null; dm_mon=""; fi
+  # test seams (inert unless set): a file created, then a pause, right after the owner flag is zeroed (the window of the case above)
+  [ -n "${KIT_DM_LEAVE_FILE:-}" ] && : > "$KIT_DM_LEAVE_FILE"
+  dm_pause "${KIT_DM_PAUSE_LEAVE:-}"
   dm_restore
   rm -f "$dm_active"
 }

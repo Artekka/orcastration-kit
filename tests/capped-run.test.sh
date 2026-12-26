@@ -9,8 +9,9 @@ set -u
 unset TMUX TMUX_PANE
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; CR="$ROOT/scripts/capped-run.sh"
 for c in setsid pgrep ps; do command -v "$c" >/dev/null 2>&1 || { echo "capped-run: skipped (no $c)"; exit 0; }; done
+. "$ROOT/tests/lib-no-stragglers.sh"
 TMP="$(mktemp -d)"; BG=()
-trap 'for p in ${BG[@]+"${BG[@]}"}; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$TMP"' EXIT
+trap 'for p in ${BG[@]+"${BG[@]}"}; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$TMP"; assert_no_stragglers' EXIT
 pass=0; fail=0
 ok()  { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL $*"; }
@@ -87,7 +88,7 @@ M6="$TMP/m6"; mkdir -p "$M6"; rm -f "$TMP/m6.rc"
 setsid -w bash -c "bash -c 'sleep 48; true # $M6' & KIT_CAPPED_NO_SETSID=1 KIT_CAPPED_NO_SYSTEMD=1 bash '$CR' -- sleep 3 >/dev/null 2>&1; echo \$? > '$TMP/m6.rc'" >/dev/null 2>&1
 eq "no own group: exit 2" 2 "$(cat "$TMP/m6.rc" 2>/dev/null)"
 eq "and the caller's sibling process survived" 1 "$(left "$M6")"
-for p in $(pgrep -f -- "$M6"); do [ "$p" = "$$" ] || kill "$p" 2>/dev/null; done
+for p in $(pgrep -f -- "$M6"); do [ "$p" = "$$" ] || { pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; }; done   # its `sleep 48` child first: a child of a killed parent runs out its sleep under init
 
 # ── 5. usage errors ──
 bash "$CR" >/dev/null 2>&1; eq "no command: exit 2" 2 "$?"

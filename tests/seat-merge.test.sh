@@ -306,6 +306,28 @@ open(sys.argv[2], "w").write(str(p.wait()))' "$SB/scr.pid" "$SB/rc" "$SM" feat "
   eq "T22 $name: main untouched" "$before" "$(omain)"
 done
 done
+# 22c. the job is ended BEFORE its children: a check whose next command follows a killed one must never get to run it. The old order killed the
+# job's direct children first (pkill -P) and the job a moment later, so the job's shell went on to its next command in the gap (found with
+# SEAT_MERGE_T22_PKILL_DELAY). Here the pkill shim holds the gap open for 2 s on EVERY run: the old order writes next.done inside it, the
+# new order has no pkill call and no gap. The check logs a line, then `sleep 60; touch next.done` (a `;`, so a killed sleep lets the shell go on).
+# Mutant: swap the two kills back in seat_merge_end_job. The case waits for the run to END (an event), then reads the file; no clock bound.
+sandbox; branch feat src/b.txt new
+printf '#!/bin/sh\n%s "$@"; rc=$?; sleep 2; exit $rc\n' "$(command -v pkill)" > "$SB/bin/pkill"; chmod +x "$SB/bin/pkill"
+rm -f "$SB/rc" "$SB/scr.pid" "$SB/chk.pid" "$SB/next.done"
+( env HOME="$SB/home" PATH="$SB/bin:$PATH" SEAT_MERGE_REPO="$SB/merge" SEAT_MERGE_RUNTIME_DIR="$SB/rt" SEAT_MERGE_ALLOW_SHARED_CHECKOUT=1 SEAT_MERGE_FORMAT_CMD=true \
+    SEAT_MERGE_CHECKS="slow | * | echo \$\$ > $SB/chk.pid; sleep 60; touch $SB/next.done" \
+    python3 -c 'import signal, subprocess, sys
+p = subprocess.Popen(["bash"] + sys.argv[3:], stdin=subprocess.DEVNULL)
+open(sys.argv[1], "w").write(str(p.pid))
+open(sys.argv[2], "w").write(str(p.wait()))' "$SB/scr.pid" "$SB/rc" "$SM" feat "$BSHA" "m" >"$SB/out" 2>"$SB/err" ) & smpid=$!; PIDS+=("$smpid")
+for _ in $(seq 1 50); do [ -s "$SB/chk.pid" ] && break; sleep 0.1; done
+chkpid=$(cat "$SB/chk.pid" 2>/dev/null); scr=$(cat "$SB/scr.pid" 2>/dev/null)
+[ -n "$chkpid" ] && [ -n "$scr" ] && ok || bad "T22c the check or the script never wrote its pid (check='$chkpid' script='$scr')"
+kill -s TERM "$scr"; wait "$smpid" 2>/dev/null
+eq "T22c exits 143 by the trap" 143 "$(cat "$SB/rc" 2>/dev/null)"
+if [ ! -e "$SB/next.done" ]; then ok; else bad "T22c the check's NEXT command ran after the signal (the job was ended after its children)"; fi
+sleep 0.3; eq "T22c the check is gone" no "$(kill -0 "$chkpid" 2>/dev/null && echo yes || echo no)"
+
 [ -z "${SEAT_MERGE_T22_ONLY:-}" ] || { echo "seat-merge (T22 only): $pass passed, $fail failed"; [ "$fail" -eq 0 ]; exit; }
 
 # 22b. a GREEN run keeps no check log (the log is for a refused run only)

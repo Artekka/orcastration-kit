@@ -18,6 +18,7 @@ if [ ! -r /proc/self/status ] || ! command -v pgrep >/dev/null 2>&1; then
   echo "${SUITE:-inplace}: SKIP (needs /proc and pgrep: Linux)"; exit 0
 fi
 pass=0; fail=0
+. "$(dirname "${BASH_SOURCE[0]}")/lib-no-stragglers.sh"
 SANDBOXES=(); PIDS=()
 # A prompt with spaces, quotes, `;`, `&&`, `$`, a backtick, a glob, a backslash and a newline.
 TRICKY=$'it\'s a "quoted" ; echo $HOME `id` * && (x) \\ done\nline two'
@@ -209,8 +210,17 @@ PF
   PFENV=("PATH=$SB/pfbin:$SB/bin:$PATH" "MODEL_PREFLIGHT=1" "SB_PF_CALLS=$SB/pf.calls" "SB_REAL_CLAUDE=$SB/bin/claude")
 }
 
+descendants() {  # <pid>: every process under it, by pid (children first read, then theirs)
+  local todo="$1" p kids
+  while [ -n "$todo" ]; do
+    kids=""
+    for p in $todo; do kids="$kids $(pgrep -P "$p" 2>/dev/null | tr '\n' ' ')"; done
+    todo="$(echo $kids)"; [ -z "$todo" ] || echo "$todo"
+  done
+}
+
 cleanup() {
-  local sb f p c
+  local sb f p c q
   for sb in ${SANDBOXES[@]+"${SANDBOXES[@]}"}; do
     # the stubs' own pids and their parents (a tab's wrapper), each re-checked against its cmdline below
     if [ -f "$sb/stub/launches" ]; then while read -r p pp _; do PIDS+=("$p" "$pp"); done < "$sb/stub/launches"; fi
@@ -220,9 +230,18 @@ cleanup() {
   done
   for p in ${PIDS[@]+"${PIDS[@]}"}; do
     c="$(cmdline "$p")"
-    case "$c" in *"claude --name Zz"*|*sibling-shell.sh*) kill -KILL "$p" 2>/dev/null || true ;; esac
+    # a stand-in's own children (the `sleep 120` a wrapper's script text runs) go with it, by pid, BEFORE it dies: a child of a killed
+    # parent is re-parented to init and stays alive its whole sleep (the run-all-suites leftover list found 13 of them)
+    case "$c" in *"claude --name Zz"*|*sibling-shell.sh*) for q in $(descendants "$p"); do kill -KILL "$q" 2>/dev/null || true; done; kill -KILL "$p" 2>/dev/null || true ;; esac
   done
+  # the pin first: what the test and this cleanup ended by pid is gone, anything still alive is named and fails the test; the sweep by
+  # mark comes AFTER it, as the net, so the pin can fail
+  # STRAGGLER_SWEEP_FIRST=1 (set by a suite that still orphans a process this cleanup cannot name) sweeps BEFORE the pin, which then cannot fail
+  [ "${STRAGGLER_SWEEP_FIRST:-}" != 1 ] || reap_stragglers
+  check_stragglers; local sres=$?
+  reap_stragglers
   for sb in ${SANDBOXES[@]+"${SANDBOXES[@]}"}; do rm -rf "$sb"; done
+  [ "$sres" -eq 0 ] || exit 1
 }
 trap cleanup EXIT
 

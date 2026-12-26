@@ -6,6 +6,7 @@
 # Run: bash tests/status-hud.test.sh      (needs bash, python3; no network)
 set -u
 unset TMUX TMUX_PANE   # never reach the caller's real tmux: a suite run in a pane once renamed real windows (tests/no-real-tmux.test.sh)
+unset KIT_TEST_ONLY KIT_TEST_SKIP   # run-all-suites.sh hands each suite its own KIT_TEST_ONLY; the run.sh stage cases below must see a plain environment
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HUD="$ROOT/plugins/status-hud"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT

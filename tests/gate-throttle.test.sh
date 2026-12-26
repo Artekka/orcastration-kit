@@ -14,7 +14,11 @@ command -v flock >/dev/null 2>&1 || { echo "gate-throttle: skipped (no flock)"; 
 command -v timeout >/dev/null 2>&1 || { echo "gate-throttle: skipped (no timeout)"; exit 0; }
 TMP="$(mktemp -d)"
 PIDS=()
-cleanup() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$TMP"; }
+HELD=()   # "pid:name" of every gate bg() started
+# A gate whose hold has logged "end <name>" is leaving by itself: wait for it (an event, with a generous safety count) before a
+# cleanup signals it, so no TERM lands inside its exit path and no state folder is removed under its deploy-mode monitor.
+settle() { local e p n i; for e in ${HELD[@]+"${HELD[@]}"}; do p=${e%%:*}; n=${e#*:}; grep -qx "end $n" "$LOG" 2>/dev/null || continue; i=0; while kill -0 "$p" 2>/dev/null && [ "$i" -lt 1200 ]; do i=$((i+1)); sleep 0.05; done; done; }
+cleanup() { settle; for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
 export KIT_RUNTIME_DIR="$TMP/rt" GATE_POLL=0.1 GATE_MAX_LOAD=1000000 LOG="$TMP/log"
 # These tests start several throttles from one directory on purpose; the one-slot-per-worktree rule has its own tests (gate-throttle-port).
@@ -40,10 +44,10 @@ waitfor() {  # <text> [seconds] — wait until the log has the line
   while ! grep -qx "$1" "$LOG" 2>/dev/null; do i=$((i+1)); [ "$i" -gt "$n" ] && return 1; sleep 0.05; done
 }
 bg() {  # <name> [dir] — start a throttled HOLD in the background (from dir, default $TMP)
-  (cd "${2:-$TMP}" && exec bash "$GT" bash "$HOLD" "$1" 2>>"$TMP/err") & PIDS+=($!)
+  (cd "${2:-$TMP}" && exec bash "$GT" bash "$HOLD" "$1" 2>>"$TMP/err") & PIDS+=($!); HELD+=("$!:$1")
 }
 order() { grep '^start' "$LOG" | cut -d' ' -f2 | tr '\n' ' '; }
-reset() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; PIDS=(); rm -rf "$TMP/rt" "$LOG" "$TMP"/release-* "$TMP/err"; }
+reset() { settle; for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; PIDS=(); HELD=(); rm -rf "$TMP/rt" "$LOG" "$TMP"/release-* "$TMP/err"; }
 
 # 1. exit code passes through; usage error is 64
 GATE_SLOTS=1 timeout 20 bash "$GT" bash -c 'exit 7' 2>/dev/null; [ $? -eq 7 ] && ok || bad "exit code of the command is not passed through"
