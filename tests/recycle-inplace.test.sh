@@ -184,8 +184,14 @@ cmds() { recycle -- --dry-run --terminal "$1" "$n" go --model haiku --mode auto;
 tabline() { printf '%s\n' "$OUT" | grep -E '^[[:space:]]*(command|by hand) '; }   # the command, not the pgrep note beside it
 for b in tmux tmux-detached linux-xterm linux-kitty macos-terminal macos-iterm wsl-wt wsl-conhost; do
   run_in_sb $(sb_wsl_env) -- bash "$RECYCLE" --repo "$SB/repo" --dry-run --terminal "$b" "$n" go --model haiku --mode auto
-  has "R9 $b runs the wrapper" "sibling-shell.sh $n --mode auto --model haiku go" "$(tabline)"
-  hasnt "R9 $b has no bare claude --name" "claude --name" "$(tabline)"
+  case "$b:$ROOT" in
+    wsl-*:*[[:space:]]*)   # a WSL tab line cannot carry a wrapper path with a space (lib-launch.sh launch_use_wrapper): a bare claude, by design
+      has "R9 $b, kit path with a space: a bare claude (no wrapper)" "claude --name $n --permission-mode auto --model haiku go" "$(tabline)"
+      hasnt "R9 $b, kit path with a space: does not use the wrapper" "sibling-shell.sh" "$(tabline)" ;;
+    *)
+      has "R9 $b runs the wrapper" "sibling-shell.sh $n --mode auto --model haiku go" "$(tabline)"
+      hasnt "R9 $b has no bare claude --name" "claude --name" "$(tabline)" ;;
+  esac
 done
 for b in manual gitbash-cmd; do
   run_in_sb -- bash "$RECYCLE" --repo "$SB/repo" --dry-run --terminal "$b" "$n" go --model haiku --mode auto
@@ -293,7 +299,7 @@ os.execv("/bin/bash", ["claude --name $n x", "$d/child.sh"])
 EOF_PY
 cat > "$d/child.sh" <<EOF_SH
 trap 'if [ -e $SB/fake-term.args ]; then echo tab-first; else echo term-first; fi > $SB/sub.term; kill \$(jobs -p) 2>/dev/null; exit 0' TERM   # its own sleep goes with it, or it runs out 120 s under init
-bash $RECYCLE --repo $SB/repo --terminal linux-xterm $n go --model haiku > $SB/sub.out 2>&1
+bash $(printf %q "$RECYCLE") --repo $SB/repo --terminal linux-xterm $n go --model haiku > $SB/sub.out 2>&1
 sleep 120 & wait \$!
 EOF_SH
 stand_in_wrapper "$n" "$n" "exec python3 $d/subreaper.py" STUB_MODE=term-trap RECYCLE_DETACH_WAIT=2 RECYCLE_DETACH_DELAY=0
@@ -331,7 +337,7 @@ for t in bash env sleep pgrep awk tr sed head wc dirname basename mkdir cat date
 done
 ln -s "$SB/bin/xterm" "$tools/xterm"
 [ ! -e "$tools/setsid" ] && ok || bad "R14 setsid must be absent from the test PATH"
-stand_in_wrapper "$n" "$n" "bash $RECYCLE --repo $SB/repo --terminal linux-xterm $n > $SB/nosetsid.out 2> $SB/nosetsid.err
+stand_in_wrapper "$n" "$n" "bash $(printf %q "$RECYCLE") --repo $SB/repo --terminal linux-xterm $n > $SB/nosetsid.out 2> $SB/nosetsid.err
 exec sleep 120" DRY_RUN=1 FAKE_TERM_MODE=forbid PATH="$tools"
 wait_for "recycle output without setsid" file_has "$SB/nosetsid.out" '^mode:'
 rematch "R14 new-tab" '^mode: new-tab$' "$(cat "$SB/nosetsid.out")"
@@ -342,7 +348,7 @@ rematch "R14 says setsid is missing" 'setsid is missing' "$(cat "$SB/nosetsid.er
 #      claude's tree and detaching AGAIN would respawn itself without end; DRY_RUN never forks, so the
 #      decision is read without risking that: the copy must say detach: no and fall back to new-tab.
 sandbox; n=$(nameFor R15)
-stand_in_wrapper "$n" "$n" "bash $RECYCLE --repo $SB/repo --terminal linux-xterm $n > $SB/copy.out 2> $SB/copy.err
+stand_in_wrapper "$n" "$n" "bash $(printf %q "$RECYCLE") --repo $SB/repo --terminal linux-xterm $n > $SB/copy.out 2> $SB/copy.err
 exec sleep 120" DRY_RUN=1 FAKE_TERM_MODE=forbid RECYCLE_DETACHED=1 RECYCLE_DETACH_WAIT=1
 wait_for "the copy's decision" file_has "$SB/copy.out" '^mode:'
 rematch "R15 new-tab" '^mode: new-tab$' "$(cat "$SB/copy.out")"
@@ -354,7 +360,7 @@ renomatch "R15 did not detach again" 'detaching a copy' "$(cat "$SB/copy.err")"
 #      relaunch it in place. Same ancestry as R8 (the script runs inside the claude it targets), but the
 #      claude's parent is an ordinary shell, not a sibling-shell.sh <Name>.
 sandbox; n=$(nameFor R16); d="$SB/no-wrapper"; mkdir -p "$d"
-printf '%s\n' "bash $RECYCLE --repo $SB/repo --terminal linux-xterm $n > $SB/nw.out 2> $SB/nw.err" "exec sleep 120" > "$d/child.sh"
+printf '%s\n' "bash $(printf %q "$RECYCLE") --repo $SB/repo --terminal linux-xterm $n > $SB/nw.out 2> $SB/nw.err" "exec sleep 120" > "$d/child.sh"
 words=(); while IFS= read -r w; do words+=("$w"); done < <(sbenv DRY_RUN=1 FAKE_TERM_MODE=forbid)
 env -u CLAUDE_CONFIG_DIR "${words[@]}" bash -c "exec -a 'claude --name $n x' bash $d/child.sh" </dev/null >/dev/null 2>&1 &
 LP=$!; disown "$LP"; PIDS+=("$LP")
