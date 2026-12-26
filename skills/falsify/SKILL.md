@@ -74,6 +74,7 @@ A falsify that skips one of these has proved nothing, in either direction:
 
 - [ ] **The diff removes or changes the guarded line.** A diff with only `+` lines leaves the guard running.
 - [ ] **The mutant moved what the check reads, when it reads it.** Print the planted or measured value at the moment the check reads it (code elsewhere can overwrite a plant first), before and after, next to the verdict. A plant that never reached the read is a non-result, for a pass or a fail.
+- [ ] **A staged act is asserted to have done something** before a mutant proves anything.
 - [ ] **The selection was not empty.** A mutant or probe that alters "every item matching X" counts what it picked and aborts on zero.
 - [ ] **The prediction names the guard's own failure line**, the exact message or value the guard emits, and which checks still run after the first failure. A red that arrives through another check is an unclean falsify, not a pass.
 - [ ] **A refusal case is refused for its own reason.** It asserts the message names the bad input, not only the exit code; its input reaches the guard (a real target every later check accepts, the case under test placed first). Otherwise it passes on the old code through another check's refusal.
@@ -99,6 +100,8 @@ A falsify that skips one of these has proved nothing, in either direction:
 | **One mutant per side and per path** — break the lower and the upper limit separately; one mutant per trigger path, per list entry, per "only when" clause and per fallback (a plant the primary path cannot handle) | An inert side or path hides behind the one you broke |
 | **Mutate the guarded value itself** — edit the constant, ruled value, list entry or recorded value the check guards, not only the code path; for a record, make a recorder write a wrong but self-consistent value for real | A test that reads its expected value from that constant, list or record moves with it and stays green; this mutant must go red |
 | **Mutate the shipped read of a feature switch** — rename the key it reads, or flip its shipped default, so the read is dead | Tests that set the switch through an override stay green with a dead read; one test must read the SHIPPED value, and this mutant must go red |
+| **Break the play, not only a computed value** - a test that plays a case needs a mutant that breaks the play itself | Mutants of a computed value alone can all go red while the played case never reaches the check that matters |
+| **The fix under test** - put the fix of the branch under test among the mutants | A plain mutant shows a pin can fail; undoing the fix shows it fails for the right reason |
 | **Flip the policy constant once** — change the tuned value and see which pins go red | Finds pins bound to today's scenario instead of the rule |
 | **Paste the guard onto the other kind** — copy it to a different kind of object, nest it away from the use, make it a no-op (`if G: pass`), join it with `and not G` | A guard counts only where it controls the use; each of these must go red |
 
@@ -118,6 +121,8 @@ A falsify that skips one of these has proved nothing, in either direction:
 - **A probe that switches a product setting off measures a case the product never meets.** Play it once with the project's own value.
 - **A live mutant is a question to the product first.** Ask whether the behavior is wanted before adding a pin; the pin may be the wrong fix.
 - **Measure the noise before setting a tolerance.** Run the unchanged tree several times first; a gap under twice the run-to-run noise cannot be enforced.
+- **A negative case fails for ONE reason.** Remove the other reasons from its fixture, or the mutant of that one check survives.
+- **A reader lists the contract's rules first, then counts the rules with no test.** "N mutants, each red" says nothing of a rule that has none.
 - **A scan for undefined VALUES can't see ABSENT keys.** State the guard as an obligation: what each variant owes, asserted present, tied to the live registry.
 
 ## Batteries (3+ mutants)
@@ -126,6 +131,7 @@ A falsify that skips one of these has proved nothing, in either direction:
 - **Never put a raw restore in a scratch runner script** (`git checkout -- <file>`, `git restore`, `git reset --hard`), not even with `ALLOW_DISCARD=1` inside it. A hook sees only the outer `bash runner.sh`; in the project this kit came from, such a runner erased the uncommitted GREEN change it was meant to test. Restore from the saved bytes (step 6) or through `scripts/worktree-discard.sh`.
 - **A mutant judged through a build output** (the check reads a built bundle, not the source): a failed build scores VOID, never RED or GREEN. A build that fails can leave the previous output in place, and the check then judges the wrong build. On a failed build, restore the source FIRST, then go to the next mutant; a bare `continue` leaves the mutant applied. A mutant that did not start (a parse, a missing harness) prints NOT STARTED, counts as open and is played again; a summary that says all red with one open is wrong.
 
+- **Where the language reloads a script in memory,** run the mutants in one process with the base first and last, and stop the run on a mutant whose text does not stand exactly once (no restore step, no discard guard).
 - **Foreground, chunked to the command timeout. Never background** — a killed run skips the per-mutant restore and leaves a mutant applied.
 - After ANY killed or timed-out battery, before trusting the tree: `git diff HEAD --stat`.
 - Per mutant: print `git diff --numstat` BEFORE its run, write its result to disk as it completes, restore + assert clean before the next. A driver that writes results only at the end loses everything on a kill.

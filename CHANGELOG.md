@@ -2,8 +2,20 @@
 
 Newest first.
 
+## 0.25.23 - 2026-12-26
+
+**The second batch of lessons from a project's first weeks, as text.** No code changes.
+- **Added: a "Hook forms" block** above "Do now" in `orient-brief` and `orient-read`: a refusal cancels the whole call; edit then stage as one `&&` chain; no pipe before a status read; no background write before its gate; no restore of a file with uncommitted changes.
+- **Added: train lessons** in `assemble-train` (rows inside a rider, merge-message checks, a rider that moves by test files alone, a clash kept as both terms) and `audit-train` (an own chain first, a standing control for `tree_eq=NO`, a control for a pin player).
+- **Added: falsify lessons** (a staged act asserted, a mutant that breaks the play, the fix under test among the mutants, a negative case with one reason, rules counted before mutants, one-process mutants).
+- **Added: reader checks** in `orient-read` (readings by number carry their words, a closed file stays closed, a shortened sentence loses its limit, which main a trial merge joined, round two, a tools-only row's gate line, a sparse sandbox, the brief at the read's sha).
+- **Added: brief template and orchestrate lines** (a find keeps its qualifier, the shipped-today arm of a measure, a value "it has today" is looked up, a memory slug names its machine, a hand-off lists files from `git show --stat`, a find needs main to hold its file, one round one part).
+- **Added: `docs/LESSONS.md` 70 to 75.**
+- Tests: new pins in `tests/docs-pins.test.sh`.
+
 ## 0.25.22 - 2026-12-26
 
+**The seat's READ hand-off check is one command, `brief.sh` reports its errors on stderr, and `job-run.sh` installs with the kit.**
 - **Added: `scripts/read-handoff.sh`**, the seat's READ hand-off check as one command (gate evidence, origin's branch, the contract, an existing verdict); one line, an exit code a step; a project's own receipt check is called through the `receipt check:` key. `brief.sh` takes `BRIEF_NO_FETCH=1` for it.
 - **Changed: `brief.sh --evidence-dir` and `--verdict`** print their refusal and usage text on stderr, so a caller that takes the output as a path gets nothing.
 - **Added: `brief.sh`** prints the remote branches that hold a commit the brief names, with the date of their last commit.

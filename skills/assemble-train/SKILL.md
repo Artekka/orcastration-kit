@@ -62,6 +62,10 @@ B=<base>      C=<commit> bash "$H/cptrial.sh"    # a CHERRY-PICK-ONLY rider: one
 
 **A rider that waits for a human pick goes last in the landing order, and is added by a trial commit on the tip already played**, never by trialing the whole chain again.
 
+**Ask each rider for the rows inside it** with `git log --first-parent <main>..<rider>`: a rider that carries an unmerged row cuts the train on that row too.
+
+Run the project's merge-message checks on the trial tip, with a drafted message, before the rulings.
+
 ## 2. Predict the deltas before reading any gate
 - Count test declarations per changed test file, train side vs rider side (`git show <sha>:<file> | grep -cE '<your framework's test-declaration regex>'`), and assign each file to its gate stage. Files ±1 from `git diff --name-status` (a rename is net 0 files; a modified file adds tests, not files).
 - **The regex counts declarations; the gate counts runs.** A data-driven test (`each`/parametrize/table) runs once per row; a loop that wraps test declarations runs once per element. Count the rows/elements, typed and multi-line forms included. Skipped/todo tests show in the gate's summary, not in the regex: grep the diff for them and predict them separately.
@@ -70,6 +74,7 @@ B=<base>      C=<commit> bash "$H/cptrial.sh"    # a CHERRY-PICK-ONLY rider: one
 - ⛔ Every script that moves HEAD starts with `cd <abs path> || exit 1` (or uses `git -C`): the shell's cwd can reset to the SHARED checkout, and a failed `cd … &&` there moves the shared HEAD.
 - **A reader's delta is against the READER's base.** Before calling a miss, list the riders the reader's base lacks.
 - An equal count can hide a swap: `git diff <base> <rider> -- <file> | grep -E '^[-+].*<test-declaration regex>'` should be empty.
+- **A rider that moves after a whole gate by test files alone:** play the changed test files on the new join, count anew, and say the green is a sum; a file outside tests means a new whole gate.
 - **Classify the rider from `git diff --stat`, never from the brief.** Product files in a high-risk class (ORCHESTRATION.md → Change classes) mean that class's extra gate. Player/user-visible product changes mean a release note is owed: tell the seat.
 
 **Pre-landing probe** (REQUIRED; no train lands without it): `git -C "$W" checkout --detach <last SYNTH>`, run the full gate, compare with the predictions, `git checkout <branch>`. It catches riders that are each green on their own base but break a shared guard only when combined. **It is the only proof when:**
@@ -94,6 +99,7 @@ git push -q origin <train-branch>    # IMMEDIATELY (a hand-resolved merge: only 
 - **Message body:** the READ record and finding ids only, never characterizations. A merge body is an orientation surface. Every fact in it comes from the contracts of the rider's whole chain, not its last link.
 - **Checks after landing:** landed tree = the trial tree · every rider-owned file (`git diff --name-only <train-base>...<rider>`, THREE dots; two dots also lists main's own changes and false-alarms) has `git rev-parse <rider>:<f>` = `HEAD:<f>` · only the rider's files changed vs the previous tip · earlier riders' fixes survive (their ADDED lines present, not blob equality, when a later rider legitimately edited the file). For a STACKED rider: absent lines ⊆ the lines the rider's own reviewed diff removed (`git diff <rider-base> <rider> -- <f> | grep '^-'`); anything else absent was lost in the merge.
 - **Hand-resolved conflict (ruling A):** build the expected file BEFORE resolving, run the formatter on it, then hash it. Assert the working-copy conflict equals the trial's (normalize marker labels: `sed -E 's/^(<<<<<<<|>>>>>>>) .*/\1/'`). Acceptance, all BEFORE push: an exact `+/-` line diff vs the previous tip, blob = the expected file, gate green. The body names the file and "union of …, no other edit".
+- **A clash solved by keeping both terms:** follow each term into its function on the join, play the test files of BOTH riders on the overlay, and play each arm of a switch that ships OFF.
 - **Gate:** from INSIDE `$W`, in the background, logged:
   ```bash
   cd "$W" && bash scripts/gate-throttle.sh <gate command> > "$S/gate-rN-<sha>.log" 2>&1; echo "REAL_EXIT=$?" >> "$S/gate-rN-<sha>.log"

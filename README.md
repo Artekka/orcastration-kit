@@ -240,6 +240,8 @@ The key is a team key, default `off`: every place is where it was, byte for byte
 
 ## What's new
 
+v0.25.23: the second batch of lessons, as text and no code: a "Hook forms" block in the two orient skills (a refusal cancels the whole call; edit then stage as one `&&` chain; no pipe before a status read; no background write before its gate; no restore of a file with uncommitted changes), more train, falsify and reader lines, brief template and orchestrate lines, and lessons 70 to 75.
+
 v0.25.22: the seat's READ hand-off check is one command, `scripts/read-handoff.sh` (it reads the gate log's SHA line and exit line, the origin branch, the contract and any verdict; the project's own receipt check is called through the `receipt check:` key, under a time limit); `brief.sh --evidence-dir` and `--verdict` print their refusals on stderr; `brief.sh` lists the remote branches that hold a commit the brief names; `bootstrap.sh` and `kit-init` install `job-run.sh`, `capped-run.sh` and `lib-load-check.sh`; two text fixes from the 0.25.20 read.
 
 v0.25.21: a recycle no longer waits on a dead process, starts in the right folder on the second machine, and judges a brief against a fresh origin (a process that ended and is not yet reaped counts as dead in the two wrapper waits and in the live-shell look; the far command of `--host` begins with a `cd` into the project folder; one fetch runs before the brief-age check, and a failed fetch keeps the old judgment; the launch-load refusal of a `--here` recycle of a running name says to leave out `--here`).
