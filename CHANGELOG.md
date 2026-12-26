@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.21 - 2026-12-26
 
 **A recycle no longer waits on a dead process, starts in the right folder on the second machine, and judges a brief against a fresh origin.**
 - **Fixed: a process that ended and that its parent has not reaped (state Z) counts as dead.** It keeps its pid, so `kill -0` still answered for it. `launch_alive` (`scripts/lib-launch.sh`; the state is read from `/proc` or `ps -o stat=`; an unreadable state counts as alive) now ends the two wrapper waits of an in-place recycle at once (a zombie wrapper cost the full 60 s plus 30 s and then "NOT opening a tab"), and the live-shell look no longer counts a zombie shell child as live work.
