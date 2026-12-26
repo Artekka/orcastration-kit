@@ -2,6 +2,12 @@
 
 Newest first.
 
+## Unreleased
+
+**The deploy monitor's startup race, and the release helper's last line.**
+- **Fixed: the deploy monitor's startup wait ends when its state folder is gone** (`scripts/gate-throttle.sh`). A folder removed before the monitor first read `active` left it waiting until its owner died; a busy host made case 6a of `tests/gate-throttle-deploy.test.sh` flake by exactly this. **Added: the test seam `KIT_DM_PAUSE_START`** (seconds the monitor waits before its first look; inert unless set). Tests: case 6a waits for the monitor's ready file, new case 6a3 (the race, every time) and 6a4 (an unset seam starts no extra sleep).
+- **Fixed: `release-bump.sh`'s last line** says the `kit-copy-hashes.sh --generate` step runs AFTER the release commit (it reads release commits) and that the manifest is its own commit; CONTRIBUTING says the same.
+
 ## 0.25.26 - 2026-12-26
 
 **Hand-off scripts, part 2: a release-bump helper and five small script faults.**
