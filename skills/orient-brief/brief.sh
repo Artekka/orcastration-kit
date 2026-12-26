@@ -123,7 +123,9 @@ if [ -n "$src" ]; then
              # A format line is passed: TWO OR MORE WHOLE result words (PASS, DEVIATES, BROKEN, FAIL; "passes", "FAILED", "bypassed" are not
              # words of the set) with ONLY a comma, a space, "or" or "/" between neighbours (a parenthesized remark in between is dropped first) ("Verdict: PASS (...) or DEVIATES (...)",
              # "PASS/DEVIATES/BROKEN"). One result word, "Verdict: PASS (1 note)" included, or two words with other text between
-             # them ("Verdict: PASS, no part BROKEN"), is a verdict and is refused.
+             # them ("Verdict: PASS, no part BROKEN"), is a verdict and is refused. A format line also ENDS at its last result word or that
+             # word's closing paren: text after it ("Verdict: DEVIATES, BROKEN in part C") makes it a verdict. KNOWN GAP (kept, not fixed): the text INSIDE
+             # a remark is not read, so "Verdict: PASS (A, C) / DEVIATES (B, G)", "DEVIATES (B MEDIUM), FAIL (G LOW)" and "PASS (1 note), PASS (r2)" pass as format lines.
              printf '%s\n' "$text" | LC_ALL=C grep -niE -e "${P}VERDICT[*_]*:|${PN}VERDICT[*_]*:[[:space:]*_]*(PASS|DEVIATES|BROKEN|FAIL)" |
                awk '{ n = $0; sub(/:.*/, "", n); u = toupper($0); sub(/^[0-9]+:/, "", u); k = 0; base = 0; rest = u
                       while (match(rest, /(PASS|DEVIATES|BROKEN|FAIL)/)) {
@@ -134,6 +136,9 @@ if [ -n "$src" ]; then
                       for (i = 1; ok && i < k; i++) { g = substr(u, we[i] + 1, ws[i + 1] - we[i] - 1)
                         while (gsub(/\([^()]*\)/, "", g)) ;   # a parenthesized remark between two words is not part of the join
                         if (!(g ~ /^[ ,]*((OR|\/)[ ,]*)?$/)) ok = 0 }
+                      t = substr(u, we[k] + 1)   # the END rule: after the last result word only its own closing-paren remark and spaces may follow
+                      if (match(t, /^[ ]*\([^()]*\)/)) t = substr(t, RLENGTH + 1)
+                      if (ok && !(t ~ /^[ \t\r]*$/)) ok = 0
                       if (!ok) print n " verdict" }'
              # "GATE GREEN" is a result as it stands; the colon form "Gate: GREEN" is also an instruction in older briefs ("Gate: RED
              # and mid-row, run ..."), so it refuses only when GREEN or RED ends the line or is followed by ( [ at full on scoped or a sha

@@ -485,5 +485,7 @@ pin "2461 the seam list names KIT_DM_PAUSE_START" scripts/gate-throttle.sh "KIT_
 pin "2461 CHANGELOG: the startup wait ends with its folder" CHANGELOG.md "the deploy monitor's startup wait ends when its state folder is gone"
 pin "2461 CHANGELOG: the seam is inert unless set" CHANGELOG.md "inert unless set"
 pin "2461 CHANGELOG: release-bump's last line, generate after the release commit" CHANGELOG.md "runs AFTER the release commit"
+pin "2461 CHANGELOG: a format line ends at its last result word" CHANGELOG.md "refuses a verdict with text after its last result word"
+pin "2461 brief.sh names the known gap" skills/orient-brief/brief.sh "KNOWN GAP (kept, not fixed): the text INSIDE"
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
