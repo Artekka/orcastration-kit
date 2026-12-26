@@ -121,6 +121,19 @@ eq "5c no timeout: a hung check is refused (66)" 66 "$RC"; has "5c no timeout: t
 [ $((t1 - t0)) -lt 15 ] && ok || bad "5c no timeout: a hung check kept the script for $((t1 - t0)) s with a 2 s limit"
 printf 'evidence dir:   %s/<YYYY>/<Month>/<row>/\n' "$EV" > "$SEAT/docs/orchestration/ORCHESTRATION.md"; git -C "$SEAT" commit -qam "no chk 3" 2>/dev/null; git -C "$SEAT" push -q origin HEAD:main 2>/dev/null
 
+# 5d. --brief <file>: the row's brief lives in ANOTHER repo (a kit row run from the kit tree, its brief in the project). The contract
+# step reads that file and skips the lookup in this tree; a missing file is refused with its path; nothing is left in $TMPDIR.
+mkdir -p "$TMP/other-brief" "$TMP/tmpd"; printf '# S9-9 brief\nacceptance: the text\n' > "$TMP/other-brief/S9-9.md"
+printf '# S9-9 brief\nGATE GREEN at 0123456789ab\n' > "$TMP/other-brief/S9-9-bad.md"
+rh b1 "$SHA" S9-9; eq "5d without --brief, a row with no brief in this repo: refused (65)" 65 "$RC"
+TMPDIR="$TMP/tmpd" rh b1 "$SHA" S9-9 --brief "$TMP/other-brief/S9-9.md"; eq "5d --brief: the contract check reads the file (exit)" 0 "$RC"; has "5d --brief: contract clean" "contract clean" "$SO"
+eq "5d --brief: no scratch folder left behind" "" "$(ls -A "$TMP/tmpd")"
+TMPDIR="$TMP/tmpd" rh b1 "$SHA" S9-9 --brief "$TMP/other-brief/S9-9-bad.md"; eq "5d --brief: a result line in that file is refused (65)" 65 "$RC"; has "5d --brief: names the kind" "result line" "$SE"
+eq "5d --brief, refused: no scratch folder left behind" "" "$(ls -A "$TMP/tmpd")"
+rh b1 "$SHA" S9-9 --brief "$TMP/other-brief/no-such.md"; eq "5d --brief: a missing file is refused (65)" 65 "$RC"; has "5d --brief: the refusal names the path" "$TMP/other-brief/no-such.md" "$SE"
+rh b1 "$SHA" S9-9 --brief; eq "5d --brief without a file: usage (64)" 64 "$RC"
+SO="$(cd "$TMP/other-brief" && bash "$RH" -C "$SEAT" b1 "$SHA" S9-9 --brief S9-9.md 2>&1)"; RC=$?; eq "5d --brief with a relative path and -C" 0 "$RC"
+
 # 6. origin (67 not at the sha or no branch, 68 cannot ask)
 printf 'GATE GREEN at %s\n' "$SHA2" > "$TMP/g2.log"
 rh b1 "$SHA2" S3-1 --log "$TMP/g2.log"; eq "origin's branch is at another sha: exit" 67 "$RC"; has "mismatch names the push" "git push origin" "$SE"
