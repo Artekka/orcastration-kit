@@ -2,6 +2,8 @@
 # A retiring session removes its MERGED worktrees (run by /retro, Step 4b). Ported from a project whose disk filled with
 # hundreds of stale worktrees.
 # Usage: scripts/retro-worktrees.sh --prefix <branch-prefix> [--dry-run]     (e.g. --prefix s5e307/)
+#        scripts/retro-worktrees.sh --branch <whole branch name> [--dry-run]  (e.g. --branch seat/train-56: exactly that branch, so an
+#        assembler's train tree goes without the prefix "seat/" matching other sessions' trees; --prefix and --branch exclude each other)
 # Candidates: worktrees (git worktree list --porcelain) whose branch starts with the prefix. A tree whose tip is not an
 # ancestor of origin/main is kept (its commits are not on main yet). The rest go through worktree_removal_blocker
 # (scripts/lib-builder-worktree.sh, the check seat-merge.sh uses): clean, no non-rebuildable ignored file (node_modules, dist and
@@ -20,18 +22,20 @@ LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=lib-builder-worktree.sh
 . "$LIB/lib-builder-worktree.sh"
 
-usage() { echo 'usage: scripts/retro-worktrees.sh --prefix <branch-prefix> [--dry-run]' >&2; exit 2; }
-prefix=""; have_prefix=0; dry=0
+usage() { echo 'usage: scripts/retro-worktrees.sh --prefix <branch-prefix> | --branch <whole branch name> [--dry-run]' >&2; exit 2; }
+prefix=""; have_prefix=0; branch=""; have_branch=0; dry=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --prefix) [ $# -ge 2 ] || usage; prefix=$2; have_prefix=1; shift 2 ;;
+    --branch) [ $# -ge 2 ] || usage; branch=$2; have_branch=1; shift 2 ;;
     --dry-run) dry=1; shift ;;
     *) usage ;;
   esac
 done
-[ "$have_prefix" = 1 ] && [ -n "$prefix" ] || usage
+[ "$have_prefix" = 0 ] || [ "$have_branch" = 0 ] || { echo "retro-worktrees: --prefix and --branch exclude each other" >&2; exit 2; }
+if [ "$have_branch" = 1 ]; then [ -n "$branch" ] || usage; else [ "$have_prefix" = 1 ] && [ -n "$prefix" ] || usage; fi
 # A prefix without its closing slash would also match a longer session id (s5e30 matches s5e307/a): require the slash.
-case "$prefix" in */) ;; *) echo "retro-worktrees: --prefix must end with / (e.g. s5e307/), or it can match another session's branches" >&2; exit 2 ;; esac
+[ "$have_branch" = 1 ] || case "$prefix" in */) ;; *) echo "retro-worktrees: --prefix must end with / (e.g. s5e307/), or it can match another session's branches" >&2; exit 2 ;; esac
 
 here=$(git rev-parse --show-toplevel) || exit 2
 # The project's rebuildable cache folders (team block `rebuildable_dirs:`), read once here so a bad value warns once, not per tree.
@@ -74,7 +78,9 @@ cur=""
 while IFS= read -r line; do
   case "$line" in
     "worktree "*) cur=${line#worktree } ;;
-    "branch refs/heads/$prefix"*) handle "$cur" "${line#branch refs/heads/}" ;;
+    "branch refs/heads/"*)
+      b=${line#branch refs/heads/}
+      if [ "$have_branch" = 1 ]; then [ "$b" = "$branch" ] && handle "$cur" "$b"; else case "$b" in "$prefix"*) handle "$cur" "$b" ;; esac; fi ;;
   esac
 done < <(git worktree list --porcelain)
 echo "retro-worktrees: $verb $removed, kept $kept"
