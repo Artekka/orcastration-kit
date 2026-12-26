@@ -105,6 +105,7 @@ board path:     docs/orchestration/AGENT_BOARD.md
 archive dir:    docs/orchestration/archive/   (BOARD_ARCHIVE_<YYYY-MM-DD>.md; archive past ~60 KB)
 tag scheme:     <Name> [<ref>]  — Name = the terminal's `claude --name`, ref = from ListAgents
 context marks:  1M window: self-report ~350K, hand over by ~400K · 200K window: ~120K / ~150K
+# receipt check: <command>   (optional: the project's own READ receipt check; read-handoff.sh runs it with the full sha and the branch as its two arguments, exit 0 = pass; it is called, not replaced)
 evidence dir:   ~/.orcastration-kit/scratch/<YYYY>/<Month>/<row>/   (probe scripts, gate/run logs, READ evidence, mutant outputs; with `work_layout: enforced` this default is the project's `.work/rows/<row>/`, from `bash scripts/work-path.sh row <row>`)
 questions:      blocking   (blocking | non-blocking — see the orchestrate skill §11)
                 measure: python3 scripts/ctx-fill.py <uuid> --window 1m|200k   (never bytes ÷ 4)

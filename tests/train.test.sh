@@ -230,5 +230,17 @@ got="$(cd "$SR" && eval "$stage" && git write-tree)"
 priv="$(grep -nIiE 'pnpm|vitest|/home/|AIDriver|strandh' "$ASM"/* "$AUD"/* 2>/dev/null)"
 [ -z "$priv" ] && ok || bad "train skills carry project-specific text: $priv"
 
+# a conflict that rerere has a recorded resolution for is still a conflict to the audit: merge-tree --write-tree never
+# reads the rerere cache, so a resolution recorded on this machine cannot turn a hand resolution into a "fresh" merge
+RR="$TMP/rr"; git init -q -b main "$RR"
+( cd "$RR" && git config rerere.enabled true && echo base > f && git add f && git commit -qm base \
+  && git switch -qc ra && echo a > f && git commit -qam a && git switch -q main && echo b > f && git commit -qam b \
+  && git switch -qc tr && git merge -q ra >/dev/null 2>&1; echo resolved > f; git add f; git commit -qm "merge(train): ra" ) >/dev/null 2>&1
+[ -d "$RR/.git/rr-cache" ] && [ -n "$(ls "$RR/.git/rr-cache")" ] && ok || bad "rerere setup: no recorded resolution"
+out="$(cd "$RR" && BASE=main TIP=tr bash "$AUD/audit.sh" 2>&1)"; rc=$?
+has "audit rerere: the recorded resolution does not hide the conflict (mt_rc=1)" "mt_rc=1" "$out"
+has "audit rerere: the hand-resolved merge is not tree-equal" "tree_eq=NO" "$out"
+eq_rc "audit rerere: exits 1" 1 "$rc"
+
 echo "train: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

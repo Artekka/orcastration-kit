@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# read-handoff.sh (orcastration-kit): the seat's READ hand-off check as ONE command, before a sha goes to a reader.
+#   bash read-handoff.sh [-C <repo>] <branch> <sha> <ROW> [--log <file>]
+# Steps, in this order (the first refusal stops it):
+#   1. gate evidence (exit 66). --log <file>: the file must be readable, name the sha (its first 12 characters), hold a green line
+#      (GATE GREEN, PRECHECK GREEN, or "Tests N passed") and no red one (GATE RED, PRECHECK RED, "Tests N failed").
+#      The project's own receipt check is called through the `receipt check:` key of its ORCHESTRATION.md (a command; it gets the full
+#      sha and the branch as its two arguments, runs in the repo, exit 0 = pass). It is called, not replaced: this script has no
+#      receipt format of its own. A check that exits non-zero or cannot run is a refusal, never a skip. With a key AND a log, both pass.
+#      With neither, the OK line says "gate: NOT CHECKED (none configured)": the line says it, the exit stays 0.
+#   2. origin (67 / 68): `git ls-remote origin refs/heads/<branch>` prints the sha. 67 = another sha or no such branch (the push to run is
+#      named), 68 = origin cannot be asked. The remote name is $READ_HANDOFF_REMOTE (default origin).
+#   3. the contract (65): `brief.sh --check <ROW>` (no result line in the brief); no brief, or a result line, is a refusal.
+#   4. a verdict (3): `brief.sh --verdict <ROW> <sha>` finds none = go; a verdict file already there = "ALREADY READ" and the path, exit 3.
+# One line on stdout when it passes ("read-handoff: OK <ROW> <sha10> branch <b> at origin · gate: ... · contract clean · no verdict yet");
+# a refusal prints "read-handoff: REFUSED <step>: <why>" on stderr and leaves stdout empty. Exit: 0 ok, 3 already read, 64 usage (also a
+# sha that is no commit here), 65 contract, 66 gate evidence, 67 origin mismatch or no branch, 68 origin cannot be asked.
+# READ ONLY: `git ls-remote`, reads of the checkout and of the brief; no fetch into the project, nothing written or deleted
+# (brief.sh runs with BRIEF_NO_FETCH=1, so the brief is read from the checkout's last fetched origin copy, else the working tree).
+# brief.sh is found beside this script's plugin (../skills/orient-brief/brief.sh), else under $CLAUDE_PLUGIN_ROOT, else at $BRIEF_SH.
+set -u
+usage() { echo "usage: bash read-handoff.sh [-C <repo>] <branch> <sha> <ROW> [--log <file>]" >&2; exit 64; }
+repo=""; log=""; logset=0; pos=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -C) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
+    --log) [ $# -ge 2 ] || usage; log="$2"; logset=1; shift 2 ;;
+    -*) usage ;;
+    *) pos+=("$1"); shift ;;
+  esac
+done
+[ "${#pos[@]}" -eq 3 ] || usage
+branch="${pos[0]}"; shaarg="${pos[1]}"; row="${pos[2]}"
+[ -z "$repo" ] || cd "$repo" 2>/dev/null || { echo "read-handoff: cannot enter $repo" >&2; exit 64; }
+sha="$(git rev-parse -q --verify "$shaarg^{commit}" 2>/dev/null)" || { echo "read-handoff: $shaarg is no commit in this repo" >&2; usage; }
+s10="${sha:0:10}"; s12="${sha:0:12}"
+refuse() { echo "read-handoff: REFUSED $1: $2" >&2; exit "$3"; }
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+brief=""
+for c in "${BRIEF_SH:-}" "$HERE/../skills/orient-brief/brief.sh" "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/skills/orient-brief/brief.sh"; do
+  [ -n "$c" ] && [ -r "$c" ] && { brief="$c"; break; }
+done
+[ -n "$brief" ] || refuse contract "cannot find brief.sh (set BRIEF_SH or CLAUDE_PLUGIN_ROOT)" 65
+
+# ── 1. gate evidence ──────────────────────────────────────────────────────────
+ob="${BRIEF_BRANCH:-$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')}"; ob="${ob:-main}"
+orch="docs/orchestration/ORCHESTRATION.md"
+otext="$(git show "origin/$ob:$orch" 2>/dev/null || cat "$orch" 2>/dev/null)"
+chk="$(printf '%s\n' "$otext" | sed -nE 's/^receipt check:[[:space:]]*//p' | head -1 | sed -E 's/ {2,}#.*//; s/[[:space:]]+$//; s/^`//; s/`$//')"
+gate=()
+if [ -n "$chk" ]; then
+  cout="$(bash -c "$chk \"\$@\"" receipt "$sha" "$branch" 2>&1)"; crc=$?
+  [ "$crc" -eq 0 ] || refuse gate "the project's receipt check ($chk) failed at $s10 (exit $crc): $(printf '%s' "$cout" | head -3 | tr '\n' ' ')" 66
+  gate+=("receipt check passed")
+fi
+if [ "$logset" -eq 1 ]; then
+  { [ -f "$log" ] && [ -r "$log" ]; } || refuse gate "cannot read the gate log $log" 66
+  grep -qiF -- "$s12" "$log" || refuse gate "the gate log $log does not name the sha $s12" 66
+  if LC_ALL=C grep -qiE '^[^A-Za-z0-9]*((GATE|PRECHECK) +RED|Tests?:? +[0-9,]+ +failed)' "$log"; then
+    refuse gate "the gate log $log holds a red line" 66
+  fi
+  LC_ALL=C grep -qiE '^[^A-Za-z0-9]*((GATE|PRECHECK) +GREEN|Tests?:? +[0-9,]+ +passed)' "$log" \
+    || refuse gate "the gate log $log holds no green line (GATE GREEN, PRECHECK GREEN or Tests N passed)" 66
+  gate+=("log names the sha")
+fi
+if [ "${#gate[@]}" -eq 0 ]; then gnote="NOT CHECKED (none configured)"
+else gnote="$(printf '%s; ' "${gate[@]}")"; gnote="${gnote%; }"; fi
+
+# ── 2. origin ─────────────────────────────────────────────────────────────────
+remote="${READ_HANDOFF_REMOTE:-origin}"
+out="$(git ls-remote "$remote" "refs/heads/$branch" 2>/dev/null)" || refuse origin "CANNOT ASK origin about $branch (git ls-remote $remote failed); fix the connection and run this again" 68
+tip="${out%%[[:space:]]*}"
+[ "$tip" = "$sha" ] || refuse origin "origin's $branch is at ${tip:-no such branch}, not at $sha; the builder runs: git push origin $sha:refs/heads/$branch" 67
+
+# ── 3. the contract ───────────────────────────────────────────────────────────
+cout="$(BRIEF_NO_FETCH=1 bash "$brief" --check "$row" 2>&1)"; crc=$?
+[ "$crc" -eq 0 ] || refuse contract "$(printf '%s' "$cout" | tr '\n' ' ')" 65
+
+# ── 4. a verdict at this sha ──────────────────────────────────────────────────
+vout="$(bash "$brief" --verdict "$row" "$sha" 2>&1)"; vrc=$?
+case "$vrc" in
+  0) echo "read-handoff: ALREADY READ $row $s10: $vout"; exit 3 ;;
+  1) ;;
+  *) refuse verdict "brief.sh --verdict exited $vrc: $(printf '%s' "$vout" | tr '\n' ' ')" 65 ;;
+esac
+echo "read-handoff: OK $row $s10 branch $branch at origin · gate: $gnote · contract clean · no verdict yet"
+exit 0
