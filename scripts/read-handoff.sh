@@ -35,6 +35,23 @@ branch="${pos[0]}"; shaarg="${pos[1]}"; row="${pos[2]}"
 sha="$(git rev-parse -q --verify "$shaarg^{commit}" 2>/dev/null)" || { echo "read-handoff: $shaarg is no commit in this repo" >&2; usage; }
 s10="${sha:0:10}"; s12="${sha:0:12}"
 refuse() { echo "read-handoff: REFUSED $1: $2" >&2; exit "$3"; }
+# run_limited <seconds> <command...>: the command under a time limit, exit 124 when the limit ended it. GNU `timeout`, else `gtimeout` (macOS
+# with coreutils), else a background-and-kill fallback (macOS has neither by default): the command runs as its own process group, a
+# watcher ends the whole group after the limit, and the exit is mapped to 124 as `timeout` does.
+run_limited() {
+  local lim=$1 pid w fired rc; shift
+  if command -v timeout >/dev/null 2>&1; then timeout "$lim" "$@"; return $?; fi
+  if command -v gtimeout >/dev/null 2>&1; then gtimeout "$lim" "$@"; return $?; fi
+  fired="$(mktemp)" || return 125
+  set -m; "$@" & pid=$!; set +m
+  ( sleep "$lim" & sp=$!; trap 'kill "$sp" 2>/dev/null; exit 0' TERM; wait "$sp"
+    if kill -0 "$pid" 2>/dev/null; then echo 1 > "$fired"; kill -TERM -- "-$pid" 2>/dev/null; sleep 1; kill -KILL -- "-$pid" 2>/dev/null; fi ) >/dev/null 2>&1 &
+  w=$!
+  wait "$pid"; rc=$?
+  kill -TERM "$w" 2>/dev/null; wait "$w" 2>/dev/null
+  [ -s "$fired" ] && rc=124
+  rm -f "$fired"; return "$rc"
+}
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 brief=""
@@ -52,7 +69,7 @@ gate=()
 if [ -n "$chk" ]; then
   # a time limit (READ_HANDOFF_CHECK_TIMEOUT_S, default 120 s): timeout signals the check's whole process group; 124 = the limit was hit
   climit="${READ_HANDOFF_CHECK_TIMEOUT_S:-120}"
-  cout="$(timeout "$climit" bash -c "$chk \"\$@\"" receipt "$sha" "$branch" 2>&1)"; crc=$?
+  cout="$(run_limited "$climit" bash -c "$chk \"\$@\"" receipt "$sha" "$branch" 2>&1)"; crc=$?
   [ "$crc" -ne 124 ] || refuse gate "the project's receipt check ($chk) ran past its time limit of $climit s" 66
   [ "$crc" -eq 0 ] || refuse gate "the project's receipt check ($chk) failed at $s10 (exit $crc): $(printf '%s' "$cout" | head -3 | tr '\n' ' ')" 66
   gate+=("receipt check passed")
