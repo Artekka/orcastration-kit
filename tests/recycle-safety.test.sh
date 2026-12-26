@@ -346,4 +346,71 @@ unread_case() {  # <tag> <mode>
 unread_case S21 fail-second
 unread_case S22 fail-first
 
+# S23. A process that ended and that its parent has not reaped (state Z) keeps its pid: `kill -0` answers for it. launch_alive says
+#      dead for it (state Z), alive for a running process, dead for a gone pid, and ALIVE when the state cannot be read (an
+#      error never makes a check less strict). The two wrapper waits and the live-shell look use it. The zombie is the test's own
+#      child (a holder that never reaps it), ended by the holder's pid; a fake `ps` on PATH (LAUNCH_NO_PROC=1) is the unreadable case.
+S23="$(mktemp -d)"; mkdir -p "$S23/bin"
+printf '#!/usr/bin/env bash\n[ -z "${S23_STAT:-}" ] || echo "$S23_STAT"\n' > "$S23/bin/ps"; chmod +x "$S23/bin/ps"
+bash -c 'sleep 0.2 & echo $! > "$1"; exec sleep 120' _ "$S23/zpid" </dev/null >/dev/null 2>&1 &
+ZH=$!; disown "$ZH"; PIDS+=("$ZH")
+wait_for "zombie pid file" test -s "$S23/zpid"
+ZP="$(cat "$S23/zpid")"; PIDS+=("$ZP")
+wait_for "the child is a zombie" bash -c "[ \"\$(ps -o stat= -p $ZP | cut -c1)\" = Z ]"
+sleep 120 & LP=$!; disown "$LP"; PIDS+=("$LP")
+sleep 120 & GP=$!; disown "$GP"; PIDS+=("$GP"); kill -KILL "$GP" 2>/dev/null; wait_for "gone pid" bash -c "! kill -0 $GP 2>/dev/null"
+la() { LIB="$ROOT/scripts/lib-launch.sh" bash -c '. "$LIB"; launch_alive "$1" && echo alive || echo dead' _ "$@" 2>&1; }
+eq "S23 a running process is alive" alive "$(la "$LP")"
+eq "S23 a zombie answers kill -0 but is dead" dead "$(la "$ZP")"
+eq "S23 a gone pid is dead" dead "$(la "$GP")"
+eq "S23 an unreadable state counts as alive" alive "$(PATH="$S23/bin:$PATH" LAUNCH_NO_PROC=1 S23_STAT="" la "$LP")"
+eq "S23 the ps branch: state Z is dead" dead "$(PATH="$S23/bin:$PATH" LAUNCH_NO_PROC=1 S23_STAT="Z+" la "$LP")"
+eq "S23 the ps branch: state S is alive" alive "$(PATH="$S23/bin:$PATH" LAUNCH_NO_PROC=1 S23_STAT="Ss" la "$LP")"
+# the two waits: a zombie wrapper ends them at once (no sleep, no 60 s + 30 s), a live one is waited on
+cat > "$S23/drv.sh" <<'DRV'
+. "$LIB"
+launch_pids() { :; }
+launch_state_dir() { echo "$S23/state"; }
+launch_write_handoff() { :; }     # the wrapper "claimed" it: no file is left to revoke
+launch_term_old() { :; }
+sleep() { echo "$1" >> "$S23/slept"; SECONDS=$((SECONDS + 1000)); }   # one wait, then the loop's end time has passed
+if [ "$WHAT" = wait ]; then launch_wait_inplace Orca 111 "$W" 5; echo "rc=$?"
+else launch_recycle_inplace Orca go 111 "$W"; echo "rc=$?"; fi
+DRV
+drv23() { rm -f "$S23/slept"; mkdir -p "$S23/state"; LIB="$ROOT/scripts/lib-launch.sh" S23="$S23" WHAT="$1" W="$2" bash "$S23/drv.sh" 2>&1; }
+out="$(drv23 wait "$ZP")"
+has "S23 launch_wait_inplace: a zombie wrapper ends the wait" "rc=1" "$out"
+[ ! -e "$S23/slept" ] && ok || bad "S23 launch_wait_inplace slept for a zombie wrapper"
+out="$(drv23 wait "$LP")"
+[ -e "$S23/slept" ] && ok || bad "S23 launch_wait_inplace did not wait for a live wrapper"
+out="$(drv23 recycle "$ZP")"
+has "S23 launch_recycle_inplace: a zombie wrapper that claimed the hand-off falls back to a new tab (rc 1)" "rc=1" "$out"
+has "S23 ...and says the wrapper exited" "claimed the hand-off for 'Orca' and then exited" "$out"
+out="$(drv23 recycle "$LP")"
+has "S23 launch_recycle_inplace: a live wrapper that claimed it and shows no claude: rc 2" "rc=2" "$out"
+has "S23 ...and says NOT opening a tab" "NOT opening a tab" "$out"
+# the live look: a zombie shell child is not live work; a running one and an unreadable state are
+cat > "$S23/live.sh" <<'DRV'
+. "$LIB"
+launch_is_ancestor() { return 1; }
+sleep() { :; }
+ps() {
+  case "$*" in
+    "-A -o pid=,ppid=,comm=") cat "$S23/table" ;;
+    "-o lstart= -p "*)       echo "Tue Oct 13 09:00:00 2026" ;;
+    "-o stat= -p "*)         cat "$S23/stat.$4" 2>/dev/null ;;
+    "-o etime= -p "*)        echo " 01:23" ;;
+    "-o args= -p "*)         echo "bash gate.sh --all" ;;
+  esac
+}
+launch_live_shells 100
+DRV
+echo "200 100 sh" > "$S23/table"
+live23() { LAUNCH_NO_PROC=1 LIB="$ROOT/scripts/lib-launch.sh" S23="$S23" bash "$S23/live.sh" 2>&1; }
+echo "Z" > "$S23/stat.200"; eq "S23 a zombie shell child is not live work" "" "$(live23)"
+echo "S" > "$S23/stat.200"; eq "S23 a running shell child is live work" "200 01:23 bash gate.sh --all" "$(live23)"
+rm -f "$S23/stat.200";      eq "S23 a shell child whose state cannot be read is live work" "200 01:23 bash gate.sh --all" "$(live23)"
+kill -KILL "$ZH" "$LP" 2>/dev/null
+rm -rf "$S23"
+
 finish

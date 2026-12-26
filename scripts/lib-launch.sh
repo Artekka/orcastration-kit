@@ -579,6 +579,7 @@ _launch_live_look() {  # <pid>...
       comm="$(printf '%s\n' "$table" | awk -v c="$c" '$1 == c { print $3 }')"; comm="${comm##*/}"; comm="${comm#-}"
       case "$comm" in bash|sh|zsh|dash|ksh|fish) ;; *) continue ;; esac
       launch_is_ancestor "$c" && continue
+      [ "$(launch_state_of "$c")" = Z ] && continue   # ended, not yet reaped: no work left in it
       printf '%s %s\n' "$c" "$(_launch_proc_start "$c")"
     done
   done
@@ -663,6 +664,22 @@ launch_write_handoff() {  # <name> <prompt> — model/effort/mode/account come f
   mv -f -- "$tmp" "$next"
 }
 
+# launch_state_of <pid>: the first letter of the process state (R S D T Z ...), empty when it cannot be read. /proc stat holds it right
+# after the LAST ") " (the name before it may hold spaces and parens); without /proc (macOS) `ps -o stat=` says it.
+launch_state_of() {
+  local st
+  if _launch_use_proc "$1"; then st="$(sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -c1)"
+  else st="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ' | cut -c1)"; fi
+  printf '%s' "$st"
+}
+# launch_alive <pid>: true while the process runs. A process that ended and that its parent has not reaped (state Z) keeps its pid, so
+# `kill -0` still answers for it: a wrapper that died, or a shell child that ended, would be waited on for 90 s or counted as live
+# work. An unreadable state counts as alive (an error never makes a check less strict).
+launch_alive() {
+  kill -0 "$1" 2>/dev/null || return 1
+  [ "$(launch_state_of "$1")" != Z ]
+}
+
 # launch_wait_inplace <name> <old-pid> <wrapper-pid> <seconds> — sets LAUNCH_FRESH; true iff a
 # `claude --name <name>` that is a CHILD OF THAT WRAPPER showed up. A same-name process elsewhere does
 # not count, or a decoy would report a recycle that never happened.
@@ -675,7 +692,7 @@ launch_wait_inplace() {
     done
     [ -n "$LAUNCH_FRESH" ] && break
     # A dead wrapper will never relaunch; do not wait out the timeout for it.
-    kill -0 "$3" 2>/dev/null || break
+    launch_alive "$3" || break
     sleep "${RECYCLE_POLL_SECS:-1}"
   done
   [ -n "$LAUNCH_FRESH" ]
@@ -704,7 +721,7 @@ launch_recycle_inplace() {
     rm -f -- "$revoked"
     echo "no fresh '${name}' appeared under wrapper ${wpid} within ${t}s; removed the unclaimed hand-off, falling back to a new tab" >&2
     return 1
-  elif ! kill -0 "$wpid" 2>/dev/null; then
+  elif ! launch_alive "$wpid"; then
     echo "wrapper ${wpid} claimed the hand-off for '${name}' and then exited; nothing will relaunch it, falling back to a new tab" >&2
     return 1
   elif launch_wait_inplace "$name" "$old" "$wpid" "$g"; then
