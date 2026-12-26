@@ -143,4 +143,29 @@ git clone -q "$SB/origin.git" "$SB/other" && cp "$SB/repo/docs/orchestration/bri
 recycle "${FORBID[@]}" -- --dry-run "$n" "$(P ROW-Q)"
 hasnt "B9 a brief pushed from elsewhere is seen after the fetch" "not on origin" "$OUT"
 
+# B10. The staleness check reads origin's newest brief commit AFTER the fetch: a checkout that is behind origin (a second machine's
+#      shared checkout) must not refuse a brief that origin already has a resume note for. A fetch that fails keeps the old
+#      judgment (the last fetched origin) and says so: an error never lets a stale brief through and never blocks more than before.
+sandbox; n=$(nameFor B10); git -C "$SB/repo" init -q -b main
+git init -q --bare -b main "$SB/origin.git"; git -C "$SB/repo" remote add origin "$SB/origin.git"
+brief_commit ROW-S 3600; git -C "$SB/repo" push -q origin main; git -C "$SB/repo" remote set-head origin main >/dev/null 2>&1
+OLD10="$(git -C "$SB/repo" rev-parse origin/main)"
+fake_claude "$n" "$(P ROW-S)"
+sleep 2
+git clone -q "$SB/origin.git" "$SB/other" && echo "resume note" >> "$SB/other/docs/orchestration/briefs/ROW-S.md" \
+  && git -C "$SB/other" add docs/orchestration/briefs/ROW-S.md && git -C "$SB/other" -c user.name=t -c user.email=t@t commit -qm note \
+  && git -C "$SB/other" push -q origin main
+recycle "${FORBID[@]}" -- --dry-run "$n" "$(P ROW-S)"
+has "B10 a resume note that only origin has (checkout behind): the brief is current" "brief      ROW-S: current" "$OUT"
+git -C "$SB/repo" update-ref refs/remotes/origin/main "$OLD10"   # behind again (the dry run's fetch caught it up)
+recycle "${FORBID[@]}" -- "$n" "$(P ROW-S)"
+hasnt "B10 ...and a real run is not refused for it" "has had no commit since" "$ERR"
+git -C "$SB/repo" update-ref refs/remotes/origin/main "$OLD10"   # behind again
+mv "$SB/origin.git" "$SB/origin.gone"
+recycle "${FORBID[@]}" -- "$n" "$(P ROW-S)"
+eq "B10 the fetch fails: the last fetched origin is judged (stale: exit 3)" 3 "$RC"
+has "B10 ...with the stale-brief text" "has had no commit since its session started" "$ERR"
+has "B10 ...and the failed fetch is named" "the fetch failed" "$ERR"
+stop_fake
+
 finish

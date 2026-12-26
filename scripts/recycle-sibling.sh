@@ -181,7 +181,8 @@ if [ -n "$HOST" ]; then
     if [ "$skip" = 1 ]; then skip=0; continue; fi
     case "$a" in --host|--repo) skip=1 ;; --here|--dry-run) : ;; *) fwd+=("$(printf '%q' "$a")") ;; esac
   done
-  rcmd="bash \"${rrepo}/scripts/recycle-sibling.sh\" --here ${fwd[*]}"
+  # cd first: the far script finds its repo from its working directory (--repo is not forwarded), and a login shell starts in $HOME
+  rcmd="cd \"${rrepo}\" && bash \"${rrepo}/scripts/recycle-sibling.sh\" --here ${fwd[*]}"
   if [ "$DRY" -eq 1 ]; then echo "[dry-run] would run on ${HOST}: ${rcmd}"; exit 0; fi
   where_note second
   # keepalive: a second machine that drops off mid-recycle ends the call in about 15 s instead of hanging the caller
@@ -275,6 +276,18 @@ brief_row_of() {  # <text>: the row an `orient-brief <ROW>` prompt names, else n
 old_args() {  # <pid>: the old claude's command line (`claude --name <Name> ... <prompt>`, sibling-shell.sh run_claude)
   { tr '\0' ' ' < "/proc/$1/cmdline"; } 2>/dev/null || ps -o args= -p "$1" 2>/dev/null || true
 }
+# One fetch of origin for both brief checks below, made BEFORE either reads an origin ref: a checkout that is behind origin (a second
+# machine's shared checkout) judged the brief's age on an old origin and refused a brief that origin already has a resume note for. A
+# fetch that fails or times out (20 s) keeps the old judgment (the last fetched origin) and says so, so an error never lets a stale brief
+# through and never blocks a recycle that passed before.
+brief_fetched=0
+brief_fetch() {
+  [ "$brief_fetched" = 0 ] || return 0
+  brief_fetched=1
+  git -C "$REPO" remote get-url origin >/dev/null 2>&1 || return 0
+  if command -v timeout >/dev/null 2>&1; then timeout 20 git -C "$REPO" fetch -q origin 2>/dev/null
+  else git -C "$REPO" fetch -q origin 2>/dev/null; fi || echo "recycle-sibling: brief check: the fetch failed; judging the last fetched origin" >&2
+}
 brief_row="$(brief_row_of "$prompt")"
 brief_stale=""; brief_old_row=""
 if [ -n "$brief_row" ] && [ -n "$old" ] && [ -z "${RECYCLE_DETACHED:-}" ]; then
@@ -282,6 +295,7 @@ if [ -n "$brief_row" ] && [ -n "$old" ] && [ -z "${RECYCLE_DETACHED:-}" ]; then
   brief_old_row="$(brief_row_of "$(old_args "$brief_old_pid")")"
   # Only a restart on the SAME row can resume from a stale brief; a new row's brief is new to the session anyway.
   if [ "$brief_old_row" = "$brief_row" ] && [ "$BRIEF_CURRENT" = 0 ]; then
+    brief_fetch
     brief_stale="$(brief_stale_since "$REPO" "$brief_row" "$brief_old_pid")"
   fi
 fi
@@ -295,8 +309,7 @@ fi
 brief_launch_row="$(printf '%s\n' "$prompt" | head -n1 | sed -nE 's#^[[:space:]]*/?([A-Za-z0-9_.-]+:)?orient-(brief|read)[[:space:]]+([A-Za-z0-9][A-Za-z0-9._-]*).*$#\3#p')"
 brief_unpushed=""; brief_push_ref=""
 if [ -n "$brief_launch_row" ] && [ -z "${RECYCLE_DETACHED:-}" ] && git -C "$REPO" remote get-url origin >/dev/null 2>&1; then
-  if command -v timeout >/dev/null 2>&1; then timeout 20 git -C "$REPO" fetch -q origin 2>/dev/null
-  else git -C "$REPO" fetch -q origin 2>/dev/null; fi || echo "recycle-sibling: brief check: the fetch failed; judging the last fetched origin" >&2
+  brief_fetch
   brief_push_ref="$(git -C "$REPO" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)"
   [ -n "$brief_push_ref" ] || brief_push_ref=origin/main
   if ! git -C "$REPO" rev-parse -q --verify "$brief_push_ref^{commit}" >/dev/null 2>&1; then
