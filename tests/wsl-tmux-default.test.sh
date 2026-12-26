@@ -13,8 +13,9 @@ ok()  { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL $1"; }
 has() { case "$3" in *"$2"*) ok ;; *) bad "$1: want '$2' in: $3" ;; esac; }
 hasnt() { case "$3" in *"$2"*) bad "$1: did not want '$2' in: $3" ;; *) ok ;; esac; }
-case "$ROOT" in *" "*) echo "wsl-tmux-default: SKIP (the kit's path has a space: $ROOT; launch command lines refuse it by design. Run from a path without spaces)"; exit 0 ;; esac
 SB="$(mktemp -d)"; trap 'rm -rf "$SB"' EXIT
+# The WSL launcher refuses a repo path with a space (pinned below), so the dry runs take a repo folder from the sandbox.
+NSR="$SB/repo"; mkdir -p "$NSR"
 mkdir -p "$SB/farm" "$SB/with-tmux" "$SB/home"
 for d in /usr/local/bin /usr/bin /bin; do
   for f in "$d"/*; do n="${f##*/}"; [ "$n" = tmux ] && continue; [ -x "$f" ] && [ ! -e "$SB/farm/$n" ] && ln -s "$f" "$SB/farm/$n"; done
@@ -34,9 +35,13 @@ has "the reason says why (WSL, tmux installed)" "WSL" "$out"; has "... and how t
 out="$(detect "$WITHTMUX" TMUX=/tmp/fake,1,0)"; has "inside tmux: new windows in that session (unchanged)" "tmux|" "$out"
 out="$(detect "$NOTMUX" WT_EXE="$SB/none.exe" WSL_INTEROP=)"; hasnt "WSL, no tmux, no wt.exe: never tmux" "tmux" "${out%%|*}"
 # start-team on WSL with tmux: the dry run names tmux and the attach command; an explicit wsl-wt still opens tabs
-st() { env -i HOME="$SB/home" PATH="$1" WSL_DISTRO_NAME=TestDistro WT_EXE="$SB/fake-wt.exe" bash "$ST" --dry-run --repo "$ROOT" --seat ZzSeat --prefix ZzSib --siblings 1 "${@:2}" 2>&1; }
+st() { env -i HOME="$SB/home" PATH="$1" WSL_DISTRO_NAME=TestDistro WT_EXE="$SB/fake-wt.exe" bash "$ST" --dry-run --repo "$NSR" --seat ZzSeat --prefix ZzSib --siblings 1 "${@:2}" 2>&1; }
 out="$(st "$WITHTMUX")"; has "start-team auto on WSL+tmux: tmux-detached" "tmux-detached" "$out"; has "start-team prints the attach command" "tmux attach -t" "$out"
 out="$(st "$WITHTMUX" --terminal wsl-wt)"; has "--terminal wsl-wt still opens tabs" "wsl-wt" "$out"
 [ -s "$SB/tmux.log" ] && bad "a dry run called tmux: $(cat "$SB/tmux.log")" || ok
+# A repo path with a space on the wsl-wt backend is refused by design: exit 64 and the path is named.
+SPR="$SB/a b repo"; mkdir -p "$SPR"
+out="$(env -i HOME="$SB/home" PATH="$WITHTMUX" WSL_DISTRO_NAME=TestDistro WT_EXE="$SB/fake-wt.exe" bash "$ST" --dry-run --repo "$SPR" --terminal wsl-wt --seat ZzSeat --prefix ZzSib --siblings 1 2>&1; echo "rc=$?")"
+has "wsl-wt refuses a repo path with a space: exit 64" "rc=64" "$out"; has "wsl-wt refuses a repo path with a space: names the path" "$SPR" "$out"
 echo "wsl-tmux-default: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
