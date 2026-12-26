@@ -240,7 +240,7 @@ wait "$p13" 2>/dev/null; eq "13: after resume the job finishes, exit 0" 0 "$?"
 
 # ── 14. HIGH-2: the pgid seam never reaches the job: a job that runs capped-run.sh itself leaves the runner's group alone ──
 newrt; rm -f "$TMP/outer.pid"
-setsid bash "$JR" --row r14 --timeout 20 -- bash -c 'echo $$ > '"$TMP"'/outer.pid; exec bash '"$ROOT"'/scripts/capped-run.sh -- sleep 4' > "$TMP/n14.out" 2>&1 &
+setsid bash "$JR" --row r14 --timeout 20 -- bash -c 'echo $$ > '"$TMP"'/outer.pid; exec bash '"$(printf %q "$ROOT")"'/scripts/capped-run.sh -- sleep 4' > "$TMP/n14.out" 2>&1 &
 BG+=($!); p14=$!; waitfor "$TMP/outer.pid" 5; sleep 0.6
 eq "14: the runner's group file still names the OUTER group" "$(cat "$TMP/outer.pid" 2>/dev/null)" "$(cat "$TMP"/rt/jobs/run/*/pgid 2>/dev/null | head -n1)"
 bash "$JR" --pause --row r14 >/dev/null 2>&1; sleep 0.5

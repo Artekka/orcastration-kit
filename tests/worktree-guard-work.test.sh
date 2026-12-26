@@ -93,9 +93,9 @@ case "$r" in *$'\177'*) bad "text: a raw DEL reached the output" ;; *) ok ;; esa
 #      kit's own copy by absolute path (derived from the hook's location); extract it from the text, run it, follow it.
 [ ! -e "$R/scripts/work-path.sh" ] && ok || bad "fixture: the project must not hold scripts/work-path.sh"
 r="$(guard "$R" "$R/src/a.ts")"
-hc="$(printf '%s' "$r" | python3 -c 'import re,sys; m=re.search(r"bash (/\S+) --make tree row <row> <session>", sys.stdin.read()); print(m.group(1) if m else "")')"
-eq "text: the helper is the kit's own copy, by absolute path" "$ROOT/scripts/work-path.sh" "$hc"
-out="$(cd "$R" && bash "$hc" --make tree row ROWX SESSX 2>&1)"; rc=$?
+hc="$(printf '%s' "$r" | python3 -c 'import re,sys; m=re.search(r"bash ((?:\\ |\S)+) --make tree row <row> <session>", sys.stdin.read()); print(m.group(1) if m else "")')"
+eq "text: the helper is the kit's own copy, by absolute path" "$(printf %q "$ROOT/scripts/work-path.sh")" "$hc"
+out="$(cd "$R" && eval "bash $hc --make tree row ROWX SESSX 2>&1")"; rc=$?
 eq "text: the printed command exits 0" 0 "$rc"; eq "text: it prints a path under the work root" "$W/trees/rows/ROWX/SESSX" "$out"
 git -C "$R" worktree add -q -b followed "$out" >/dev/null 2>&1 && ok || bad "text: git worktree add on the printed path failed"
 git -C "$R" worktree remove --force "$out" >/dev/null 2>&1; git -C "$R" branch -q -D followed >/dev/null 2>&1
@@ -121,9 +121,9 @@ both PASS   "key on: a new subfolder inside a folder that exists there" "$P/othe
 both PASS   "key on: override in the hook environment (file)" "$P/new9.txt" ALLOW_WORK_LAYOUT=1
 both PASS   "key on: override in the hook environment (folder)" "$P/newdir9/x.txt" ALLOW_WORK_LAYOUT=1
 r="$(guard "$R" "$P/newdir/x.txt")"; has "layout text: a new folder is named" "work_layout" "$r"
-hc="$(printf '%s' "$r" | python3 -c 'import re,sys; m=re.search(r"bash (/\S+) --make row <row>", sys.stdin.read()); print(m.group(1) if m else "")')"
-eq "layout text: the helper is the kit's own copy, by absolute path" "$ROOT/scripts/work-path.sh" "$hc"
-out="$(cd "$R" && bash "$hc" --make row ROWY 2>&1)"; rc=$?; eq "layout text: the printed command exits 0" 0 "$rc"; eq "layout text: it prints a path under the work root" "$W/rows/ROWY" "$out"
+hc="$(printf '%s' "$r" | python3 -c 'import re,sys; m=re.search(r"bash ((?:\\ |\S)+) --make row <row>", sys.stdin.read()); print(m.group(1) if m else "")')"
+eq "layout text: the helper is the kit's own copy, by absolute path" "$(printf %q "$ROOT/scripts/work-path.sh")" "$hc"
+out="$(cd "$R" && eval "bash $hc --make row ROWY 2>&1")"; rc=$?; eq "layout text: the printed command exits 0" 0 "$rc"; eq "layout text: it prints a path under the work root" "$W/rows/ROWY" "$out"
 for v in "work_layout: on" "# work_layout: enforced" "work_layout: advised"; do   # the HOOK itself, not only the lib function
   conf "worktrees: enforced" "$v"; both PASS "hook: key spelled [$v] is off" "$P/spell.txt"
 done
@@ -190,9 +190,9 @@ dgwant 0 "key on: a path only a substitution knows (fail open)" "$R" 'git worktr
 dgwant 0 "key on: not a worktree add"       "$R" "git worktree list"
 dgwant 0 "key on: not a repo (fail open)"   "$TMP" "git worktree add ../x"
 r="$(dg "$R" "git worktree add ../proj-s1 -b k5")"
-hc="$(printf '%s' "$r" | python3 -c 'import re,sys; m=re.search(r"bash (/\S+) --make tree row <row> <session>", sys.stdin.read()); print(m.group(1) if m else "")')"
-eq "layout refusal: the helper is the kit's own copy, by absolute path" "$ROOT/scripts/work-path.sh" "$hc"
-out="$(cd "$R" && bash "$hc" --make tree row ROWZ SESSZ 2>&1)"; rc=$?
+hc="$(printf '%s' "$r" | python3 -c 'import re,sys; m=re.search(r"bash ((?:\\ |\S)+) --make tree row <row> <session>", sys.stdin.read()); print(m.group(1) if m else "")')"
+eq "layout refusal: the helper is the kit's own copy, by absolute path" "$(printf %q "$ROOT/scripts/work-path.sh")" "$hc"
+out="$(cd "$R" && eval "bash $hc --make tree row ROWZ SESSZ 2>&1")"; rc=$?
 eq "layout refusal: the printed command exits 0 in a project without the script" 0 "$rc"; eq "layout refusal: it prints a path under the work root" "$W/trees/rows/ROWZ/SESSZ" "$out"
 has "layout refusal names the trees root" "$W/trees" "$r"
 r="$(dg "$R" "git worktree add $P/$(printf 'q\177r') -b k14")"

@@ -72,7 +72,7 @@ rematch "S4 no old process: live work none" '^live work +none$' "$OUT"
 sandbox; n=$(nameFor S5)
 printf self-recycle > "$SB/stub/mode.1"; printf term-trap > "$SB/stub/mode.2"
 # The harness redirects the LAST command of SELF_RECYCLE_CMD (here the sleep), so the recycle writes its own files.
-start_wrapper "$n" "SELF_RECYCLE_CMD=bash $RECYCLE --repo $SB/repo --terminal linux-xterm $n go --model haiku > $SB/stub/s5.out 2> $SB/stub/s5.err; sleep 3" \
+start_wrapper "$n" "SELF_RECYCLE_CMD=bash $(printf %q "$RECYCLE") --repo $SB/repo --terminal linux-xterm $n go --model haiku > $SB/stub/s5.out 2> $SB/stub/s5.err; sleep 3" \
   FAKE_TERM_MODE=forbid RECYCLE_DETACH_DELAY=1
 OLD="$(launch_pid 1)"
 wait_for "the seat's recycle call to print its log" file_has "$SB/stub/s5.out" 'log:'

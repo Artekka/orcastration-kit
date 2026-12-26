@@ -2,6 +2,15 @@
 
 Newest first.
 
+## Unreleased
+
+**The kit's suites run from a path that holds a space.** Tests only; no script, hook, version or manifest change.
+- **Fixed: nine suites no longer skip** (recycle-brief, recycle-host, recycle-input-box, session-cap, sibling-shell, recycle-inplace, recycle-safety, lean-launch, wsl-tmux-default): the whitespace skip guards are gone from `inplace-harness.sh`, `lean-launch` and `wsl-tmux-default`. A SKIP that exits 0 looked like a green run that tested nothing.
+- **Fixed: tests that built a command string with an unquoted kit path** (`recycle-inplace`, `recycle-safety`, `job-run` case 14) quote it with `printf %q`; `recycle-inplace` reads the wrapper's word by NUL split, not by splitting a space-joined command line.
+- **Fixed: tests that read a helper command the kit prints** (`work-makers` S2 and S4, `worktree-guard-work`) now expect the `printf %q` form (backslash before a space) that the kit prints, and run it with `eval`.
+- **Changed: the WSL cases of `lean-launch` and `wsl-tmux-default` take a repo folder from the suite's own sandbox.** The launcher refuses a repo path with a space on a WSL backend by design (wt.exe and conhost command lines); each suite now pins that refusal (exit 64, the path named).
+- **Added: `tests/space-path.test.sh`**, a pin that runs `work-makers` from a copy of the kit at a path with a space and asserts it ran (no SKIP) and passed.
+
 ## 0.25.23 - 2026-12-26
 
 **The second batch of lessons from a project's first weeks, as text.** No code changes.

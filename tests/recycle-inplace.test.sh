@@ -150,7 +150,7 @@ absent "R7b the terminal was never called" "$SB/TERM-WAS-CALLED"
 #     walk is deeper than the direct parent, and a direct-parent-only walk would report detach: no and let
 #     the in-place SIGTERM cut the script's own parent chain.
 sandbox; n=$(nameFor R8); control=$(nameFor R8c)
-RUNIN="bash $RECYCLE --repo $SB/repo --terminal linux-xterm --dry-run"
+RUNIN="bash $(printf %q "$RECYCLE") --repo $SB/repo --terminal linux-xterm --dry-run"
 stand_in_wrapper "$n" "$n" "$RUNIN $n > $SB/inside.out 2> $SB/inside.err
 exec sleep 120" "${FORBID[@]}"
 wait_for "recycle output from inside the old claude" grep -q '^mode:' "$SB/inside.out"
@@ -176,7 +176,7 @@ eq "R4 exit 0" 0 "$RC"; has "R4 new-tab" "mode: new-tab" "$OUT"
 tab="$(grep sibling-shell.sh "$SB/fake-term.args")"
 has "R4 the tab command runs the wrapper with the explicit model" "$n --model sonnet\\[1m\\] --effort low" "$tab"
 eq "R4 the wrapper started claude with that argv" "--name|$n|--model|sonnet[1m]|--effort|low|$ORIENT --brief X|" "$(argv_of 1)"
-eq "R4 ...as a child of a sibling-shell.sh process" "sibling-shell.sh" "$(basename "$(cmdline "$(launch_ppid 1)" | awk '{print $2}')")"
+eq "R4 ...as a child of a sibling-shell.sh process" "sibling-shell.sh" "$(basename "$(tr '\0' '\n' < "/proc/$(launch_ppid 1)/cmdline" | sed -n 2p)")"
 
 # R9. Every tab command runs the wrapper, on every backend that can run it; bare claude elsewhere.
 sandbox; n=$(nameFor R9)
@@ -223,7 +223,7 @@ done
 kill -KILL "$LP" 2>/dev/null
 # the ancestor guard on the ps path
 sandbox; n=$(nameFor RAe)
-stand_in_wrapper "$n" "$n" "bash $RECYCLE --repo $SB/repo --terminal linux-xterm --dry-run $n > $SB/inside.out 2> $SB/inside.err
+stand_in_wrapper "$n" "$n" "bash $(printf %q "$RECYCLE") --repo $SB/repo --terminal linux-xterm --dry-run $n > $SB/inside.out 2> $SB/inside.err
 exec sleep 120" "${FORBID[@]}" LAUNCH_NO_PROC=1
 wait_for "recycle output from inside (ps path)" grep -q '^mode:' "$SB/inside.out"
 rematch "R10 [ps] ancestor guard: detach, in-place" '^detach: yes$' "$(cat "$SB/inside.out")"
@@ -251,7 +251,7 @@ file_has() { grep -Eq -- "$2" "$1" 2>/dev/null; }
 sandbox; n=$(nameFor R11)
 acct="$SB/home/.claude-acct4"; mkdir -p "$acct"; echo '{}' > "$acct/.credentials.json"
 printf self-recycle > "$SB/stub/mode.1"; printf term-trap > "$SB/stub/mode.2"
-start_wrapper "$n" "SELF_RECYCLE_CMD=bash $RECYCLE --repo $SB/repo --terminal linux-xterm $n go --model haiku" \
+start_wrapper "$n" "SELF_RECYCLE_CMD=bash $(printf %q "$RECYCLE") --repo $SB/repo --terminal linux-xterm $n go --model haiku" \
   FAKE_TERM_MODE=forbid RECYCLE_DETACH_DELAY=4 CLAUDE_CONFIG_DIR="$acct"
 W11=$WPID; OLD="$(launch_pid 1)"
 wait_for "the seat's recycle call to return" file_has "$SB/stub/self.out" 'log:'
@@ -312,7 +312,7 @@ rematch "R12 the copy's summary says new-tab" 'mode: new-tab' "$(cat "$logp")"
 sandbox; n=$(nameFor R13)
 printf '%s\n' '#!/usr/bin/env bash' '[ "${1:-}" != -f ] || shift' '"$@" &' 'sleep 1.5' > "$SB/bin/setsid"; chmod +x "$SB/bin/setsid"
 printf self-recycle > "$SB/stub/mode.1"; printf term-trap > "$SB/stub/mode.2"
-start_wrapper "$n" "SELF_RECYCLE_CMD=bash $RECYCLE --repo $SB/repo --terminal linux-xterm $n go --model haiku" \
+start_wrapper "$n" "SELF_RECYCLE_CMD=bash $(printf %q "$RECYCLE") --repo $SB/repo --terminal linux-xterm $n go --model haiku" \
   FAKE_TERM_MODE=forbid RECYCLE_DETACH_DELAY=0
 W13=$WPID
 wait_for "the fresh claude" launches_ge 2

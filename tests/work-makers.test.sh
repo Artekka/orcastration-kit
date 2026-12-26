@@ -227,14 +227,14 @@ smrun() {  # <script> <repo> -> RC ERR (the run is refused in the shared checkou
 OLDTXT='Run it in its own merge worktree: git worktree add --detach <path> origin/main (then cd there and install)'
 proj sA; smrun "$SM" "$TMP/sA"; eq "S1 key off: refused (exit)" 1 "$RC"; has "S1 key off: today's text, byte for byte" "$OLDTXT" "$ERR"; hasnt "S1 key off: no helper named" "work-path.sh" "$ERR"
 proj sB "work_layout: enforced"; smrun "$SM" "$TMP/sB"
-eq "S2 key on: refused (exit)" 1 "$RC"; has "S2 key on: names the sibling helper by absolute path" "$ROOT/scripts/work-path.sh" "$ERR"
+eq "S2 key on: refused (exit)" 1 "$RC"; has "S2 key on: names the sibling helper by absolute path" "$(printf '%q' "$ROOT/scripts/work-path.sh")" "$ERR"
 has "S2 key on: the make form for a tree" "--make tree row" "$ERR"; hasnt "S2 key on: no typed place" "~/projects" "$ERR"; hasnt "S2 key on: no bare scripts/work-path.sh" " scripts/work-path.sh" "$ERR"
 mkdir -p "$TMP/smcopy"; cp "$ROOT"/scripts/* "$TMP/smcopy/" 2>/dev/null; rm -f "$TMP/smcopy/work-path.sh" "$TMP/smcopy/lib-work.sh"
 smrun "$TMP/smcopy/seat-merge.sh" "$TMP/sB"
 eq "S3 key on, helper not copied: refused (exit)" 1 "$RC"; has "S3 key on, helper not copied: today's text" "$OLDTXT" "$ERR"
 # the helper command printed in S2 RUNS from the shared checkout of a project that holds no copy
 cmd="$(printf '%s' "$ERR" | head -c0)"
-smrun "$SM" "$TMP/sB"; wpcmd="$(printf '%s\n' "$ERR" | grep -o "bash [^ ]*work-path.sh[^)]*" | head -n1)"
+smrun "$SM" "$TMP/sB"; wpcmd="$(printf '%s\n' "$ERR" | grep -oE "bash (\\\\ |[^ ])*work-path\.sh[^)]*" | head -n1)"
 [ -n "$wpcmd" ] && ok || bad "S4 no runnable helper command in the text: $ERR"
 rows="$(cd "$TMP/sB" && eval "$(printf '%s' "$wpcmd" | sed 's/<row>/S9-1/')" 2>&1)"; rrc=$?
 eq "S4 the printed command exits 0" 0 "$rrc"; has "S4 it prints a path under the work root" "$(cd "$TMP/sB" && pwd -P)/.work/trees/rows/S9-1/" "$rows"

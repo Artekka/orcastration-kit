@@ -7,11 +7,10 @@
 set -u
 unset TMUX TMUX_PANE   # never reach the caller's real tmux: a suite run in a pane once renamed real windows (tests/no-real-tmux.test.sh)
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; RS="$ROOT/scripts/recycle-sibling.sh"; ST="$ROOT/scripts/start-team.sh"
-# A kit path with whitespace: the WSL launcher refuses such repo paths by design (wt.exe/conhost command lines),
-# and these suites pass the kit's own path through those command lines, so they would FAIL for that reason
-# alone. Say so and skip instead; run them from a checkout whose path has no spaces.
-case "$ROOT" in *[[:space:]]*) echo "lean-launch: SKIP (the kit's path has a space: $ROOT; launch command lines refuse it by design. Run from a path without spaces)"; exit 0 ;; esac
 TMP="$(mktemp -d)"; pids=""
+# The WSL backends refuse a repo path with a space (pinned below), so the wsl-* cases take a repo folder from the suite's own sandbox.
+NSR="$TMP/repo"; mkdir -p "$NSR"
+rp() { case "$1" in wsl-*) printf '%s' "$NSR" ;; *) printf '%s' "$ROOT" ;; esac; }
 trap 'for p in $pids; do kill "$p" 2>/dev/null; done; rm -rf "$TMP"' EXIT
 pass=0; fail=0
 has() {  # <label> <want substring> <got>
@@ -50,7 +49,7 @@ SELF="${LEAN_LAUNCH_SELF:-$0}"
 bypass="$(grep -nE 'bash "\$(RS|ST|tool)"' "$SELF" | grep -v 'lrun bash' | grep -vE '^[0-9]+:[[:space:]]*#' || true)"
 if [ -z "$bypass" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL R0 census: call sites that bypass lrun: $bypass"; fi
 # (b) a forced wsl-wt dry run resolves to the sandbox's fake wt.exe and distro, and names no Windows path
-wt_out="$(lrun bash "$RS" --dry-run --terminal wsl-wt --repo "$ROOT" ZzNone 2>&1)"
+wt_out="$(lrun bash "$RS" --dry-run --terminal wsl-wt --repo "$NSR" ZzNone 2>&1)"
 has "R0 wsl-wt dry run: the wt.exe is the sandbox's fake file" "wt.exe     $FAKE_WT" "$wt_out"
 has "R0 wsl-wt dry run: the sandbox distro" "distro     TestDistro" "$wt_out"
 hasnt "R0 wsl-wt dry run: no real Windows path (/mnt/c)" "/mnt/c/" "$wt_out"
@@ -76,10 +75,16 @@ has "--flag=value form" '--model claude-sonnet-5-5 --effort max' "$out"
 out="$(rs --mode auto --model 'sonnet[1m]' ZzNone)"
 has "mode flag and model flag coexist" '--permission-mode auto --model sonnet\[1m\]' "$out"
 
+# A repo path with a space on a WSL backend is refused by design (wt.exe/conhost command lines): exit 64 and the path is named.
+SPR="$TMP/a b repo"; mkdir -p "$SPR"
+out="$(lrun bash "$RS" --dry-run --terminal wsl-wt --repo "$SPR" ZzNone 2>&1; echo "rc=$?")"
+has "wsl-wt refuses a repo path with a space: exit 64" "rc=64" "$out"
+has "wsl-wt refuses a repo path with a space: names the path" "$SPR" "$out"
+
 # A lean-start prompt (`orient --brief <ROW>`) passes launch validation on a POSIX and a WSL backend
 # and reaches the command intact.
 for b in manual wsl-wt; do
-  out="$(lrun bash "$RS" --dry-run --terminal "$b" --repo "$ROOT" --model 'sonnet[1m]' ZzNone "/orcastration-kit:orient --brief ROW-12" 2>&1; echo "rc=$?")"
+  out="$(lrun bash "$RS" --dry-run --terminal "$b" --repo "$(rp "$b")" --model 'sonnet[1m]' ZzNone "/orcastration-kit:orient --brief ROW-12" 2>&1; echo "rc=$?")"
   has "brief prompt accepted on $b" "orient\\ --brief\\ ROW-12" "$out"
   has "brief prompt exits 0 on $b" "rc=0" "$out"
 done
@@ -131,8 +136,8 @@ count "start-team default: 3 windows carry the default model" 3 '--model opus\[1
 backends="tmux tmux-detached wsl-wt wsl-conhost macos-iterm macos-terminal gitbash-cmd linux-gnome-terminal linux-konsole linux-xfce4-terminal linux-kitty linux-alacritty linux-wezterm linux-foot linux-xterm linux-x-terminal-emulator"
 for b in $backends; do
   for tool in rs st; do
-    if [ "$tool" = rs ]; then out="$(lrun bash "$RS" --dry-run --terminal "$b" --repo "$ROOT" --model 'sonnet[1m]' --effort high ZzNone 2>&1)"
-    else out="$(lrun bash "$ST" --dry-run --terminal "$b" --repo "$ROOT" --seat ZzSeat --prefix ZzSib --siblings 1 --model 'sonnet[1m]' --effort high 2>&1)"; fi
+    if [ "$tool" = rs ]; then out="$(lrun bash "$RS" --dry-run --terminal "$b" --repo "$(rp "$b")" --model 'sonnet[1m]' --effort high ZzNone 2>&1)"
+    else out="$(lrun bash "$ST" --dry-run --terminal "$b" --repo "$(rp "$b")" --seat ZzSeat --prefix ZzSib --siblings 1 --model 'sonnet[1m]' --effort high 2>&1)"; fi
     case "$out" in
       *'--model sonnet\[1m\] --effort high'*|*'--model sonnet[1m] --effort high'*) pass=$((pass+1)) ;;  # posix-quoted | cmd.exe (unquoted)
       *) fail=$((fail+1)); echo "FAIL backend $b ($tool): model/effort missing from the launch command: $out" ;;
