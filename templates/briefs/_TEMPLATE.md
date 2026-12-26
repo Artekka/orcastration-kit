@@ -20,7 +20,10 @@
 One paragraph: what is wrong or missing, for whom, and what "done" looks like. State the ruling it
 rests on (the human or the seat, with the date). A brief that retells a question card quotes the card's literal words with its id, never a paraphrase.
 
-A find keeps its qualifier through every hand-over (made case or shipped case, check or product, who can meet it); a list line without one says "reach not known". A measure of a new thing plays today's shipped state as an arm of its own and names its command ("the arm as shipped today"). A brief with two parts for two models has the launch line name the part.
+A find keeps its qualifier through every hand-over (made case or shipped case, check or product, who can meet it).
+A list line without a qualifier says "reach not known".
+A measure of a new thing plays today's shipped state as an arm of its own and names its command ("the arm as shipped today").
+A brief with two parts for two models has the launch line name the part.
 
 ## Acceptance (numbered, each checkable)
 
@@ -37,7 +40,9 @@ Files the row may touch (globs ok). Everything else is out of fence: stop and me
 - `path/to/file:123` — what lives there and why it matters
 - …
 
-Every fact stated here names the grep or command that showed it; a count carries its source. A value the brief says something has today is looked up first, and the brief names where. A brief that names a memory by its slug says which machine holds it.
+Every fact stated here names the grep or command that showed it; a count carries its source.
+A value the brief says something has today is looked up first, and the brief names where.
+A brief that names a memory by its slug says which machine holds it.
 
 ## Data and size
 

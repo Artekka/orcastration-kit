@@ -62,7 +62,9 @@ B=<base>      C=<commit> bash "$H/cptrial.sh"    # a CHERRY-PICK-ONLY rider: one
 
 **A rider that waits for a human pick goes last in the landing order, and is added by a trial commit on the tip already played**, never by trialing the whole chain again.
 
-**Ask each rider for the rows inside it** with `git log --first-parent <main>..<rider>`: a rider that carries an unmerged row cuts the train on that row too. Run the project's merge-message checks on the trial tip, with a drafted message, before the rulings.
+**Ask each rider for the rows inside it** with `git log --first-parent <main>..<rider>`: a rider that carries an unmerged row cuts the train on that row too.
+
+Run the project's merge-message checks on the trial tip, with a drafted message, before the rulings.
 
 ## 2. Predict the deltas before reading any gate
 - Count test declarations per changed test file, train side vs rider side (`git show <sha>:<file> | grep -cE '<your framework's test-declaration regex>'`), and assign each file to its gate stage. Files ±1 from `git diff --name-status` (a rename is net 0 files; a modified file adds tests, not files).
