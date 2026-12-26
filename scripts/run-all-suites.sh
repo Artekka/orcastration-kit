@@ -105,11 +105,12 @@ run_entry() {
   done
   wait "$cur"; rc=$?
   cur=""; n_run=$((n_run+1))
-  say "$name rc=$rc $((SECONDS - start))s"
-  if [ "$rc" -ne 0 ]; then reds+=("$name")
+  if [ "$rc" -ne 0 ]; then say "$name rc=$rc $((SECONDS - start))s"; reds+=("$name")
   elif grep -qF -- 'command not found' "$log" 2>/dev/null; then
-    # a helper the suite never defined prints this and counts nothing, so its checks never ran and the suite still ends green (a vacuous green)
-    say "$name RED: its log holds 'command not found' (a helper the suite never defined counts nothing, so a check never ran): $log"; reds+=("$name")
+    # a helper the suite never defined prints this and counts nothing, so its checks never ran and the suite still ends green (a vacuous green):
+    # the suite's own summary line says RED, so a reader of the summary alone never sees a plain "rc=0" for it
+    say "$name rc=$rc $((SECONDS - start))s RED: its log holds 'command not found' (a helper the suite never defined counts nothing, so a check never ran): $log"; reds+=("$name")
+  else say "$name rc=$rc $((SECONDS - start))s"
   fi
 }
 

@@ -118,7 +118,8 @@ case "$m1" in ''|none) bad "7 the suite saw no KIT_SUITE_RUN" ;; *) ok ;; esac; 
 suite c 'hasnt "x" "y"; echo "ran-c"; exit 0'
 run "$SB/l12" PATH="$SB/bin:$PATH"
 eq "8 exit 1" 1 "$RC"; eq "8 last line names the vacuous suite" "SUITES RED 1 of 4: c.test.sh" "$(last)"
-has "8 says why" "c.test.sh RED: its log holds 'command not found'" "$OUT"; has "8 its rc line still says rc=0" "c.test.sh rc=0" "$OUT"
+has "8 says why" "RED: its log holds 'command not found'" "$OUT"; has "8 the suite's own summary line says RED (rc=0, then RED on the same line)" "c.test.sh rc=0 " "$OUT"
+case "$(grep '^c.test.sh rc=' "$SB/l12/summary.txt")" in *" RED: "*) ok ;; *) bad "8 the summary line of c.test.sh does not say RED: $(cat "$SB/l12/summary.txt")" ;; esac
 suite c 'hasnt "x" "y"; exit 1'
 run "$SB/l13" PATH="$SB/bin:$PATH"; eq "8 a red suite with the same text is counted once" "SUITES RED 1 of 4: c.test.sh" "$(last)"
 suite c 'echo "ran-c"; exit 0'
