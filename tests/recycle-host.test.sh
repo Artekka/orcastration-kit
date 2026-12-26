@@ -137,4 +137,15 @@ eq "max_sessions 1 with 50 sessions: exit 0" 0 "$RC"
 has "max_sessions: one line says load decides now" "max_sessions is no longer a cap" "$ERR"
 hasnt "max_sessions: no cap warning" "passes max_sessions" "$ERR"
 
+# ---- the far command starts IN the project folder: the far script finds its repo from its working directory (launch_repo), and
+#      --repo is not forwarded, so a login shell that starts in $HOME ended with "no repo dir". The stand-in ssh runs the command
+#      the way the far login shell would (cwd = an unrelated folder, HOME = the far home); the far script is a stub that prints
+#      where it ran.
+mkdir -p "$SB/farhome/proj/scripts" "$SB/elsewhere"
+printf '#!/usr/bin/env bash\necho "FARPWD=$PWD"\n' > "$SB/farhome/proj/scripts/recycle-sibling.sh"
+printf '#!/usr/bin/env bash\ncd "$SB_ELSEWHERE" && HOME="$SB_FARHOME" exec bash -c "${@: -1}"\n' > "$SB/w/run-ssh"
+chmod +x "$SB/w/run-ssh"
+reset; recycle "${W[@]}" "RECYCLE_SSH=$SB/w/run-ssh" "SB_ELSEWHERE=$SB/elsewhere" "SB_FARHOME=$SB/farhome" -- --host u@box "$n"
+has "far command: the far script ran in the project folder" "FARPWD=$SB/farhome/proj" "$OUT"
+
 finish

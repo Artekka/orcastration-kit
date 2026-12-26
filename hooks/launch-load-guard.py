@@ -200,6 +200,9 @@ def main():
             print("launch-load-guard: REFUSED: %s. Leave out --here / --host and the launcher picks the less busy machine, "
                   "or state why it must run there: WHERE_REASON=\"<why>\" bash scripts/recycle-sibling.sh ..." % first,
                   file=sys.stderr)
+            if machine == "here" and runs_here(name):
+                print("launch-load-guard: %s runs on this machine: leave out --here and the recycle replaces it where it "
+                      "runs (a recycle of a running name adds no session, so the load does not matter)." % name, file=sys.stderr)
             return 2
         print("launch-load-guard: no verdict (where-to-run.sh exit %s); the launch is allowed" % rc, file=sys.stderr)
     return 0
