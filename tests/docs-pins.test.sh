@@ -355,5 +355,9 @@ nopin "lessons 68: no 'real one'" docs/LESSONS.md "the pace of the real one"
 pin "falsify: a build that did not start is named once (VOID)" skills/falsify/SKILL.md "A mutant that did not start (a parse, a missing harness) prints NOT STARTED"
 nopin "falsify: 'a build' is not in the NOT STARTED list" skills/falsify/SKILL.md "did not start (a build, a parse"
 
+pin "job-run: the reader skill names all four helpers (capped-run)" skills/orient-read/SKILL.md "capped-run.sh"
+pin "job-run: the reader skill names all four helpers (lib-load-check)" skills/orient-read/SKILL.md "lib-load-check.sh"
+pin "job-run: the reader skill names all four helpers (lib-kit-home)" skills/orient-read/SKILL.md "lib-kit-home.sh"
+pin "job-run: the reader skill names all four helpers (lib-mono-clock)" skills/orient-read/SKILL.md "lib-mono-clock.sh"
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

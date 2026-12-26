@@ -92,7 +92,7 @@ grep -q 'launched_window.py ctx_marks.py' "$ROOT/skills/kit-init/SKILL.md" && ok
 bash "$BS" "$TMP/dry3" --dry-run 2>&1 | grep -q '^\[bootstrap\] CREATE scripts/pending-work.sh' && ok || bad "dry-run did not list pending-work.sh"
 grep -q 'quiet-mode.sh .*pending-work.sh' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not install pending-work.sh"
 grep -q 'chmod +x .*scripts/pending-work.sh' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not chmod pending-work.sh"
-# job-run.sh and what it sources/runs (capped-run.sh, lib-load-check.sh) are installed and executable by both paths: the reader skill names
+# job-run.sh and what it sources/runs (capped-run.sh, lib-load-check.sh, lib-kit-home.sh, lib-mono-clock.sh; the last two were already in the lists) are installed and executable by both paths: the reader skill names
 # `bash scripts/job-run.sh`, so a bootstrapped project must have it
 for f in job-run.sh capped-run.sh lib-load-check.sh; do
   [ -f "$P/scripts/$f" ] && ok || bad "bootstrap did not install scripts/$f"

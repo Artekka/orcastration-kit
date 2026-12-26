@@ -50,13 +50,29 @@ otext="$(git show "origin/$ob:$orch" 2>/dev/null || cat "$orch" 2>/dev/null)"
 chk="$(printf '%s\n' "$otext" | sed -nE 's/^receipt check:[[:space:]]*//p' | head -1 | sed -E 's/ {2,}#.*//; s/[[:space:]]+$//; s/^`//; s/`$//')"
 gate=()
 if [ -n "$chk" ]; then
-  cout="$(bash -c "$chk \"\$@\"" receipt "$sha" "$branch" 2>&1)"; crc=$?
+  # a time limit (READ_HANDOFF_CHECK_TIMEOUT_S, default 120 s): timeout signals the check's whole process group; 124 = the limit was hit
+  climit="${READ_HANDOFF_CHECK_TIMEOUT_S:-120}"
+  cout="$(timeout "$climit" bash -c "$chk \"\$@\"" receipt "$sha" "$branch" 2>&1)"; crc=$?
+  [ "$crc" -ne 124 ] || refuse gate "the project's receipt check ($chk) ran past its time limit of $climit s" 66
   [ "$crc" -eq 0 ] || refuse gate "the project's receipt check ($chk) failed at $s10 (exit $crc): $(printf '%s' "$cout" | head -3 | tr '\n' ' ')" 66
   gate+=("receipt check passed")
 fi
 if [ "$logset" -eq 1 ]; then
   { [ -f "$log" ] && [ -r "$log" ]; } || refuse gate "cannot read the gate log $log" 66
-  grep -qiF -- "$s12" "$log" || refuse gate "the gate log $log does not name the sha $s12" 66
+  # The throttle's log: a first line "SHA <sha>" and a last line "exit <rc>". With a SHA line, ITS sha must be the tip (a mention elsewhere
+  # does not count). With no SHA line the full 40-character sha must appear (a prefix does not).
+  logsha="$(LC_ALL=C sed -nE 's/^SHA[[:space:]]+([0-9A-Fa-f]+).*/\1/p' "$log" | head -1 | tr 'A-F' 'a-f')"
+  if [ -n "$logsha" ]; then
+    [ "$logsha" = "$sha" ] || refuse gate "the gate log's SHA line names $logsha, not the tip $sha" 66
+  else
+    grep -qiF -- "$sha" "$log" || refuse gate "the gate log $log has no SHA line and does not name the full sha $sha" 66
+  fi
+  lastline="$(LC_ALL=C grep -v '^[[:space:]]*$' "$log" | tail -1)"
+  if [[ "$lastline" =~ ^exit[[:space:]]+([0-9]+)[[:space:]]*$ ]] && [ "${BASH_REMATCH[1]}" -ne 0 ]; then
+    refuse gate "the gate log ends with exit ${BASH_REMATCH[1]}" 66
+  fi
+  LC_ALL=C grep -qE '^[^A-Za-z0-9]*(VOID|REFUSED)' "$log" && refuse gate "the gate log holds a VOID or REFUSED line" 66
+  LC_ALL=C grep -qiE 'Test Files +[1-9][0-9]* +failed' "$log" && refuse gate "the gate log holds a red line (Test Files failed)" 66
   if LC_ALL=C grep -qiE '^[^A-Za-z0-9]*((GATE|PRECHECK) +RED|Tests?:? +[0-9,]+ +failed)' "$log"; then
     refuse gate "the gate log $log holds a red line" 66
   fi
