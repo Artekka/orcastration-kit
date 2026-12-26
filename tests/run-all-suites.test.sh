@@ -87,12 +87,20 @@ if [ -r /proc/self/environ ]; then
   env -u KIT_SUITE_RUN setsid sleep 302 </dev/null >/dev/null 2>&1 & OTHER=$!; PIDS+=("$OTHER")
   rm -f "$SB/hold"/*
   run "$SB/l8" PATH="$SB/bin:$PATH" HOLD_DIR="$SB/hold"
-  eq "6 exit 1" 1 "$RC"; eq "6 last line: the leftover check is red" "SUITES RED 1 of 4: leftover-processes" "$(last)"
+  eq "6 exit 1" 1 "$RC"; eq "6 last line: the leftover check is red, and counts as an entry (k never above n)" "SUITES RED 1 of 5: leftover-processes" "$(last)"
   LP="$(cat "$SB/hold/left.pid" 2>/dev/null)"; [ -n "$LP" ] && ok || bad "6 the suite never wrote its leftover pid"
   has "6 the leftover is listed by pid" "leftover pid $LP" "$OUT"; has "6 ...with its command line" "sleep 301" "$OUT"; has "6 ...and its age" " age " "$OUT"
   hasnt "6 a process without the marker is not listed" "sleep 302" "$OUT"; hasnt "6 the wrapper does not list itself" "run-all-suites.sh" "$(printf '%s\n' "$OUT" | grep '^leftover pid')"
   kill -0 "$LP" 2>/dev/null && ok || bad "6 the wrapper killed the leftover"
   kill "$LP" 2>/dev/null
+  kill "$LP" 2>/dev/null
+  # a red suite AND a leftover: two reds of five entries, never "2 of 4"
+  suite b 'echo "FAIL inside b"; exit 1'
+  suite c 'setsid sleep 303 </dev/null >/dev/null 2>&1 & echo $! > "$HOLD_DIR/left.pid"; exit 0'
+  rm -f "$SB/hold"/*; run "$SB/l8b" PATH="$SB/bin:$PATH" HOLD_DIR="$SB/hold"
+  eq "6 a red suite and a leftover: k of n with k never above n" "SUITES RED 2 of 5: b.test.sh, leftover-processes" "$(last)"
+  kill "$(cat "$SB/hold/left.pid" 2>/dev/null)" 2>/dev/null
+  suite b 'echo "ran-b"; exit 0'
   suite c 'echo "ran-c"; exit 0'
   # a clean run lists nothing
   run "$SB/l9" PATH="$SB/bin:$PATH"; eq "6 a clean run: green" "ALL SUITES GREEN 4 of 4" "$(last)"; hasnt "6 a clean run: no leftover line" "leftover pid" "$OUT"

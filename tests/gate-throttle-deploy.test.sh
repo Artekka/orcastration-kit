@@ -63,7 +63,7 @@ normal() {  # <name> [env...]
 }
 # a priority gate (cwd on the priority list) holding the priority slot ~60 s; sets PT and PS
 prio() {  # [env...]
-  (cd "$TMP/rel" && exec env "$@" bash "$GT" bash -c "sleep 60 & echo \$! > '$TMP/prio.pid'; wait" 2>>"$TMP/err") & PT=$!; PIDS+=($PT)
+  (cd "$TMP/rel" && exec env "$@" bash "$GT" bash -c "sleep ${PRIO_PAYLOAD_S:-60} & echo \$! > '$TMP/prio.pid'; wait" 2>>"$TMP/err") & PT=$!; PIDS+=($PT)
   until_ 10 fileset "$TMP/prio.pid" || bad "priority gate never started"
   PS="$(cat "$TMP/prio.pid" 2>/dev/null)"; STRAYS+=("$PS")
 }
@@ -143,7 +143,7 @@ eq "and the mask is back" "$before" "$(mask "$NS")"
 # Mutant: drop the `[ -d "$dm_dir" ] || exit 0` line at the top of the monitor loop. The case waits for the EVENT (the monitor is gone). The wait is long (120 s):
 # a monitor mid-sweep on a busy host finishes its pass before it looks at the folder again (one full run saw 30 s too few).
 gone_pid() { local s; s="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')"; [ -z "$s" ] || [ "${s#Z}" != "$s" ]; }
-reset; prio; until_ 10 fileset "$ACTIVE"
+reset; PRIO_PAYLOAD_S=600 prio; until_ 10 fileset "$ACTIVE"   # a payload far longer than the wait: only the monitor's own exit can end it inside the wait
 mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; STRAYS+=("$mon")
 [ -n "$mon" ] && ! gone_pid "$mon" && ok || bad "6a premise: the monitor is not running (monitor='$mon')"
 rm -rf "$RT/deploy-mode"
@@ -154,9 +154,9 @@ kill -TERM "$PS" 2>/dev/null
 # ── 6a2. a TERM inside the gate's exit path must not skip the monitor's stop ──
 # dm_leave clears dm_owner first; a TERM that lands right after (the trap runs between two commands) ran on_exit a second time, which
 # returned at once and left the monitor to end by itself one poll later (seen 2 in 140 random-timed runs). KIT_DM_LEAVE_FILE is created and
-# KIT_DM_PAUSE_LEAVE holds the gate in that window so the case hits it every time. The poll is 30 s: only the monitor's STOP, not its own
-# dead-owner check, can end it within the 15 s the case allows. Mutant: put `dm_owner=0` before the monitor stop again (a return when it is 0).
-reset; prio KIT_DM_LEAVE_FILE="$TMP/leave.in" KIT_DM_PAUSE_LEAVE=3 KIT_DEPLOY_POLL=30; until_ 10 fileset "$ACTIVE"
+# KIT_DM_PAUSE_LEAVE holds the gate in that window so the case hits it every time. The poll is 600 s, far longer than the 60 s wait: only the monitor's STOP,
+# not its own dead-owner check, can end it inside the wait. Mutant: put `dm_owner=0` before the monitor stop again (a return when it is 0).
+reset; prio KIT_DM_LEAVE_FILE="$TMP/leave.in" KIT_DM_PAUSE_LEAVE=3 KIT_DEPLOY_POLL=600; until_ 10 fileset "$ACTIVE"
 mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; STRAYS+=("$mon")
 kill -TERM "$PS" 2>/dev/null   # the payload ends: the gate leaves normally and enters dm_leave
 until_ 10 exists "$TMP/leave.in" || bad "6a2 premise: the gate never reached the pause inside dm_leave"

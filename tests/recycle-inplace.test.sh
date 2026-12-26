@@ -4,6 +4,9 @@
 # `claude` is a stub on PATH and the terminal is a stand-in `xterm` (tests/inplace-harness.sh).
 unset TMUX TMUX_PANE   # never reach the caller's real tmux: a suite run in a pane once renamed real windows (tests/no-real-tmux.test.sh)
 SUITE=recycle-inplace
+# One `sleep 120` whose parent is this test shell is still left by some case and is not located yet: until it is, the harness sweeps the
+# marked processes BEFORE its straggler pin, so the pin cannot fail in this suite (it can in the other harness suites).
+STRAGGLER_SWEEP_FIRST=1
 . "$(dirname "$0")/inplace-harness.sh"
 FORBID=(FAKE_TERM_MODE=forbid)          # a terminal that must never run: it leaves a marker if called
 ORIENT="/orcastration-kit:orient"
@@ -149,7 +152,7 @@ absent "R7b the terminal was never called" "$SB/TERM-WAS-CALLED"
 sandbox; n=$(nameFor R8); control=$(nameFor R8c)
 RUNIN="bash $RECYCLE --repo $SB/repo --terminal linux-xterm --dry-run"
 stand_in_wrapper "$n" "$n" "$RUNIN $n > $SB/inside.out 2> $SB/inside.err
-sleep 120" "${FORBID[@]}"
+exec sleep 120" "${FORBID[@]}"
 wait_for "recycle output from inside the old claude" grep -q '^mode:' "$SB/inside.out"
 rematch "R8 from inside: in-place" '^mode: in-place$' "$(cat "$SB/inside.out")"
 rematch "R8 from inside: detach" '^detach: yes$' "$(cat "$SB/inside.out")"
@@ -160,7 +163,7 @@ rematch "R8 control from outside: in-place" '^mode: in-place$' "$OUT"; renomatch
 rematch "R8 control from outside: no detach" '^detach: no$' "$OUT"
 sandbox; n=$(nameFor R8d)
 stand_in_wrapper "$n" "$n" "bash -c \"$RUNIN $n > $SB/d2.out 2> $SB/d2.err; true\"
-sleep 120" "${FORBID[@]}"
+exec sleep 120" "${FORBID[@]}"
 wait_for "recycle output from two shells below the old claude" grep -q '^mode:' "$SB/d2.out"
 rematch "R8d depth 2: in-place" '^mode: in-place$' "$(cat "$SB/d2.out")"; rematch "R8d depth 2: detach" '^detach: yes$' "$(cat "$SB/d2.out")"
 rematch "R8d says why" 'ancestor' "$(cat "$SB/d2.err")"
@@ -221,7 +224,7 @@ kill -KILL "$LP" 2>/dev/null
 # the ancestor guard on the ps path
 sandbox; n=$(nameFor RAe)
 stand_in_wrapper "$n" "$n" "bash $RECYCLE --repo $SB/repo --terminal linux-xterm --dry-run $n > $SB/inside.out 2> $SB/inside.err
-sleep 120" "${FORBID[@]}" LAUNCH_NO_PROC=1
+exec sleep 120" "${FORBID[@]}" LAUNCH_NO_PROC=1
 wait_for "recycle output from inside (ps path)" grep -q '^mode:' "$SB/inside.out"
 rematch "R10 [ps] ancestor guard: detach, in-place" '^detach: yes$' "$(cat "$SB/inside.out")"
 rematch "R10 [ps] ancestor guard: in-place" '^mode: in-place$' "$(cat "$SB/inside.out")"
@@ -289,7 +292,7 @@ ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)
 os.execv("/bin/bash", ["claude --name $n x", "$d/child.sh"])
 EOF_PY
 cat > "$d/child.sh" <<EOF_SH
-trap 'if [ -e $SB/fake-term.args ]; then echo tab-first; else echo term-first; fi > $SB/sub.term; exit 0' TERM
+trap 'if [ -e $SB/fake-term.args ]; then echo tab-first; else echo term-first; fi > $SB/sub.term; kill \$(jobs -p) 2>/dev/null; exit 0' TERM   # its own sleep goes with it, or it runs out 120 s under init
 bash $RECYCLE --repo $SB/repo --terminal linux-xterm $n go --model haiku > $SB/sub.out 2>&1
 sleep 120 & wait \$!
 EOF_SH
@@ -329,7 +332,7 @@ done
 ln -s "$SB/bin/xterm" "$tools/xterm"
 [ ! -e "$tools/setsid" ] && ok || bad "R14 setsid must be absent from the test PATH"
 stand_in_wrapper "$n" "$n" "bash $RECYCLE --repo $SB/repo --terminal linux-xterm $n > $SB/nosetsid.out 2> $SB/nosetsid.err
-sleep 120" DRY_RUN=1 FAKE_TERM_MODE=forbid PATH="$tools"
+exec sleep 120" DRY_RUN=1 FAKE_TERM_MODE=forbid PATH="$tools"
 wait_for "recycle output without setsid" file_has "$SB/nosetsid.out" '^mode:'
 rematch "R14 new-tab" '^mode: new-tab$' "$(cat "$SB/nosetsid.out")"
 rematch "R14 no detach" '^detach: no$' "$(cat "$SB/nosetsid.out")"
@@ -340,7 +343,7 @@ rematch "R14 says setsid is missing" 'setsid is missing' "$(cat "$SB/nosetsid.er
 #      decision is read without risking that: the copy must say detach: no and fall back to new-tab.
 sandbox; n=$(nameFor R15)
 stand_in_wrapper "$n" "$n" "bash $RECYCLE --repo $SB/repo --terminal linux-xterm $n > $SB/copy.out 2> $SB/copy.err
-sleep 120" DRY_RUN=1 FAKE_TERM_MODE=forbid RECYCLE_DETACHED=1 RECYCLE_DETACH_WAIT=1
+exec sleep 120" DRY_RUN=1 FAKE_TERM_MODE=forbid RECYCLE_DETACHED=1 RECYCLE_DETACH_WAIT=1
 wait_for "the copy's decision" file_has "$SB/copy.out" '^mode:'
 rematch "R15 new-tab" '^mode: new-tab$' "$(cat "$SB/copy.out")"
 rematch "R15 no detach" '^detach: no$' "$(cat "$SB/copy.out")"
@@ -351,7 +354,7 @@ renomatch "R15 did not detach again" 'detaching a copy' "$(cat "$SB/copy.err")"
 #      relaunch it in place. Same ancestry as R8 (the script runs inside the claude it targets), but the
 #      claude's parent is an ordinary shell, not a sibling-shell.sh <Name>.
 sandbox; n=$(nameFor R16); d="$SB/no-wrapper"; mkdir -p "$d"
-printf '%s\n' "bash $RECYCLE --repo $SB/repo --terminal linux-xterm $n > $SB/nw.out 2> $SB/nw.err" "sleep 120" > "$d/child.sh"
+printf '%s\n' "bash $RECYCLE --repo $SB/repo --terminal linux-xterm $n > $SB/nw.out 2> $SB/nw.err" "exec sleep 120" > "$d/child.sh"
 words=(); while IFS= read -r w; do words+=("$w"); done < <(sbenv DRY_RUN=1 FAKE_TERM_MODE=forbid)
 env -u CLAUDE_CONFIG_DIR "${words[@]}" bash -c "exec -a 'claude --name $n x' bash $d/child.sh" </dev/null >/dev/null 2>&1 &
 LP=$!; disown "$LP"; PIDS+=("$LP")

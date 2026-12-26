@@ -15,7 +15,9 @@
 # TERM, INT or HUP to this script ends the running suite (its whole process tree) and prints a RED last line.
 # After the last suite the script lists every process a suite started and left alive, found by an environment marker
 # (KIT_SUITE_RUN=<random>, exported to every suite): `leftover pid <pid> age <secs>s: <command line>`. Any such process makes the run RED.
-# It never ends one: the caller decides. The marker is exact, so another session's process on the same host is never listed.
+# It never ends one: the caller decides. The marker is exact, so another session's process on the same host is never listed. The leftover
+# check counts as one more entry in `<k> of <n>` when it finds a process. Limit: a process whose environment was emptied (`env -i`) carries
+# no marker and is not listed.
 # Knobs (tests): KIT_SUITE_QUIET_S, KIT_SUITE_TICK_S (poll, default 2), KIT_SUITE_MINUTE_S (seconds per "min", default 60).
 set -u
 unset CDPATH
@@ -133,7 +135,7 @@ if [ -r /proc/self/environ ]; then
     say "leftover pid $pid age ${age:-?}s: $(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | cut -c1-200)"
     left=$((left+1))
   done <<< "$found"
-  [ "$left" -eq 0 ] || { say "leftover-processes: $left process(es) a suite started are still alive (listed above, none ended by this script)"; reds+=("leftover-processes"); }
+  [ "$left" -eq 0 ] || { say "leftover-processes: $left process(es) a suite started are still alive (listed above, none ended by this script)"; reds+=("leftover-processes"); n_run=$((n_run+1)); }   # the leftover check is an entry: k is never more than n
 else
   say "SKIP leftover check: no /proc on this host"
 fi

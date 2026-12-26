@@ -123,7 +123,8 @@ seat_merge_bg_wait() {
 # any slow kill widens it). The children are read BEFORE the job is signaled: once it is gone they belong to init. No STOP is used, so
 # a death of this script between two signals can never leave a stopped job behind; the job has the default TERM action (the checks
 # run in a plain `bash -c`, no TERM trap), so it dies at once. A process a check put in the BACKGROUND itself survives; that is stated,
-# not fixed.
+# not fixed. Limit, stated plainly: a child born between the read of the children and the TERM can survive; a process group per check
+# closes it, not done here.
 seat_merge_end_job() {
   [ -n "$job" ] || return 0
   local kids

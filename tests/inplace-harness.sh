@@ -234,9 +234,14 @@ cleanup() {
     # parent is re-parented to init and stays alive its whole sleep (the run-all-suites leftover list found 13 of them)
     case "$c" in *"claude --name Zz"*|*sibling-shell.sh*) for q in $(descendants "$p"); do kill -KILL "$q" 2>/dev/null || true; done; kill -KILL "$p" 2>/dev/null || true ;; esac
   done
+  # the pin first: what the test and this cleanup ended by pid is gone, anything still alive is named and fails the test; the sweep by
+  # mark comes AFTER it, as the net, so the pin can fail
+  # STRAGGLER_SWEEP_FIRST=1 (set by a suite that still orphans a process this cleanup cannot name) sweeps BEFORE the pin, which then cannot fail
+  [ "${STRAGGLER_SWEEP_FIRST:-}" != 1 ] || reap_stragglers
+  check_stragglers; local sres=$?
+  reap_stragglers
   for sb in ${SANDBOXES[@]+"${SANDBOXES[@]}"}; do rm -rf "$sb"; done
-  reap_stragglers   # a stand-in killed MID-test orphans its `sleep`: only the mark still finds it
-  assert_no_stragglers
+  [ "$sres" -eq 0 ] || exit 1
 }
 trap cleanup EXIT
 
