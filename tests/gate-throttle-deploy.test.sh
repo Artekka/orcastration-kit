@@ -150,6 +150,19 @@ until_ 30 gone_pid "$mon" && ok || bad "6a the monitor is still running after it
 kill -0 "$PT" 2>/dev/null && ok || bad "6a the owner gate itself was ended (only the monitor may end)"
 kill -TERM "$PS" 2>/dev/null
 
+# ── 6a2. a TERM inside the gate's exit path must not skip the monitor's stop ──
+# dm_leave clears dm_owner first; a TERM that lands right after (the trap runs between two commands) ran on_exit a second time, which
+# returned at once and left the monitor to end by itself one poll later (seen 2 in 140 random-timed runs). KIT_DM_LEAVE_FILE is created and
+# KIT_DM_PAUSE_LEAVE holds the gate in that window so the case hits it every time. The poll is 30 s: only the monitor's STOP, not its own
+# dead-owner check, can end it within the 15 s the case allows. Mutant: put `dm_owner=0` before the monitor stop again (a return when it is 0).
+reset; prio KIT_DM_LEAVE_FILE="$TMP/leave.in" KIT_DM_PAUSE_LEAVE=3 KIT_DEPLOY_POLL=30; until_ 10 fileset "$ACTIVE"
+mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; STRAYS+=("$mon")
+kill -TERM "$PS" 2>/dev/null   # the payload ends: the gate leaves normally and enters dm_leave
+until_ 10 exists "$TMP/leave.in" || bad "6a2 premise: the gate never reached the pause inside dm_leave"
+kill -TERM "$PT" 2>/dev/null   # the TERM lands inside the window
+until_ 15 gone_pid "$mon" && ok || bad "6a2 the monitor survived a TERM inside the gate's exit path"
+rm -f "$TMP/leave.in"
+
 # ── 6b. a dead owner's monitor never touches a SUCCESSOR's state ──
 # The monitor of a killed priority gate used to see "active names someone else", restore (deleting the successor's confined list)
 # and, its owner being dead, delete the successor's active file. Mutant: drop the "names a successor" exit in the monitor loop.
