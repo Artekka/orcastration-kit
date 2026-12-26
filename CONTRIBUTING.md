@@ -40,7 +40,8 @@ claude plugin install orcastration-kit@artekka-kits --scope project
 5. Open the pull request against `main` and fill in the template. CI runs the tests and a secret scan;
    both must be green before a merge.
 6. A maintainer reviews and merges. Releases (version bump, CHANGELOG entry) are cut by the maintainer,
-   so you do not need to edit the version.
+   so you do not need to edit the version. The maintainer's bump is `bash scripts/release-bump.sh <version>` (the manifests, the bug-report
+   placeholder, the version pin and the CHANGELOG heading; the README "What's new" line stays by hand).
 
 ## Commit messages
 
