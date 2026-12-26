@@ -240,6 +240,8 @@ The key is a team key, default `off`: every place is where it was, byte for byte
 
 ## What's new
 
+v0.25.24: the kit's test suites run from a path that holds a space, tests only: nine suites no longer print SKIP and exit 0 there, command strings quote the kit path, the tests that read a printed helper command expect the `printf %q` form, the WSL cases use a sandbox repo and pin the by-design refusal of a spaced repo path, `no-real-tmux` runs its dynamic half, and `tests/space-path.test.sh` pins it by running `work-makers` from a spaced copy of the kit.
+
 v0.25.23: the second batch of lessons, as text and no code: a "Hook forms" block in the two orient skills (a refusal cancels the whole call; edit then stage as one `&&` chain; no pipe before a status read; no background write before its gate; no restore of a file with uncommitted changes), more train, falsify and reader lines, brief template and orchestrate lines, and lessons 70 to 75.
 
 v0.25.22: the seat's READ hand-off check is one command, `scripts/read-handoff.sh` (it reads the gate log's SHA line and exit line, the origin branch, the contract and any verdict; the project's own receipt check is called through the `receipt check:` key, under a time limit); `brief.sh --evidence-dir` and `--verdict` print their refusals on stderr; `brief.sh` lists the remote branches that hold a commit the brief names; `bootstrap.sh` and `kit-init` install `job-run.sh`, `capped-run.sh` and `lib-load-check.sh`; two text fixes from the 0.25.20 read.
