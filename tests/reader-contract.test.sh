@@ -78,6 +78,8 @@ forms=(
  'R|PRECHECK GREEN abc1234 diff-scope=green' 'R|PRECHECK RED [diff-pins]' 'R|Tests: 49 passed' 'R|PRECHECK INCOMPLETE'
  'R|**GATE GREEN** `abc1234` (from the worktree)' 'R|**Verdict:** the analysis holds' 'R|Verdict: PASS' 'R|Verdict: PASS (1 note)' 'R|Verdict: DEVIATES, 2 faults' 'P|Verdict: PASS (what you saw) or DEVIATES (what differs)' 'P|Verdict: PASS or DEVIATES' 'P|Verdict: PASS/DEVIATES/BROKEN' 'P|Verdict: PASS, DEVIATES or BROKEN' 'R|Verdict: PASS or nothing FAILED' 'R|Verdict: DEVIATES (part A or B is wrong; part C BROKEN)' 'R|Verdict: PASS for parts A and C/D; part E FAIL' 'R|Verdict: DEVIATES: the fix works for one case or two, then part B BROKEN' 'R|Verdict: PASS (see a/b), nothing FAIL' 'P|Verdict: PASS DEVIATES' 'R|VERDICT: PASS (the suite passes at the tip)' 'R|Verdict: PASS DERIVED; every mutant FAILED red' 'R|Verdict: PASS (bypassed nothing)' 'R|Verdict: DEVIATES (1 MEDIUM: the count FAILS to rise)' 'R|**VERDICT:** PASS - nothing failed' 'R|Verdict: PASS, no part BROKEN'
  'R|Verdict: DEVIATES, BROKEN in part C' 'R|VERDICT: FAIL, BROKEN by the rebase' 'R|Verdict: PASS (DERIVED) or DEVIATES if the seat rules the leak in'
+ 'P|Verdict: PASS or DEVIATES.' 'P|Verdict: PASS / DEVIATES / BROKEN;' 'P|Verdict: PASS or DEVIATES (see below):'
+ 'R|Verdict: PASS (what you saw) or DEVIATES (see) (again)' 'R|Verdict: PASS or DEVIATES (a (nested) remark)' 'R|Verdict: PASS or DEVIATES, with the reason'
  # KNOWN GAP (a verdict that reads as a format line; the text inside a remark is not read): P pins TODAY'S result, a later change shows as a pin change
  'P|Verdict: PASS (A, C, D, E, F) / DEVIATES (B, G)' 'P|Verdict: DEVIATES (B MEDIUM), FAIL (G LOW)' 'P|Verdict: PASS (1 note), PASS (r2)'
  'P|`Tests 49 passed` is the output spec' 'P|The row got READ PASS DERIVED from Vali6.' 'P|Run it, then say RULER or VERDICT: in the report.'
@@ -104,7 +106,7 @@ for f in "${forms[@]}"; do
     has "form [$text]: --read prints the contract" "# $id" "$rdout"
   fi
 done
-[ "$n" = 84 ] && ok || bad "the form table has $n forms, want 84"
+[ "$n" = 90 ] && ok || bad "the form table has $n forms, want 90"
 
 # 4. without --read the builder's start is unchanged: the whole brief, result lines included
 run "$READER" C-2; has "builder start prints the file as before" "builder result below" "$OUT"

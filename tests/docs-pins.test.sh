@@ -487,5 +487,7 @@ pin "2461 CHANGELOG: the seam is inert unless set" CHANGELOG.md "inert unless se
 pin "2461 CHANGELOG: release-bump's last line, generate after the release commit" CHANGELOG.md "runs AFTER the release commit"
 pin "2461 CHANGELOG: a format line ends at its last result word" CHANGELOG.md "refuses a verdict with text after its last result word"
 pin "2461 brief.sh names the known gap" skills/orient-brief/brief.sh "KNOWN GAP (kept, not fixed): the text INSIDE"
+pin "2461 CHANGELOG: the header names all three subjects" CHANGELOG.md "the release helper's last line, and the end of a verdict format line.**"
+pin "2461 CHANGELOG: one trailing period, colon or semicolon" CHANGELOG.md "One trailing period, colon or semicolon is allowed"
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
