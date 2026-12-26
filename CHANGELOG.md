@@ -2,6 +2,15 @@
 
 Newest first.
 
+## Unreleased
+
+- **Added: `scripts/read-handoff.sh`**, the seat's READ hand-off check as one command (gate evidence, origin's branch, the contract, an existing verdict); one line, an exit code a step; a project's own receipt check is called through the `receipt check:` key. `brief.sh` takes `BRIEF_NO_FETCH=1` for it.
+- **Changed: `brief.sh --evidence-dir` and `--verdict`** print their refusal and usage text on stderr, so a caller that takes the output as a path gets nothing.
+- **Added: `brief.sh`** prints the remote branches that hold a commit the brief names, with the date of their last commit.
+- **Fixed: `bootstrap.sh` and `kit-init`** install `job-run.sh`, `capped-run.sh` and `lib-load-check.sh`; the reader skill says where the kit's copy is.
+- **Text:** the verdict is written where `--evidence-dir` says, on the machine the seat reads it; lesson 68 and the falsify build-output bullet say one thing each.
+- **Tests:** `train.test.sh` pins that a rerere resolution does not hide a conflict from `audit.sh` (a suspicion checked and refuted: `git merge-tree` never reads the rerere cache).
+
 ## 0.25.21 - 2026-12-26
 
 **A recycle no longer waits on a dead process, starts in the right folder on the second machine, and judges a brief against a fresh origin.**

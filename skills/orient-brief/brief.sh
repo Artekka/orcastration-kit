@@ -27,12 +27,15 @@ case "${1:-}" in --read) mode=read; shift ;; --check) mode=check; shift ;; --evi
 row="${1:-}"
 # 0 = the injected modes (the loader drops the skill on a non-zero exit); 2 = the plain-command modes
 fail_rc=0; [ "$mode" != inject ] && [ "$mode" != read ] && fail_rc=2
+# The two PATH modes (--evidence-dir, --verdict) are called as E=$(brief.sh --evidence-dir R): a refusal sentence on stdout would become a
+# folder name. Their refusal and usage text goes to stderr; stdout stays empty; the exit codes stay.
+refuse() { if [ "$mode" = evdir ] || [ "$mode" = verdict ]; then echo "$1" >&2; else echo "$1"; fi; }
 if ! [[ "$row" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
-  echo "NO BRIEF: bad or missing row id (usage: /orcastration-kit:orient-brief <ROW>); tell the seat and fall back to /orcastration-kit:orient"
+  refuse "NO BRIEF: bad or missing row id (usage: /orcastration-kit:orient-brief <ROW>); tell the seat and fall back to /orcastration-kit:orient"
   exit "$fail_rc"
 fi
 if ! git rev-parse --git-dir >/dev/null 2>&1; then
-  echo "NO BRIEF: not inside a git repository; start the session in the project and run it again"
+  refuse "NO BRIEF: not inside a git repository; start the session in the project and run it again"
   exit "$fail_rc"
 fi
 
@@ -76,7 +79,7 @@ if [ "$mode" = evdir ] || [ "$mode" = verdict ]; then
     exit 0
   fi
   sha="${2:-}"
-  if ! [[ "$sha" =~ ^[0-9A-Fa-f]{7,40}$ ]]; then echo "usage: brief.sh --verdict <ROW> <sha> (7 to 40 hex characters)"; exit 2; fi
+  if ! [[ "$sha" =~ ^[0-9A-Fa-f]{7,40}$ ]]; then echo "usage: brief.sh --verdict <ROW> <sha> (7 to 40 hex characters)" >&2; exit 2; fi
   sha12="$(printf '%s' "${sha:0:12}" | tr 'A-F' 'a-f')"
   pat="${evkey//<YYYY>/*}"; pat="${pat//<Month>/*}verdict-$sha12"; [ "${#sha12}" -lt 12 ] && pat="$pat*"   # 7 to 11 characters: a prefix of the 12-character name
   pat="$pat.md"
@@ -88,7 +91,7 @@ if [ "$mode" = evdir ] || [ "$mode" = verdict ]; then
     done
   fi
   if found="$(compgen -G "$pat" | head -1)" && [ -n "$found" ]; then echo "$found"; exit 0; fi
-  echo "NO VERDICT for $row at $sha12: searched $pat on $(hostname 2>/dev/null || echo unknown) (a verdict on another machine is not searched); expected file verdict-$sha12.md in the folder --evidence-dir prints (a verdict-delta.txt or a file in another folder is not found)"
+  echo "NO VERDICT for $row at $sha12: searched $pat on $(hostname 2>/dev/null || echo unknown) (a verdict on another machine is not searched); expected file verdict-$sha12.md in the folder --evidence-dir prints (a verdict-delta.txt or a file in another folder is not found)" >&2
   exit 1
 fi
 # optional spaces and marks (- + * > # |): "- Tests ...", "> **GATE GREEN**". A LIST NUMBER ("5. Gate green; ...") is an acceptance
@@ -98,7 +101,10 @@ PN="${P}[0-9]+[.)][[:space:]]+[[:space:]*>#|+-]*"
 
 
 # Origin first: a plain cat of this checkout misses a brief the seat pushed after this checkout last rebased.
-git fetch -q origin 2>/dev/null || { sleep 2; git fetch -q origin 2>/dev/null; } || echo "FETCH FAILED: origin may be stale"
+# BRIEF_NO_FETCH=1 (read-handoff.sh, a read-only check): no fetch; the brief comes from the last fetched origin copy, else this checkout.
+if [ -z "${BRIEF_NO_FETCH:-}" ]; then
+  git fetch -q origin 2>/dev/null || { sleep 2; git fetch -q origin 2>/dev/null; } || echo "FETCH FAILED: origin may be stale"
+fi
 branch="${BRIEF_BRANCH:-$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')}"
 branch="${branch:-main}"
 
@@ -157,5 +163,25 @@ if [ -n "$banner" ]; then
   printf '%s\n' "$banner"
 else
   echo "NO BANNER: no live ORCHESTRATOR ACTIVE section on the board, so there is no seat. Ask the human."
+fi
+
+# The remote branches that hold a commit the brief names (a brief, a resume file and a board row once named an old tip while another
+# row had taken the work on under another branch), with the date of each branch's last commit. Hex words of 7 to 40 characters that
+# are commits in this checkout, the first 5; at most 10 lines. No fetch beyond the one above. Any git error prints nothing and never
+# changes the exit code (this script always exits 0 here).
+if [ -n "$src" ] && ! { [ "$mode" = read ] && [ -n "$hits" ]; }; then
+  held="$( { n=0
+    for w in $(printf '%s\n' "$text" | LC_ALL=C grep -oE '(^|[^0-9A-Za-z])[0-9a-f]{7,40}([^0-9A-Za-z]|$)' | LC_ALL=C grep -oE '[0-9a-f]{7,40}' | awk '!s[$0]++'); do
+      full="$(git rev-parse -q --verify "$w^{commit}" 2>/dev/null)" || continue
+      [ -n "$full" ] || continue
+      n=$((n+1)); [ "$n" -gt 5 ] && break
+      git for-each-ref --contains "$full" --format='%(refname:short) %(committerdate:short)' refs/remotes/origin 2>/dev/null \
+        | LC_ALL=C grep -v '^origin/HEAD ' | sed "s#^#${w:0:10} #"
+    done; } 2>/dev/null | head -10 )"
+  if [ -n "$held" ]; then
+    echo
+    echo "=== BRANCHES HOLDING THE SHAS THE BRIEF NAMES ==="
+    printf '%s\n' "$held"
+  fi
 fi
 exit 0

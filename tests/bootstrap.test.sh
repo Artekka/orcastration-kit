@@ -66,7 +66,7 @@ grep -q 'sibling-shell.sh' "$ROOT/scripts/tmux-session.sh" && ok || bad "tmux-se
 grep -q 'sibling-shell.sh' "$ROOT/scripts/recycle-sibling.sh" && ok || bad "recycle-sibling.sh no longer uses sibling-shell.sh (update this pin)"
 [ -x "$P/scripts/sibling-shell.sh" ] && ok || bad "sibling-shell.sh not executable"
 bash "$BS" "$TMP/dry3" --dry-run 2>&1 | grep -q '^\[bootstrap\] CREATE scripts/sibling-shell.sh' && ok || bad "dry-run did not list sibling-shell.sh"
-grep -q 'pending-work.sh tmux-session.sh tmux/agents.tmux.conf sibling-shell.sh retro-worktrees.sh docker-cache-cap.sh gate-disk-guard.sh bottleneck-watch.sh lib-prompt-dialog.sh main-checkout-sync.sh sync-main-checkout.sh launched_window.py ctx_marks.py lib-model-tag.sh lib-git-retry.sh lib-conflict-markers.sh lib-mono-clock.sh lib-disk-sweep-launch.sh disk-sweep.sh disk-sweep-cron.sh fast-path.sh lib-fast-path.sh nightly-main.sh nightly-schedule.sh release-check.sh gate-priority.sh worktree-discard.sh lib-worktree-save.sh branch-ledger.sh branch_ledger.py mem-logger.sh lib-work.sh work-path.sh work-trees-poll.sh work-tree-remove.sh work-archive.sh live_session_cwds.py; do SRC' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not install sibling-shell.sh"
+grep -q 'pending-work.sh tmux-session.sh tmux/agents.tmux.conf sibling-shell.sh retro-worktrees.sh docker-cache-cap.sh gate-disk-guard.sh bottleneck-watch.sh lib-prompt-dialog.sh main-checkout-sync.sh sync-main-checkout.sh launched_window.py ctx_marks.py lib-model-tag.sh lib-git-retry.sh lib-conflict-markers.sh lib-mono-clock.sh lib-disk-sweep-launch.sh disk-sweep.sh disk-sweep-cron.sh fast-path.sh lib-fast-path.sh nightly-main.sh nightly-schedule.sh release-check.sh gate-priority.sh worktree-discard.sh lib-worktree-save.sh branch-ledger.sh branch_ledger.py mem-logger.sh lib-work.sh work-path.sh work-trees-poll.sh work-tree-remove.sh work-archive.sh live_session_cwds.py job-run.sh capped-run.sh lib-load-check.sh; do SRC' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not install sibling-shell.sh"
 grep -q 'chmod +x .*scripts/sibling-shell.sh' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not chmod sibling-shell.sh"
 # where-to-run.sh and its worker (v0.21.0): copied by both installers, the front made executable
 [ -x "$P/scripts/where-to-run.sh" ] && ok || bad "where-to-run.sh not copied or not executable"
@@ -92,6 +92,20 @@ grep -q 'launched_window.py ctx_marks.py' "$ROOT/skills/kit-init/SKILL.md" && ok
 bash "$BS" "$TMP/dry3" --dry-run 2>&1 | grep -q '^\[bootstrap\] CREATE scripts/pending-work.sh' && ok || bad "dry-run did not list pending-work.sh"
 grep -q 'quiet-mode.sh .*pending-work.sh' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not install pending-work.sh"
 grep -q 'chmod +x .*scripts/pending-work.sh' "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not chmod pending-work.sh"
+# job-run.sh and what it sources/runs (capped-run.sh, lib-load-check.sh) are installed and executable by both paths: the reader skill names
+# `bash scripts/job-run.sh`, so a bootstrapped project must have it
+for f in job-run.sh capped-run.sh lib-load-check.sh; do
+  [ -f "$P/scripts/$f" ] && ok || bad "bootstrap did not install scripts/$f"
+  bash "$BS" "$TMP/dry4" --dry-run 2>&1 | grep -q "^\[bootstrap\] CREATE scripts/$f" && ok || bad "dry-run did not list scripts/$f"
+  grep -q "quiet-mode.sh .*$f" "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not install $f"
+done
+for f in job-run.sh capped-run.sh; do
+  [ -x "$P/scripts/$f" ] && ok || bad "scripts/$f not executable"
+  grep -q "chmod +x .*scripts/$f" "$ROOT/skills/kit-init/SKILL.md" && ok || bad "kit-init does not chmod $f"
+done
+out="$(cd "$P" && bash scripts/job-run.sh --help 2>&1)"; rc=$?
+[ $rc -eq 0 ] && ok || bad "job-run.sh --help in a bootstrapped tree: exit $rc"
+case "$out" in *job-run*) ok ;; *) bad "job-run.sh --help printed no usage in a bootstrapped tree: $out" ;; esac
 [ -d "$P/.git" ] && ok || bad "no git repo"
 ls "$HOME"/.claude/projects/*/memory/MEMORY.md >/dev/null 2>&1 && ok || bad "memory starter index not written"
 [ ! -e "$P/.claude/agents/architect.md" ] && ok || bad "team agents installed without --with-team-agents"
