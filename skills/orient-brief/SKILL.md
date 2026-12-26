@@ -15,7 +15,7 @@ Everything below the line was produced by `brief.sh` before you saw this text (f
 
 1. A `NO BRIEF` line = tell the seat and run the full `/orcastration-kit:orient`. A `NO BANNER` line = no seat: ask the human.
 2. Load the cross-session tools first (they are deferred): `ToolSearch` with `select:ListAgents,SendMessage`.
-3. In ONE turn, in parallel: `ListAgents` (its first line = your name + ref) and `python3 scripts/ctx-fill.py ${CLAUDE_SESSION_ID} --window <1m|200k from YOUR env block>` as its own command. Paste the `current` line verbatim.
+3. In ONE turn, in parallel: `ListAgents` (its first line = your name + ref) and `python3 scripts/ctx-fill.py ${CLAUDE_SESSION_ID}` as its own command (it reads your window from your launch line; add `--window` only if it prints UNKNOWN). Paste the `current` line verbatim.
 4. The multi-session rules still bind (CLAUDE.md loads with the session): your own worktree (`.work/trees/rows/<row>/<session>` with the key on), `git fetch origin || { sleep 2; git fetch origin; } && git rebase origin/main` before claiming, row ids under your own prefix. Restate them in one line in READY.
 5. Send READY (`SendMessage` to the seat the banner names) as your LAST act, then follow the brief. Skip the status doc, the log, `git log`, the test check and the five-bullet summary.
 
