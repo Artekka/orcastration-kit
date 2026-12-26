@@ -2,6 +2,13 @@
 
 Newest first.
 
+## 0.25.27 - 2026-12-26
+
+**The deploy monitor's startup race, the release helper's last line, and the end of a verdict format line.**
+- **Fixed: the deploy monitor's startup wait ends when its state folder is gone** (`scripts/gate-throttle.sh`). A folder removed before the monitor first read `active` left it waiting until its owner died; a busy host made case 6a of `tests/gate-throttle-deploy.test.sh` flake by exactly this. **Added: the test seam `KIT_DM_PAUSE_START`** (seconds the monitor waits before its first look; inert unless set). Tests: case 6a waits for the monitor's ready file, new case 6a3 (the race, every time) and 6a4 (an unset seam starts no extra sleep).
+- **Fixed: `brief.sh --check` refuses a verdict with text after its last result word.** A format line ends at its last result word or that word's closing paren ("Verdict: DEVIATES, BROKEN in part C" is a verdict). One trailing period, colon or semicolon is allowed ("Verdict: PASS or DEVIATES."). Still refused: two remarks after the last word, a nested remark, and text after it (", with the reason"). Known gap, kept: the text inside a remark is not read, so "Verdict: PASS (A, C) / DEVIATES (B, G)" still passes.
+- **Fixed: `release-bump.sh`'s last line** says the `kit-copy-hashes.sh --generate` step runs AFTER the release commit (it reads release commits) and that the manifest is its own commit; CONTRIBUTING says the same.
+
 ## 0.25.26 - 2026-12-26
 
 **Hand-off scripts, part 2: a release-bump helper and five small script faults.**

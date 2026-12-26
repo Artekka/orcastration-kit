@@ -42,7 +42,8 @@ claude plugin install orcastration-kit@artekka-kits --scope project
 6. A maintainer reviews and merges. Releases (version bump, CHANGELOG entry) are cut by the maintainer,
    so you do not need to edit the version. The maintainer's bump is `bash scripts/release-bump.sh <version>` (the manifests, the bug-report
    placeholder, the version pin and the CHANGELOG heading; the README "What's new" line stays by hand, and a release whose manifest holds an
-   `unreleased` line also runs `bash scripts/kit-copy-hashes.sh --generate`, which the helper names as its last line).
+   `unreleased` line also runs `bash scripts/kit-copy-hashes.sh --generate` after the release commit (it reads release commits, so before
+   the commit the line stays `unreleased`); the manifest is then its own commit. The helper names this step as its last line).
 
 ## Commit messages
 
