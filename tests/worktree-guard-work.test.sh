@@ -190,8 +190,8 @@ dgwant 0 "key on: a path only a substitution knows (fail open)" "$R" 'git worktr
 dgwant 0 "key on: not a worktree add"       "$R" "git worktree list"
 dgwant 0 "key on: not a repo (fail open)"   "$TMP" "git worktree add ../x"
 r="$(dg "$R" "git worktree add ../proj-s1 -b k5")"
-hc="$(printf '%s' "$r" | python3 -c 'import re,sys; t=sys.stdin.read().replace(chr(92)*2,chr(92)); m=re.search(r"bash ((?:\\ |\S)+) --make tree row <row> <session>", t); print(m.group(1) if m else "")')"
-eq "layout refusal: the helper is the kit's own copy, by absolute path" "$(printf %q "$ROOT/scripts/work-path.sh")" "$hc"
+hc="$(printf '%s' "$r" | python3 -c 'import re,sys; t=sys.stdin.read().replace(chr(92)*2,chr(92)); m=re.search(r"bash (\x27[^\x27]*\x27|(?:\\ |\S)+) --make tree row <row> <session>", t); print(m.group(1) if m else "")')"
+eq "layout refusal: the helper is the kit's own copy, by absolute path" "$ROOT/scripts/work-path.sh" "$(eval "printf %s $hc")"   # this text uses shlex.quote (single quotes), the others printf %q
 out="$(cd "$R" && eval "bash $hc --make tree row ROWZ SESSZ 2>&1")"; rc=$?
 eq "layout refusal: the printed command exits 0 in a project without the script" 0 "$rc"; eq "layout refusal: it prints a path under the work root" "$W/trees/rows/ROWZ/SESSZ" "$out"
 has "layout refusal names the trees root" "$W/trees" "$r"
