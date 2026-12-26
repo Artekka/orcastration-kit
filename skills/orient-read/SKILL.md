@@ -75,3 +75,5 @@ git worktree add "$TREE" <sha>   # keep it until the seat says the row is on mai
 - `git show --remerge-diff <merge>` prints everything a merge adds by hand: the first command for a join.
 - The verdict names what the model reached 0 times; a sentence "no / none / only X" carries the whole list of what was checked.
 - A `+/-` line compare drops only the two header lines: plant one known change first as a positive control, and quote every probe path.
+- A list that claims to be complete asks for KINDS of fault, and each line is held against a play where its condition fails.
+- A cure that adds a condition is held against a case where the condition fails: each changed statement, one case.

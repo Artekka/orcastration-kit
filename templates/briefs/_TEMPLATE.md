@@ -11,7 +11,7 @@
 | row | `<ROW>` (the seat's prefix) · severity · tracker/issue id or `—` |
 | seat | `<Name> [<ref>]` (era-<N>): the READY goes here, and the builder's READY names it |
 | model / effort | `opus[1m]` · `sonnet[1m]` · `haiku` (orchestrate skill, "Model per lane") · `--effort <level>` or default |
-| base branch | `origin/main` or `origin/<train-branch>` @ `<sha>` |
+| base branch | `origin/main` or `origin/<train-branch>` @ `<sha>` (the sha is the base; the ref is only its name) |
 | branch / worktree | `<prefix>/<row-lowercase>` in its own worktree (with `work_layout: enforced`: `bash scripts/work-path.sh tree row <row> <session>`, under `.work/trees/rows/`) |
 | builds on | earlier rows this one depends on, each with where to read it (`docs/orchestration/briefs/<ROW>.md`, merge `<sha>`), or `none`. The builder's start carries no board history: a row not named here is never seen |
 
@@ -33,6 +33,8 @@ A brief that asks a reader to judge a thing and closes the file that holds it qu
 A line "rebuild it from file X" names the file AND the lines, and is tried once.
 A gate brief names the merge base, never the remote ref: the remote moved.
 A fix round names the class of the find and asks for every member of it before the first cure.
+A superlative in a contract ("the strongest", "every") names the search that finds it.
+A brief that asks for a test the code cannot run gives the smallest input the code accepts, and says so.
 
 ## Acceptance (numbered, each checkable)
 

@@ -416,3 +416,7 @@ correcting the orchestrator, or a sibling correcting itself.*
 87. **A program killed for memory: name the cause and shorten the run.**
 
 88. **A long-line file is searched with a fixed string.** A pattern with wide gaps ran past 120 seconds.
+
+89. **A find is held against the brief's acceptance points, not its title.** A title that fits can hide a point it does not meet.
+
+90. **A brief may ask for a test the code cannot run: build the smallest input the code accepts, and say so.**

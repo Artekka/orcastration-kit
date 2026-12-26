@@ -93,6 +93,12 @@ A falsify that skips one of these has proved nothing, in either direction:
 - [ ] **A control is built before the subject** (a control built after it may reset a global); a check that waits between two events is played with zero distance too.
 - [ ] **A helper that ends in `grep -c` returns 1 when the count is 0**; read its result as an exit code only after you have run it on an empty case.
 - [ ] **A guard on a git subcommand starts from the table of every spelling git accepts for the refused form** (stdin form, flag order, a unique flag prefix, a wrapper such as printf or echo); a mutant that turns an old pin red is a signal that the pin asserted the old behavior.
+- [ ] **A replay of the cases that met the fault runs before and after the cure** (the same seeds, the same order), and the report names what changed.
+- [ ] **A switch-off arm needs a case where the arms differ.** A case that gives the same result on both arms proves nothing about the switch.
+- [ ] **A test asserts the state it made before it asks the rule.** A plant that never took effect makes the rule's answer a coincidence.
+- [ ] **A probe that reads a git ref freezes the ref first** (a sha, not a branch name): the branch moves while you read.
+- [ ] **A new refusal exit is played against every caller that prints a count.** One caller that reads the exit code as a count reports a wrong number.
+- [ ] **A check where "absent" passes has a case with the thing absent** and a case with it present, so the pass is not a blind pass.
 
 ## Mutant design
 

@@ -9,7 +9,7 @@ Newest first.
 - **Added: reader lines** in `orient-read` (a brief that points at another brief, a closed file named by file, a delta note, a delta read asks "rule or case", code printed by function, `git show --remerge-diff`, a verdict names what the model reached 0 times).
 - **Changed: `orient-read` keeps the read worktree** until the seat says the row is on main or the read is closed; it used to remove it once the verdict was sent.
 - **Added: brief template and orchestrate lines** (drafter checks, builder habits, one-session cost rule, the READ message names branch and tip, trial merges of riders against each other and against main).
-- **Added: `docs/LESSONS.md` 76 to 88.**
+- **Added: `docs/LESSONS.md` 76 to 90.**
 - Tests: new pins in `tests/docs-pins.test.sh`.
 
 ## 0.25.24 - 2026-12-26
