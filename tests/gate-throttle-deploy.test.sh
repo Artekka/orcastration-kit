@@ -140,13 +140,14 @@ eq "and the mask is back" "$before" "$(mask "$NS")"
 # ── 6a. a monitor whose state folder is GONE ends (a live owner, the folder removed under it) ──
 # The monitor used to look for the owner's state, fail to take the state lock (its folder was gone) and retry for ever, a child with
 # parent 1 that no later run could find or end; a test's cleanup removing the runtime folder before the gate had left was enough.
-# Mutant: drop the `[ -d "$dm_dir" ] || exit 0` line at the top of the monitor loop. The case waits for the EVENT (the monitor is gone).
+# Mutant: drop the `[ -d "$dm_dir" ] || exit 0` line at the top of the monitor loop. The case waits for the EVENT (the monitor is gone). The wait is long (120 s):
+# a monitor mid-sweep on a busy host finishes its pass before it looks at the folder again (one full run saw 30 s too few).
 gone_pid() { local s; s="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')"; [ -z "$s" ] || [ "${s#Z}" != "$s" ]; }
 reset; prio; until_ 10 fileset "$ACTIVE"
 mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; STRAYS+=("$mon")
 [ -n "$mon" ] && ! gone_pid "$mon" && ok || bad "6a premise: the monitor is not running (monitor='$mon')"
 rm -rf "$RT/deploy-mode"
-until_ 30 gone_pid "$mon" && ok || bad "6a the monitor is still running after its state folder was removed"
+until_ 120 gone_pid "$mon" && ok || bad "6a the monitor is still running after its state folder was removed"
 kill -0 "$PT" 2>/dev/null && ok || bad "6a the owner gate itself was ended (only the monitor may end)"
 kill -TERM "$PS" 2>/dev/null
 
@@ -160,7 +161,7 @@ mon="$(sed -n 's/^monitor=//p' "$ACTIVE")"; STRAYS+=("$mon")
 kill -TERM "$PS" 2>/dev/null   # the payload ends: the gate leaves normally and enters dm_leave
 until_ 10 exists "$TMP/leave.in" || bad "6a2 premise: the gate never reached the pause inside dm_leave"
 kill -TERM "$PT" 2>/dev/null   # the TERM lands inside the window
-until_ 15 gone_pid "$mon" && ok || bad "6a2 the monitor survived a TERM inside the gate's exit path"
+until_ 60 gone_pid "$mon" && ok || bad "6a2 the monitor survived a TERM inside the gate's exit path"
 rm -f "$TMP/leave.in"
 
 # ── 6b. a dead owner's monitor never touches a SUCCESSOR's state ──

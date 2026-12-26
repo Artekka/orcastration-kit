@@ -651,12 +651,12 @@ dm_enter() {  # called by the priority throttle once it holds slot 5
 }
 dm_leave() {
   # Stop OUR OWN monitor helper first (never a gate), so no sweep is mid-flight while we restore. This runs on EVERY call, not only
-  # for the owner's first: a TERM that lands after the owner flag is cleared re-enters through the EXIT trap, and that second call must
+  # for the owner's first: a TERM that lands after the owner flag is zeroed re-enters through the EXIT trap, and that second call must
   # still end the monitor (it used to return at once and leave the monitor to find the dead owner one poll later).
   if [ -n "$dm_mon" ]; then pkill -P "$dm_mon" 2>/dev/null; kill "$dm_mon" 2>/dev/null; wait "$dm_mon" 2>/dev/null; dm_mon=""; fi
   [ "$dm_owner" = 1 ] || return 0
   dm_owner=0
-  # test seams (inert unless set): a file created, then a pause, right after the owner flag is cleared (the window of the case above)
+  # test seams (inert unless set): a file created, then a pause, right after the owner flag is zeroed (the window of the case above)
   [ -n "${KIT_DM_LEAVE_FILE:-}" ] && : > "$KIT_DM_LEAVE_FILE"
   dm_pause "${KIT_DM_PAUSE_LEAVE:-}"
   dm_restore
