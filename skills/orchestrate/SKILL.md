@@ -115,6 +115,10 @@ Every hand-off edge (downstream consumes upstream output) and every high-risk cl
 
 **READ hand-off check (before the sha goes to a reader):** the builder's gate log names that exact sha, and origin's branch is at it: `git ls-remote origin refs/heads/<branch>` prints the sha. A different sha or no branch = the builder pushes first; origin not answering = wait and ask again. A reader handed an unpushed or ungated sha reads a tree no one else can see. Then two more checks: `bash <orient-brief folder>/brief.sh --check <ROW>` (the script sits in the plugin's orient-brief skill folder; a project has no `skills/` path) exits 0 (the contract file holds no RULER, gate or verdict line; a builder's results live in `<ROW>.evidence.md`, never in the brief; exit 1 = move them before the sha goes out), and `brief.sh --verdict <ROW> <sha>` finds no verdict at that sha (exit 0 and a path = no READ; exit 1 names the pattern and the machine searched; the verdict is written and found under the project's `evidence dir:` key). Every PASS leaves that file, not only a message.
 
+**READ assignment, first message:** a READ of a row whose project keeps no receipt for it says so in that message; a contract that names an earlier crash gets its exact order text run first (orient-read holds the step).
+
+**A hook's text for an allowed form does not lift a rule the seat ruled in the brief:** follow the brief; a refused call stays unrun.
+
 Verdicts: **PASS** → reconcile. **DEVIATES/BROKEN** → findings to the SAME builder (fix-roundtrip) → scoped delta re-read; downstream blocked until PASS (LESSON 18). The subagent `verifier` (`/orcastration-kit:verify-feature`) remains the fallback when no independent sibling is free — say so on the row. **Context independence first, then model:** launch the verifier session on its lane's model (§3a — top tier for the high-risk classes) with `--model`; never trade a fresh context for a model match.
 
 ## 6 · Reconcile + board writes
@@ -169,6 +173,7 @@ Retro-before-clear is a **handshake** (LESSON 24): order → explicit "retro com
 - Measure: `python3 scripts/ctx-fill.py <uuid> --window <1m|200k>` (window from your env block) — sums input + cache_read + cache_creation off the last assistant turn. **Never `bytes ÷ 4`** (biased high 30–60%, unstably). **Never infer a window from a transcript's model string** — the one safe exception only lowers it: a small-tier (`haiku`) string means 200K, and ctx-fill applies it. (A seat on a ~200K window died at 175,725 tokens with no handover: that is why the small window's marks sit at 120K/150K, not 140K/160K.)
 - At handover: finish only what is already in verify → wait for every subagent and background shell YOU started (their completion notices; the recycle would kill or orphan them, and its live-work check cannot see subagents) → write the **handover block** under the banner (slots, in-flight rows + SHAs, READs owed, human's queue) → run your own `/orcastration-kit:retro` → `bash scripts/recycle-sibling.sh <SeatName> /orcastration-kit:orchestrate --model 'opus[1m]'` (the fresh seat opens first, then this one is SIGTERMed), or tell the human: "seat retro complete — close this terminal and relaunch it with `claude --name Orca --model 'opus[1m]' /orcastration-kit:orchestrate` (a bare `/clear` keeps the OLD model; if you must `/clear`, run `/model opus[1m]` first)".
 - Include your measured fill + model in every handover and every roster report.
+- A hand-over carries each row's standing approvals and spend, so the next seat re-asks nothing and spends nothing twice.
 
 ## 11 · The human's loop — all approvals through the seat
 

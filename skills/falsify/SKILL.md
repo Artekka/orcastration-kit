@@ -109,6 +109,14 @@ A falsify that skips one of these has proved nothing, in either direction:
 - **A probe that EXECUTES generated shell never runs bare.** Run each case as `bash scripts/capped-run.sh [--cap N] [--timeout S] -- <command>`: its own process group, a per-group task cap, a timeout that kills the whole group (LESSON 62). A plain `timeout` orphans the children; `ulimit -u` counts the whole user and false-reds.
 - **A probe, sim or mutant battery over a minute starts through `bash scripts/job-run.sh --row <ROW> [--timeout S] -- <command>`** (LESSON 63): it queues on the load, the memory floor and the hold files (a printed CPU reading before a start guards nothing), its time limit counts running time only, and it runs under `capped-run.sh`.
 - **Re-run the battery after adding any default/fallback.** A fixture whose value equals the fallback makes forwarding and defaulting indistinguishable.
+- **Count reds per case, never per file.** A case that is red under mutants that cannot touch it hides the live ones; a batch lists each case with the mutants that can reach it.
+- **A fix that loosens a check names it to the seat, with its own mutant.** The loosened limit, tolerance or list entry is the guarded value: mutate it and show the red.
+- **A mutant of a seam inside a race window keeps the seam inside the window.** A fix that only lengthens a wait means re-running the pins' own mutants against it.
+- **A text pin's mutant counts its needle first.** Needle count 1 or more on the unmutated file; a "survived" with needle count 0 is no result, and a mutant deletes exactly one match.
+- **A mutant harness copies .git with the tree.** A pin that reads history SKIPS without it, and the mutant survives for the wrong reason.
+- **Replacing `cmd args` by `: args > file` still runs the redirection.** Mutate the redirection's target, or remove the whole line.
+- **A probe that switches a product setting off measures a case the product never meets.** Play it once with the project's own value.
+- **A live mutant is a question to the product first.** Ask whether the behavior is wanted before adding a pin; the pin may be the wrong fix.
 - **Measure the noise before setting a tolerance.** Run the unchanged tree several times first; a gap under twice the run-to-run noise cannot be enforced.
 - **A scan for undefined VALUES can't see ABSENT keys.** State the guard as an obligation: what each variant owes, asserted present, tied to the live registry.
 
@@ -116,7 +124,7 @@ A falsify that skips one of these has proved nothing, in either direction:
 
 - **A runner script starts on an empty `git status --porcelain` and must end on one.** It refuses a dirty or untracked target before it mutates anything, and a non-empty status at the end is a failed run, not a result.
 - **Never put a raw restore in a scratch runner script** (`git checkout -- <file>`, `git restore`, `git reset --hard`), not even with `ALLOW_DISCARD=1` inside it. A hook sees only the outer `bash runner.sh`; in the project this kit came from, such a runner erased the uncommitted GREEN change it was meant to test. Restore from the saved bytes (step 6) or through `scripts/worktree-discard.sh`.
-- **A mutant judged through a build output** (the check reads a built bundle, not the source): a failed build scores VOID, never RED or GREEN. A build that fails can leave the previous output in place, and the check then judges the wrong build. On a failed build, restore the source FIRST, then go to the next mutant; a bare `continue` leaves the mutant applied.
+- **A mutant judged through a build output** (the check reads a built bundle, not the source): a failed build scores VOID, never RED or GREEN. A build that fails can leave the previous output in place, and the check then judges the wrong build. On a failed build, restore the source FIRST, then go to the next mutant; a bare `continue` leaves the mutant applied. A mutant that did not start (a build, a parse, a missing harness) prints NOT STARTED, counts as open and is played again; a summary that says all red with one open is wrong.
 
 - **Foreground, chunked to the command timeout. Never background** — a killed run skips the per-mutant restore and leaves a mutant applied.
 - After ANY killed or timed-out battery, before trusting the tree: `git diff HEAD --stat`.

@@ -37,7 +37,11 @@ Exit 0 = every merge tree-equal (and approved); 1 = at least one line to explain
 | `OCTOPUS` | audit by hand; undeclared = a finding |
 | anything undeclared | ask the seat; verify the answer in git before accepting |
 
-**Declared `--merge-base=X` where X is not a common ancestor:** compare the declared tree with the DEFAULT merge (`git merge-tree --write-tree P1 P2`); they may differ only in the conflict-marker lines of the declared hunks.
+**Declared `--merge-base=X` where X is not a common ancestor:** compare the declared tree with the DEFAULT merge (`git merge-tree --write-tree P1 P2`); they may differ only in the conflict-marker lines of the declared hunks. With two merge bases, prove the union against the right one: compare it with the default merge on each base and say which base the declared text matches.
+
+**A text proof of a union says nothing of the two rules together:** play a declared resolution that joins two rules with the project's own makers (its generator, its build) and read the result.
+
+**A finding of "not wired" or "absent" needs two searches with different words** (LESSON 61); the report names both.
 
 ## 3. Regen-only commits: reproduce, never trust
 ```bash
@@ -56,6 +60,7 @@ Pass = `REPRODUCED` (the whole tree, byte-identical) AND any hand edit in the co
 
 ## 4. Gate deltas
 Cite the assembler's gate line; verify each count delta against the rider: run the rider's new or changed test files (or the stage) at P1 vs at the merge, with a fresh install and rebuilt derived artifacts at EACH checkout. An unexplained delta is a finding. A re-gate after an install fix supersedes provisional lines.
+One read can judge two rows when their trees do not meet; hold the full gate until the read is done, so the gate runs once on what the read accepted.
 
 ## 5. FINAL
 - Sweep `BASE..TIP` once more, in one pass, at the pushed tip.
