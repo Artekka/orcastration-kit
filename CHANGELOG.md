@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.27 - 2026-12-26
 
 **The deploy monitor's startup race, the release helper's last line, and the end of a verdict format line.**
 - **Fixed: the deploy monitor's startup wait ends when its state folder is gone** (`scripts/gate-throttle.sh`). A folder removed before the monitor first read `active` left it waiting until its owner died; a busy host made case 6a of `tests/gate-throttle-deploy.test.sh` flake by exactly this. **Added: the test seam `KIT_DM_PAUSE_START`** (seconds the monitor waits before its first look; inert unless set). Tests: case 6a waits for the monitor's ready file, new case 6a3 (the race, every time) and 6a4 (an unset seam starts no extra sleep).
