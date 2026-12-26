@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.25 - 2026-12-26
 
 **The third batch of lessons from a project's first weeks, as text.** No code changes.
 - **Added: falsify lines** (a zero needs a counter or a control, a meter run against itself, a reader's model with planted faults, the cure's own mutant through your own walk, a green mutant played before it is "without effect", one mutant per caller, a guard on a git subcommand starts from the table of its spellings).
