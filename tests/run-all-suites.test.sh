@@ -124,5 +124,9 @@ run "$SB/l13" PATH="$SB/bin:$PATH"; eq "8 a red suite with the same text is coun
 suite c 'echo "ran-c"; exit 0'
 run "$SB/l14" PATH="$SB/bin:$PATH"; eq "8 a clean suite stays green" "ALL SUITES GREEN 4 of 4" "$(last)"
 
+# 9. a path in KIT_TEST_ONLY is refused with the form it wants
+run "$SB/l15" KIT_TEST_ONLY="tests/a.test.sh" PATH="$SB/bin:$PATH"; eq "9 a path: exit 2" 2 "$RC"
+has "9 a path: the refusal names the form wanted" "give the bare file name, for example recycle-safety.test.sh" "$OUT"
+
 echo "run-all-suites: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

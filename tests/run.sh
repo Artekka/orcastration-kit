@@ -10,7 +10,7 @@ only=" "; skip=" "
 for v in KIT_TEST_ONLY KIT_TEST_SKIP; do
   for n in ${!v:-}; do
     n="${n#./}"
-    case "$n" in */*|*[\*\?\[]*) echo "run.sh: $v names a path or a pattern, not a test file name: $n" >&2; exit 2 ;; esac
+    case "$n" in */*|*[\*\?\[]*) echo "run.sh: $v names a path or a pattern, not a test file name: $n (give the bare file name, for example recycle-safety.test.sh)" >&2; exit 2 ;; esac
     [ -f "./$n" ] || { echo "run.sh: $v names no test file: $n" >&2; exit 2; }
     if [ "$v" = KIT_TEST_ONLY ]; then only="$only$n "; else skip="$skip$n "; fi
   done
