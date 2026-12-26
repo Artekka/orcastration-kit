@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.26 - 2026-12-26
 
 **Hand-off scripts, part 2: a release-bump helper and five small script faults.**
 - **Added: `scripts/release-bump.sh <version> [--dry-run]`** edits the five version places of a release (both manifests, the bug-report placeholder, the disk-sweep version pin, the CHANGELOG heading) and prints the README line still written by hand. It refuses a version not above the current one (or with a leading zero), a dirty tree and a CHANGELOG with no Unreleased block, checks every pattern before it writes a file, and its last line names the `kit-copy-hashes.sh --generate` step a release with an unreleased manifest line needs.

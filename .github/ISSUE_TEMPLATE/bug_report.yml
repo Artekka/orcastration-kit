@@ -34,7 +34,7 @@ body:
     attributes:
       label: Kit version
       description: From CHANGELOG.md or `claude plugin list`.
-      placeholder: "0.25.25"
+      placeholder: "0.25.26"
     validations:
       required: true
   - type: input
