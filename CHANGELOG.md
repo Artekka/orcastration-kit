@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.22 - 2026-12-26
 
 - **Added: `scripts/read-handoff.sh`**, the seat's READ hand-off check as one command (gate evidence, origin's branch, the contract, an existing verdict); one line, an exit code a step; a project's own receipt check is called through the `receipt check:` key. `brief.sh` takes `BRIEF_NO_FETCH=1` for it.
 - **Changed: `brief.sh --evidence-dir` and `--verdict`** print their refusal and usage text on stderr, so a caller that takes the output as a path gets nothing.
