@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.23 - 2026-12-26
 
 **The second batch of lessons from a project's first weeks, as text.** No code changes.
 - **Added: a "Hook forms" block** above "Do now" in `orient-brief` and `orient-read`: a refusal cancels the whole call; edit then stage as one `&&` chain; no pipe before a status read; no background write before its gate; no restore of a file with uncommitted changes.
@@ -15,6 +15,7 @@ Newest first.
 
 ## 0.25.22 - 2026-12-26
 
+**The seat's READ hand-off check is one command, `brief.sh` reports its errors on stderr, and `job-run.sh` installs with the kit.**
 - **Added: `scripts/read-handoff.sh`**, the seat's READ hand-off check as one command (gate evidence, origin's branch, the contract, an existing verdict); one line, an exit code a step; a project's own receipt check is called through the `receipt check:` key. `brief.sh` takes `BRIEF_NO_FETCH=1` for it.
 - **Changed: `brief.sh --evidence-dir` and `--verdict`** print their refusal and usage text on stderr, so a caller that takes the output as a path gets nothing.
 - **Added: `brief.sh`** prints the remote branches that hold a commit the brief names, with the date of their last commit.
