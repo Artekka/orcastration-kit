@@ -121,7 +121,7 @@ kind_hits() {  # <kind> <ERE>: "<line> <kind>" for every line of the contract th
 if [ -n "$src" ]; then
   hits="$( { kind_hits ruler "${P}RULER"
              # A format line is passed: TWO OR MORE WHOLE result words (PASS, DEVIATES, BROKEN, FAIL; "passes", "FAILED", "bypassed" are not
-             # words of the set) with only a comma, a space, "or" or "/" between neighbours ("Verdict: PASS (...) or DEVIATES (...)",
+             # words of the set) with ONLY a comma, a space, "or" or "/" between neighbours (a parenthesized remark in between is dropped first) ("Verdict: PASS (...) or DEVIATES (...)",
              # "PASS/DEVIATES/BROKEN"). One result word, "Verdict: PASS (1 note)" included, or two words with other text between
              # them ("Verdict: PASS, no part BROKEN"), is a verdict and is refused.
              printf '%s\n' "$text" | LC_ALL=C grep -niE -e "${P}VERDICT[*_]*:|${PN}VERDICT[*_]*:[[:space:]*_]*(PASS|DEVIATES|BROKEN|FAIL)" |
@@ -132,7 +132,8 @@ if [ -n "$src" ]; then
                         k++; ws[k] = st; we[k] = en }
                       ok = (k >= 2)
                       for (i = 1; ok && i < k; i++) { g = substr(u, we[i] + 1, ws[i + 1] - we[i] - 1)
-                        if (!(g ~ /^[ ,]*$/ || g ~ /(^|[^A-Z])OR([^A-Z]|$)/ || index(g, "/") > 0)) ok = 0 }
+                        while (gsub(/\([^()]*\)/, "", g)) ;   # a parenthesized remark between two words is not part of the join
+                        if (!(g ~ /^[ ,]*((OR|\/)[ ,]*)?$/)) ok = 0 }
                       if (!ok) print n " verdict" }'
              # "GATE GREEN" is a result as it stands; the colon form "Gate: GREEN" is also an instruction in older briefs ("Gate: RED
              # and mid-row, run ..."), so it refuses only when GREEN or RED ends the line or is followed by ( [ at full on scoped or a sha
