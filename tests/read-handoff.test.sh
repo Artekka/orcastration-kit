@@ -62,6 +62,25 @@ printf 'built %s and stopped\n' "$SHA" > "$TMP/nogreen.log"
 rh b1 "$SHA" S3-1 --log "$TMP/nogreen.log"; eq "log with no green line: exit" 66 "$RC"
 printf 'GATE GREEN at %s\nTests 3 failed\n' "$SHA" > "$TMP/mixed.log"
 rh b1 "$SHA" S3-1 --log "$TMP/mixed.log"; eq "a green line AND a red line: exit" 66 "$RC"; has "mixed log: says red" "red line" "$SE"
+# the throttle's log: a first line "SHA <sha>" and a last line "exit <rc>". (A) the SHA line names another commit and the sha is only
+# mentioned elsewhere; (B) a last line "exit 1"; (C) a VOID line; (D) "Test Files 1 failed" beside "Tests 900 passed"; (E) a log with
+# no SHA line that names only the 12-character prefix; (F) a REFUSED line
+printf 'SHA %s\nbase %s\nTests 12 passed (12)\nexit 0\n' "$SHA2" "$SHA" > "$TMP/a.log"
+rh b1 "$SHA" S3-1 --log "$TMP/a.log"; eq "A SHA line of another commit, the sha only mentioned: exit" 66 "$RC"; has "A names the SHA line" "SHA line" "$SE"
+printf 'SHA %s\nTests 12 passed (12)\nexit 1\n' "$SHA" > "$TMP/b.log"
+rh b1 "$SHA" S3-1 --log "$TMP/b.log"; eq "B last line exit 1: exit" 66 "$RC"; has "B names the exit" "exit 1" "$SE"
+printf 'SHA %s\nVOID: the tree changed during the run\nTests 12 passed (12)\nexit 0\n' "$SHA" > "$TMP/c.log"
+rh b1 "$SHA" S3-1 --log "$TMP/c.log"; eq "C a VOID line: exit" 66 "$RC"; has "C names VOID" "VOID" "$SE"
+printf 'SHA %s\nTest Files  1 failed | 40 passed (41)\nTests  900 passed (900)\n' "$SHA" > "$TMP/d.log"
+rh b1 "$SHA" S3-1 --log "$TMP/d.log"; eq "D Test Files 1 failed with Tests passed: exit" 66 "$RC"
+printf 'SHA %s\nTest Files  41 passed (41)\nTests  900 passed (900)\nexit 0\n' "$SHA" > "$TMP/d2.log"
+rh b1 "$SHA" S3-1 --log "$TMP/d2.log"; eq "D2 a full green throttle log (Test Files 0 failed, exit 0): ok" 0 "$RC"
+printf 'Tests 12 passed (12)\nGATE GREEN at %s\n' "$S12" > "$TMP/e.log"
+rh b1 "$SHA" S3-1 --log "$TMP/e.log"; eq "E no SHA line and only the 12-character prefix: exit" 66 "$RC"
+printf 'SHA %s\nREFUSED: the gate would not start\nTests 12 passed (12)\nexit 0\n' "$SHA" > "$TMP/f.log"
+rh b1 "$SHA" S3-1 --log "$TMP/f.log"; eq "F a REFUSED line: exit" 66 "$RC"
+printf 'SHA %s\nTests 12 passed (12)\n' "$SHA" > "$TMP/g.log"
+rh b1 "$SHA" S3-1 --log "$TMP/g.log"; eq "G a SHA line, green, no exit line yet: ok" 0 "$RC"
 : > "$TMP/empty.log"; rh b1 "$SHA" S3-1 --log "$TMP/empty.log"; eq "empty log: exit" 66 "$RC"
 
 # 5. a project's own check, called through the "receipt check:" key (never replaced): it gets the full sha and the branch
@@ -78,6 +97,14 @@ rh b1 "$SHA" S3-1; eq "check cannot run: a refusal, never a skip" 66 "$RC"
 setchk "bash $TMP/chk/fail.sh"
 rh b1 "$SHA" S3-1 --log "$LOG"; eq "check fails even with a good log: BOTH must pass" 66 "$RC"
 printf 'evidence dir:   %s/<YYYY>/<Month>/<row>/\n' "$EV" > "$SEAT/docs/orchestration/ORCHESTRATION.md"; git -C "$SEAT" commit -qam "no chk" 2>/dev/null; git -C "$SEAT" push -q origin HEAD:main 2>/dev/null
+
+# 5b. the receipt check runs under a time limit (READ_HANDOFF_CHECK_TIMEOUT_S, default 120): a hung check is a refusal at the limit
+printf '#!/usr/bin/env bash\nsleep 30\nexit 0\n' > "$TMP/chk/hang.sh"; setchk "bash $TMP/chk/hang.sh"
+t0=$(date +%s); READ_HANDOFF_CHECK_TIMEOUT_S=2 rh b1 "$SHA" S3-1; t1=$(date +%s)
+eq "a hung check: refused (66)" 66 "$RC"; has "a hung check: says the limit" "time limit" "$SE"
+[ $((t1 - t0)) -lt 15 ] && ok || bad "a hung check kept the script for $((t1 - t0)) s with a 2 s limit"
+grep -q 'READ_HANDOFF_CHECK_TIMEOUT_S:-120' "$RH" && ok || bad "the default limit is not 120 s"
+printf 'evidence dir:   %s/<YYYY>/<Month>/<row>/\n' "$EV" > "$SEAT/docs/orchestration/ORCHESTRATION.md"; git -C "$SEAT" commit -qam "no chk 2" 2>/dev/null; git -C "$SEAT" push -q origin HEAD:main 2>/dev/null
 
 # 6. origin (67 not at the sha or no branch, 68 cannot ask)
 printf 'GATE GREEN at %s\n' "$SHA2" > "$TMP/g2.log"
