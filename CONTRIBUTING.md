@@ -17,6 +17,8 @@ bash tests/run.sh
 ```
 
 `tests/run.sh` runs every `tests/*.test.sh` and ends with `ALL TESTS PASSED` or `SOME TESTS FAILED`.
+
+To run the whole suite for a merge, use `bash scripts/run-all-suites.sh <logdir>` instead: it runs every suite and the HUD suite one at a time, writes one log and one `rc` line a suite, lists any process a suite left alive, and ends with `ALL SUITES GREEN <n> of <n>` or `SUITES RED <k> of <n>: <names>`. Wait on that last line, not on a hand loop over `tests/*.test.sh`.
 The tests use no network and never start a real Claude session (every `claude` is a stand-in process).
 The status HUD's TypeScript suite runs only when the `claude` CLI is on your PATH
 (`claude plugin test plugins/status-hud`); otherwise `run.sh` prints a `SKIP` line for it.
