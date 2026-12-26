@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.19 - 2026-12-25
 
 **Four small faults of a project's first READs.**
 - **Fixed: the seat's hand-off check names a path a project has.** The orchestrate skill and the brief README said `bash skills/orient-brief/brief.sh --check`; they now say `bash <orient-brief folder>/brief.sh --check` (exit 127 from a project root before). A pin covers every skill, template, doc and agent file.
