@@ -7,7 +7,8 @@
 #   tests/disk-sweep.test.sh                                        the version pin and its failure message
 #   CHANGELOG.md                                                    "## Unreleased" becomes "## <version> - <today>"
 # It prints the sixth, the README "What's new" line, as a reminder: that line is prose, so the builder writes it. Its LAST line names the
-# `kit-copy-hashes.sh --generate` step a release needs when the manifest holds an `unreleased` line (this script does not run it).
+# `kit-copy-hashes.sh --generate` step a release needs when the manifest holds an `unreleased` line (this script does not run it): AFTER the release commit
+# (--generate reads release commits, so before the commit the line stays `unreleased`), and the manifest is then its own commit.
 # Refuses (exit 2, nothing edited: every pattern is checked before the first file is written): a version that is not above the current plugin.json version (sort -V), a tree with uncommitted
 # changes (a release commit holds only these edits), a CHANGELOG with no "## Unreleased" line, a file or pattern it cannot find.
 # --dry-run prints each edit and changes nothing. Run it from the kit tree; it works on the tree this script sits in.
@@ -64,9 +65,9 @@ done
 echo "release-bump: $cur -> $ver$([ "$dry" = 1 ] && echo ' (dry run: nothing written)')"
 echo "still by hand: the README \"What's new\" line, newest first: v$ver: <what this release changes>"
 # the manifest of released script bytes: a release that changed a script a project copies holds an `unreleased` line, and the release commit
-# needs `kit-copy-hashes.sh --generate` (this script does not run it). Always the LAST line.
+# needs `kit-copy-hashes.sh --generate` AFTER the release commit, the manifest in its own commit (this script does not run it). Always the LAST line.
 if grep -q '[[:space:]]unreleased[[:space:]]*$' "$ROOT/scripts/kit-copy-hashes.txt" 2>/dev/null; then
-  echo "still by hand, last: bash scripts/kit-copy-hashes.sh --generate (the manifest holds an unreleased line; commit the manifest with the release)"
+  echo "still by hand, last: AFTER the release commit run bash scripts/kit-copy-hashes.sh --generate (it reads release commits; before the commit it keeps the line unreleased), then commit the manifest as its own commit"
 else
   echo "kit-copy-hashes: no unreleased line in the manifest, so no --generate step"
 fi

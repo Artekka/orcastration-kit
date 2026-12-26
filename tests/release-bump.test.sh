@@ -41,7 +41,7 @@ hasnt "1 no Unreleased left" '## Unreleased' "$(cat "$T/CHANGELOG.md")"
 has "1 the entry text stays" '- new thing' "$(cat "$T/CHANGELOG.md")"
 has "1 the older heading stays" '## 0.25.24 - 2026-12-26' "$(cat "$T/CHANGELOG.md")"
 has "1 prints the README line left" "README" "$OUT"
-eq "1 the LAST line names the --generate step (manifest holds an unreleased line)" "still by hand, last: bash scripts/kit-copy-hashes.sh --generate (the manifest holds an unreleased line; commit the manifest with the release)" "$(printf '%s\n' "$OUT" | tail -n 1)"
+eq "1 the LAST line names the --generate step (manifest holds an unreleased line)" "still by hand, last: AFTER the release commit run bash scripts/kit-copy-hashes.sh --generate (it reads release commits; before the commit it keeps the line unreleased), then commit the manifest as its own commit" "$(printf '%s\n' "$OUT" | tail -n 1)"
 hasnt "1 old version gone from plugin.json" '0.25.24' "$(cat "$T/.claude-plugin/plugin.json")"
 
 # 2. --dry-run prints the edits and writes nothing
@@ -75,6 +75,8 @@ T="$(mk h "$CH")"; run "$T" 0.25.25; eq "5c no unreleased line: the last line sa
 T="$(mk i "$CH")"; run "$T" 00.25.25; eq "5d 00.25.25: exit 2" 2 "$RC"; has "5d says why" "no leading zero" "$OUT"; eq "5d no file was edited" "" "$(git -C "$T" status --porcelain)"
 run "$T" 0.25.025; eq "5d 0.25.025: exit 2" 2 "$RC"
 has "5e CONTRIBUTING names the --generate step" 'bash scripts/kit-copy-hashes.sh --generate' "$(cat "$ROOT/CONTRIBUTING.md")"
+has "5f CONTRIBUTING puts --generate AFTER the release commit" 'also runs `bash scripts/kit-copy-hashes.sh --generate` after the release commit' "$(tr '\n' ' ' < "$ROOT/CONTRIBUTING.md" | sed 's/  */ /g')"
+has "5f CONTRIBUTING makes the manifest its own commit" 'the manifest is then its own commit' "$(tr '\n' ' ' < "$ROOT/CONTRIBUTING.md" | sed 's/  */ /g')"
 
 echo "release-bump: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
