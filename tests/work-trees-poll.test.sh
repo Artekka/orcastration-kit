@@ -170,7 +170,7 @@ eq "C1 dirty: uncommitted" DIRTY "$(. "$LIB"; bw_state_of_reason 'it has uncommi
 eq "C1 dirty: ignored" DIRTY "$(. "$LIB"; bw_state_of_reason 'it has an ignored file that is not rebuildable output (a.env)')"
 eq "C1 dirty: skip-worktree" DIRTY "$(. "$LIB"; bw_state_of_reason 'it has a skip-worktree or assume-unchanged file (S a)')"
 eq "C1 dirty: git could not say" DIRTY "$(. "$LIB"; bw_state_of_reason 'git status failed (x)')"
-eq "C1 gone" GONE "$(. "$LIB"; bw_state_of_reason 'its directory is gone (git worktree prune removes the entry)')"
+eq "C1 gone" GONE "$(. "$LIB"; bw_state_of_reason 'its directory is gone; the entry is stale (the seat or Art runs `git worktree prune`; a builder or reader leaves it)')"
 eq "C1 empty reason = clean" CLEAN "$(. "$LIB"; bw_state_of_reason '')"
 # the cache: a set cache decides the live check (no helper run); unset = the old path
 sandbox; tree "$SB/c1" c/one 1; mkdir -p "$SB/c1/in"
