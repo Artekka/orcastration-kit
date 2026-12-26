@@ -24,6 +24,15 @@ A find keeps its qualifier through every hand-over (made case or shipped case, c
 A list line without a qualifier says "reach not known".
 A measure of a new thing plays today's shipped state as an arm of its own and names its command ("the arm as shipped today").
 A brief with two parts for two models has the launch line name the part.
+A brief that names a place names only commands that run there.
+An option on a decision card holds ONE case: "if X, then this, else that" is two options.
+A table row with two examples is two claims; an example the drafter did not look up is marked "not checked".
+A rule that says "true until he picks" gives the shipped value of its switch (OFF) in the table of open questions.
+Each acceptance point is held against the fence before the brief goes out; one the fence forbids is a contradiction to fix.
+A brief that asks a reader to judge a thing and closes the file that holds it quotes the thing.
+A line "rebuild it from file X" names the file AND the lines, and is tried once.
+A gate brief names the merge base, never the remote ref: the remote moved.
+A fix round names the class of the find and asks for every member of it before the first cure.
 
 ## Acceptance (numbered, each checkable)
 
@@ -68,6 +77,13 @@ Waits on: <a train | a slot | nothing>   (every "run the gate" line says what it
 - A READ writes its verdict to `$(bash <orient-brief folder>/brief.sh --evidence-dir <ROW>)verdict-<sha12>.md` (first 12 characters of the sha), the one path the seat's `brief.sh --verdict <ROW> <sha>` looks under, on the machine the seat reads it. Other evidence files (mutant logs, probes) go in the same folder.
 - To read a tip in a fresh clone, make a branch at it (`git switch -c read-<row> <sha>`) or add a work tree (`git worktree add <dir> <sha>`); a detached checkout in a clone's first work tree can be refused by a project hook.
 - A handover or board line about a card copies its id, not its title.
+- Rebase FIRST, then run the precheck once: a receipt on the old tip is void.
+- Squash your own commits before a rebase that will conflict, and take a new branch name so the READ-PASS tip stays.
+- One sentence a line: read each changed line aloud for a full stop in the middle.
+- A repro script starts with `set -euo pipefail` and quotes every scratch path; fixtures come from the test helper.
+- Measure a test file alone, then write its timeout from the measurement.
+- A STEP 0 with a reproduction per part drops a part that does not reproduce before any code.
+- A guard row writes the table of every spelling git accepts for the refused form BEFORE the first build; a ruling that flips a pass to a refuse greps the existing pin lists for the old form in the same commit.
 - A hand-off lists its files from `git show --stat <tip>`, never from memory.
 - Before the first edit of a PAUSED row, run `git branch -r --contains <tip>`: another row may have taken the work.
 - A cloud launch needs a contract file on the branch; the brief names every file the launcher asks for.

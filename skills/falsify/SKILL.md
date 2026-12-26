@@ -83,6 +83,16 @@ A falsify that skips one of these has proved nothing, in either direction:
 - [ ] **A green mutant sends you to the second path.** Find the other code that reaches the same result, mutate both, and state what the check proves: at least one path works.
 - [ ] **Stderr stays visible and one target tree is named.** No `2>/dev/null` on anything that edits files; after restore, diff-verify every tree the command could have reached.
 - [ ] **The check was calibrated before it judged anything.** It passed a null edit (no change) and the output already accepted, failed a known-bad change, and ran over the whole real corpus with its refusals counted; a fail without that may be the check's own floor.
+- [ ] **A zero needs a counter or a control arm.** A count of 0 faults says nothing until a counter shows the case came (0 faults while no foe had fallen) or a control arm that must find it did; a rare case is counted with two players, one at random and one that seeks it.
+- [ ] **A meter that gives every pair the same difference is suspect.** Play one tree against ITSELF in two starts: it must give 0.
+- [ ] **A reader's own model is tested with planted faults** and a count of how many it reached, beside the count the tests reached.
+- [ ] **The cure's own mutant goes through your own walk before you quote its zero.** A walk that stays green with the cure out proves nothing.
+- [ ] **A green mutant is "without effect" only after a play of the other way to move the thing.** Then say which it is: dead code, a weak mutant or a missing test; a mutant no test can turn red after a cure may mean the line is not needed.
+- [ ] **A "never" line is tried by every input that reaches it.** A test written for a found hole is green on the old code, so its proof is the mutant.
+- [ ] **A clean-up puts back what the FILE says, never a typed value** (the mutant "shipped ON" for every row that adds a switch).
+- [ ] **A control is built before the subject** (a control built after it may reset a global); a check that waits between two events is played with zero distance too.
+- [ ] **A helper that ends in `grep -c` returns 1 when the count is 0**; read its result as an exit code only after you have run it on an empty case.
+- [ ] **A guard on a git subcommand starts from the table of every spelling git accepts for the refused form** (stdin form, flag order, a unique flag prefix, a wrapper such as printf or echo); a mutant that turns an old pin red is a signal that the pin asserted the old behavior.
 
 ## Mutant design
 
@@ -102,6 +112,7 @@ A falsify that skips one of these has proved nothing, in either direction:
 | **Mutate the shipped read of a feature switch** — rename the key it reads, or flip its shipped default, so the read is dead | Tests that set the switch through an override stay green with a dead read; one test must read the SHIPPED value, and this mutant must go red |
 | **Break the play, not only a computed value** - a test that plays a case needs a mutant that breaks the play itself | Mutants of a computed value alone can all go red while the played case never reaches the check that matters |
 | **The fix under test** - put the fix of the branch under test among the mutants | A plain mutant shows a pin can fail; undoing the fix shows it fails for the right reason |
+| **One mutant per caller** - a helper with several callers gets a mutant for each caller; a list of tests gets a mutant for EVERY test | One caller or one test that stays green hides behind the others |
 | **Flip the policy constant once** — change the tuned value and see which pins go red | Finds pins bound to today's scenario instead of the rule |
 | **Paste the guard onto the other kind** — copy it to a different kind of object, nest it away from the use, make it a no-op (`if G: pass`), join it with `and not G` | A guard counts only where it controls the use; each of these must go red |
 
