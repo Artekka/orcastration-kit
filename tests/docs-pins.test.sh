@@ -473,5 +473,11 @@ pin "2457 brief: the base sha is the base, the ref its name" templates/briefs/_T
 pin "2457 orchestrate: finds checked against rows minted since" skills/orchestrate/SKILL.md "checked against the rows minted since it was written, by their words"
 pin "2457 orchestrate: who else hears the event" skills/orchestrate/SKILL.md "list who else hears it"
 pin "2457 orchestrate: the spaced-path recipe" skills/orchestrate/SKILL.md "A path with a space gets its worktree recipe"
+pin "2457 brief: squash your own commits before a conflicting rebase" templates/briefs/_TEMPLATE.md "Squash your own commits before a rebase that will conflict"
+pin "2457 brief: one sentence a line" templates/briefs/_TEMPLATE.md "One sentence a line: read each changed line aloud"
+pin "2457 brief: a repro script starts with set -euo pipefail" templates/briefs/_TEMPLATE.md "A repro script starts with \`set -euo pipefail\`"
+pin "2457 brief: measure a test file alone" templates/briefs/_TEMPLATE.md "Measure a test file alone, then write its timeout"
+pin "2457 brief: a STEP 0 reproduction per part" templates/briefs/_TEMPLATE.md "A STEP 0 with a reproduction per part drops a part"
+pin "2457 orchestrate: the fill limit is checked before the next read" skills/orchestrate/SKILL.md "the seat checks the brief's fill limit for a second read"
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
