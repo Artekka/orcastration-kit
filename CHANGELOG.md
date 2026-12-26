@@ -2,6 +2,15 @@
 
 Newest first.
 
+## Unreleased
+
+**A recycle no longer waits on a dead process, starts in the right folder on the second machine, and judges a brief against a fresh origin.**
+- **Fixed: a process that ended and that its parent has not reaped (state Z) counts as dead.** It keeps its pid, so `kill -0` still answered for it. `launch_alive` (`scripts/lib-launch.sh`; the state is read from `/proc` or `ps -o stat=`; an unreadable state counts as alive) now ends the two wrapper waits of an in-place recycle at once (a zombie wrapper cost the full 60 s plus 30 s and then "NOT opening a tab"), and the live-shell look no longer counts a zombie shell child as live work.
+- **Fixed: a recycle sent to the second machine (`--host`) starts in the project folder there.** The far command ran in the login folder and ended "no repo dir"; it now begins with a `cd` into the project folder.
+- **Fixed: the stale-brief check reads origin after the fetch.** A checkout that was behind origin judged the brief's age on an old origin and refused (exit 3) a brief that origin already has a resume note for. One fetch now runs before both brief checks; a fetch that fails or times out keeps the old judgment and says so.
+- **Changed: the launch-load refusal of a `--here` recycle of a name that runs here says to leave out `--here`** (the recycle replaces it where it runs and adds no session).
+- Tests: `S23` of `tests/recycle-safety.test.sh` (a real zombie made by the test's own child, a fake `ps` for the unreadable and macOS branches), `B10` of `tests/recycle-brief.test.sh`, the far-folder case of `tests/recycle-host.test.sh`, two cases of `tests/hook-launch-load-guard.test.sh`.
+
 ## 0.25.20 - 2026-12-25
 
 **The lessons of a train, a falsify battery, a READ and a brief, as text.** No code changes.
