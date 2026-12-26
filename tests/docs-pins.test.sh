@@ -287,13 +287,15 @@ pin "2436 hooks: LESSONS says what each hook refuses" docs/LESSONS.md "a new fil
 nopin "2436 hooks: the worktrees key does not gate the layout hooks" $T "With \`worktrees: enforced\` and \`safety_guards: on\` the hooks refuse"
 # Four small faults of a project's first READs: the hand-off check path, the verdict name, the stale-entry text, the fresh-clone checkout.
 nopin "hand-off check: no bare skills/ path (a project has none)" $O "bash skills/orient-brief/brief.sh"
+bare="$(grep -rlF "bash skills/orient-brief/brief.sh" "$ROOT/skills" "$ROOT/templates" "$ROOT/docs" "$ROOT/README.md" "$ROOT/agents" 2>/dev/null | sed "s#^$ROOT/##" | tr '\n' ' ')"
+[ -z "$bare" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL no skill, template, doc or agent file names the bare skills/ path (a project has none): $bare"; }
 pin "hand-off check: names the plugin folder form" $O "bash <orient-brief folder>/brief.sh --check <ROW>"
 pin "READ template: the verdict is written through --evidence-dir" templates/briefs/_TEMPLATE.md 'brief.sh --evidence-dir <ROW>)verdict-<sha12>.md'
 pin "READ template: other evidence goes in the same folder" templates/briefs/_TEMPLATE.md "Other evidence files (mutant logs, probes) go in the same folder."
 pin "READ template: a tip in a fresh clone" templates/briefs/_TEMPLATE.md 'git switch -c read-<row> <sha>'
 pin "READ template: a detached checkout can be refused" templates/briefs/_TEMPLATE.md "a detached checkout in a clone's first work tree can be refused by a project hook"
 pin "brief.sh: a verdict miss names the expected file" skills/orient-brief/brief.sh "expected file verdict-"
-pin "disk-sweep: a gone directory says who prunes" scripts/disk-sweep.sh "its directory is gone; the entry is stale (the seat or Art runs \`git worktree prune\`; a builder or reader leaves it)"
-pin "worktree lib: a gone directory says who prunes" scripts/lib-builder-worktree.sh "its directory is gone; the entry is stale (the seat or Art runs \`git worktree prune\`; a builder or reader leaves it)"
+pin "disk-sweep: a gone directory says who prunes" scripts/disk-sweep.sh 'its directory is gone; the entry is stale (the seat or Art runs \`git worktree prune\`; a builder or reader leaves it)'  # escaped: a bare backtick in a double-quoted message runs the command
+pin "worktree lib: a gone directory says who prunes" scripts/lib-builder-worktree.sh 'its directory is gone; the entry is stale (the seat or Art runs \`git worktree prune\`; a builder or reader leaves it)'  # escaped: a bare backtick in a double-quoted message runs the command
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

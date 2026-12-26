@@ -332,5 +332,15 @@ has "F14 only the clean detached tree and the clean branch tree are removable" "
 # F15 key on does not change a BRANCH tree's verdict (the same line as key off)
 sandbox; tree "$SB/b1" b/one 1; k0="$(line_of "$SB/b1" "$(poll)")"; keyon; k1="$(line_of "$SB/b1" "$(poll)")"; eq "F15 a branch tree reads the same with the key on" "$k0" "$k1"
 
+# The "directory is gone" reason prints the command it names and runs NOTHING: its text once held `git worktree prune` in backticks inside
+# a double-quoted string, so every call pruned every stale entry of the repo the caller stood in (the text lost the command too).
+sandbox; tree "$SB/p1" r/p1 1; tree "$SB/p2" r/p2 1; rm -rf "$SB/p1" "$SB/p2"
+n0="$(git -C "$SB/work" worktree list | wc -l | tr -d ' ')"
+msg="$(cd "$SB/work" && . "$LIB" && worktree_removal_blocker "$SB/p1" r/p1 2>&1)"
+n1="$(git -C "$SB/work" worktree list | wc -l | tr -d ' ')"
+eq "H1 a gone folder: the other stale entry stays (entry count unchanged)" "$n0" "$n1"
+has "H1 the reason prints the command: git worktree prune" 'git worktree prune' "$msg"
+has "H1 the reason names who runs it" "the seat or Art runs" "$msg"
+
 echo "work-trees-poll: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
