@@ -183,3 +183,4 @@ f9824567a15b0b2d3605c426f86750e9662c2f433443308f71d52347f80f2ba8  work-path.sh  
 09caff7bea2ddaba03e12512b43078023b5c6f62e74f7c607735b9ad414fcce2  work-trees-poll.sh  0.25.12
 c82e8c3b0da7bdff769a6e349c15ba0ad9d99024a3dbd9bd1acd8f389f0875a4  work-trees-poll.sh  0.25.16
 2fcdb1c5e54455382a75b01fc7f0fa3b39b83c5fa3f5ed50aa7065d411c632c8  worktree-discard.sh  0.19.0
+51e0ab429288245d5d6dcfb14ce369a277c6ea9c5a88f14e9f158495fcb841ac  retro-worktrees.sh  unreleased
