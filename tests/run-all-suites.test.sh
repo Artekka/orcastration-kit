@@ -114,5 +114,15 @@ rm -f "$SB/hold"/*; run "$SB/l10" PATH="$SB/bin:$PATH" HOLD_DIR="$SB/hold"; m1="
 rm -f "$SB/hold"/*; run "$SB/l11" PATH="$SB/bin:$PATH" HOLD_DIR="$SB/hold"; m2="$(cat "$SB/hold"/marker.* 2>/dev/null)"
 case "$m1" in ''|none) bad "7 the suite saw no KIT_SUITE_RUN" ;; *) ok ;; esac; [ "$m1" != "$m2" ] && ok || bad "7 two runs share one marker: $m1"
 
+# 8. a suite that calls a helper it never defined ends 0 and looks green, but its checks never ran: its log holds "command not found" -> RED
+suite c 'hasnt "x" "y"; echo "ran-c"; exit 0'
+run "$SB/l12" PATH="$SB/bin:$PATH"
+eq "8 exit 1" 1 "$RC"; eq "8 last line names the vacuous suite" "SUITES RED 1 of 4: c.test.sh" "$(last)"
+has "8 says why" "c.test.sh RED: its log holds 'command not found'" "$OUT"; has "8 its rc line still says rc=0" "c.test.sh rc=0" "$OUT"
+suite c 'hasnt "x" "y"; exit 1'
+run "$SB/l13" PATH="$SB/bin:$PATH"; eq "8 a red suite with the same text is counted once" "SUITES RED 1 of 4: c.test.sh" "$(last)"
+suite c 'echo "ran-c"; exit 0'
+run "$SB/l14" PATH="$SB/bin:$PATH"; eq "8 a clean suite stays green" "ALL SUITES GREEN 4 of 4" "$(last)"
+
 echo "run-all-suites: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
