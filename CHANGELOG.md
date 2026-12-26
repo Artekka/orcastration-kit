@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.25.20 - 2026-12-25
 
 **The lessons of a train, a falsify battery, a READ and a brief, as text.** No code changes.
 - **Added: train lessons.** `assemble-train` (the next train's first trial starts on the prior train's tip; a merge message draws every fact from the rider's whole chain; a rider that waits for a pick goes last) and `audit-train` (a union proved against the right merge base; a text proof of a union says nothing of two rules together; "not wired" needs two searches; one read can judge two rows, the full gate waits for it).
