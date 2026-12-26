@@ -374,7 +374,7 @@ correcting the orchestrator, or a sibling correcting itself.*
     hand drifts at the first edit above it; the script fails instead of printing a wrong line number.
 
 68. **A time guess for a cloud run comes from its first block of output, not from a local run.** The machines differ; the
-    first block already shows the pace of the real one.
+    first block already shows the pace of the cloud machine.
 
 69. **A list of tests made by grep says in which configuration each one runs.** A file that matches the grep may be skipped,
     filtered or run only in another mode; the list names the mode, or it overstates what ran.
