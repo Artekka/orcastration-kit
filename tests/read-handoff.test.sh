@@ -106,6 +106,34 @@ eq "a hung check: refused (66)" 66 "$RC"; has "a hung check: says the limit" "ti
 grep -q 'READ_HANDOFF_CHECK_TIMEOUT_S:-120' "$RH" && ok || bad "the default limit is not 120 s"
 printf 'evidence dir:   %s/<YYYY>/<Month>/<row>/\n' "$EV" > "$SEAT/docs/orchestration/ORCHESTRATION.md"; git -C "$SEAT" commit -qam "no chk 2" 2>/dev/null; git -C "$SEAT" push -q origin HEAD:main 2>/dev/null
 
+# 5c. a host with neither `timeout` nor `gtimeout` (macOS by default): the check still runs, a failure still refuses, a hung check is
+# still ended at the limit with the same refusal. PATH holds every tool of the host except those two.
+NB="$TMP/nobin"; mkdir -p "$NB"
+for d in /usr/bin /bin; do for f in "$d"/*; do n="${f##*/}"; case "$n" in timeout|gtimeout) continue ;; esac; [ -e "$NB/$n" ] || ln -s "$f" "$NB/$n" 2>/dev/null; done; done
+[ -z "$(PATH="$NB" command -v timeout gtimeout)" ] && ok || bad "5c: timeout or gtimeout is still on the test PATH"
+setchk "bash $TMP/chk/pass.sh"
+PATH="$NB" rh b1 "$SHA" S3-1; eq "5c no timeout: a passing check passes" 0 "$RC"; has "5c no timeout: said in the line" "gate: receipt check passed" "$SO"
+setchk "bash $TMP/chk/fail.sh"
+PATH="$NB" rh b1 "$SHA" S3-1; eq "5c no timeout: a failing check is refused" 66 "$RC"; has "5c no timeout: its exit" "exit 7" "$SE"
+setchk "bash $TMP/chk/hang.sh"
+t0=$(date +%s); PATH="$NB" READ_HANDOFF_CHECK_TIMEOUT_S=2 rh b1 "$SHA" S3-1; t1=$(date +%s)
+eq "5c no timeout: a hung check is refused (66)" 66 "$RC"; has "5c no timeout: the limit is named, so the fallback returned 124" "time limit" "$SE"
+[ $((t1 - t0)) -lt 15 ] && ok || bad "5c no timeout: a hung check kept the script for $((t1 - t0)) s with a 2 s limit"
+printf 'evidence dir:   %s/<YYYY>/<Month>/<row>/\n' "$EV" > "$SEAT/docs/orchestration/ORCHESTRATION.md"; git -C "$SEAT" commit -qam "no chk 3" 2>/dev/null; git -C "$SEAT" push -q origin HEAD:main 2>/dev/null
+
+# 5d. --brief <file>: the row's brief lives in ANOTHER repo (a kit row run from the kit tree, its brief in the project). The contract
+# step reads that file and skips the lookup in this tree; a missing file is refused with its path; nothing is left in $TMPDIR.
+mkdir -p "$TMP/other-brief" "$TMP/tmpd"; printf '# S9-9 brief\nacceptance: the text\n' > "$TMP/other-brief/S9-9.md"
+printf '# S9-9 brief\nGATE GREEN at 0123456789ab\n' > "$TMP/other-brief/S9-9-bad.md"
+rh b1 "$SHA" S9-9; eq "5d without --brief, a row with no brief in this repo: refused (65)" 65 "$RC"
+TMPDIR="$TMP/tmpd" rh b1 "$SHA" S9-9 --brief "$TMP/other-brief/S9-9.md"; eq "5d --brief: the contract check reads the file (exit)" 0 "$RC"; has "5d --brief: contract clean" "contract clean" "$SO"
+eq "5d --brief: no scratch folder left behind" "" "$(ls -A "$TMP/tmpd")"
+TMPDIR="$TMP/tmpd" rh b1 "$SHA" S9-9 --brief "$TMP/other-brief/S9-9-bad.md"; eq "5d --brief: a result line in that file is refused (65)" 65 "$RC"; has "5d --brief: names the kind" "result line" "$SE"
+eq "5d --brief, refused: no scratch folder left behind" "" "$(ls -A "$TMP/tmpd")"
+rh b1 "$SHA" S9-9 --brief "$TMP/other-brief/no-such.md"; eq "5d --brief: a missing file is refused (65)" 65 "$RC"; has "5d --brief: the refusal names the path" "$TMP/other-brief/no-such.md" "$SE"
+rh b1 "$SHA" S9-9 --brief; eq "5d --brief without a file: usage (64)" 64 "$RC"
+SO="$(cd "$TMP/other-brief" && bash "$RH" -C "$SEAT" b1 "$SHA" S9-9 --brief S9-9.md 2>&1)"; RC=$?; eq "5d --brief with a relative path and -C" 0 "$RC"
+
 # 6. origin (67 not at the sha or no branch, 68 cannot ask)
 printf 'GATE GREEN at %s\n' "$SHA2" > "$TMP/g2.log"
 rh b1 "$SHA2" S3-1 --log "$TMP/g2.log"; eq "origin's branch is at another sha: exit" 67 "$RC"; has "mismatch names the push" "git push origin" "$SE"

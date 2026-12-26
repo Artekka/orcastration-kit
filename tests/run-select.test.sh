@@ -54,6 +54,7 @@ printf '%s\n' "$OUT" | grep -q 'a path or a pattern' && ok || bad "6b ONLY glob:
 refused "SKIP glob" KIT_TEST_SKIP='?.test.sh'; printf '%s\n' "$OUT" | grep -qF '?.test.sh' && ok || bad "6b SKIP glob: the name is not in the message: $OUT"
 refused "ONLY bracket glob" KIT_TEST_ONLY='[ab].test.sh'
 refused "ONLY path" KIT_TEST_ONLY='sub/a.test.sh'; printf '%s\n' "$OUT" | grep -qF 'sub/a.test.sh' && ok || bad "6b ONLY path: the name is not in the message: $OUT"
+printf '%s\n' "$OUT" | grep -qF 'give the bare file name, for example recycle-safety.test.sh' && ok || bad "6b ONLY path: the message does not name the form wanted: $OUT"
 refused "ONLY parent path" KIT_TEST_ONLY='../tests/a.test.sh'
 refused "ONLY a lone space" KIT_TEST_ONLY=' '
 run KIT_TEST_ONLY="a.test.sh" KIT_TEST_SKIP="a.test.sh"; [ "$RC" -ne 0 ] && ok || bad "6b ONLY and SKIP naming the same file: exit $RC (a green empty run)"

@@ -2,6 +2,17 @@
 
 Newest first.
 
+## 0.25.26 - 2026-12-26
+
+**Hand-off scripts, part 2: a release-bump helper and five small script faults.**
+- **Added: `scripts/release-bump.sh <version> [--dry-run]`** edits the five version places of a release (both manifests, the bug-report placeholder, the disk-sweep version pin, the CHANGELOG heading) and prints the README line still written by hand. It refuses a version not above the current one (or with a leading zero), a dirty tree and a CHANGELOG with no Unreleased block, checks every pattern before it writes a file, and its last line names the `kit-copy-hashes.sh --generate` step a release with an unreleased manifest line needs.
+- **Fixed: `brief.sh --check` no longer refuses a verdict format line** ("Verdict: PASS (...) or DEVIATES (...)": two or more whole result words, joined only by "or", "/" or a comma, a parenthesized remark between them ignored). A line with one result word ("Verdict: PASS (1 note)", "PASS (the suite passes)") or with other text between two ("PASS, no part BROKEN") is still refused.
+- **Added: `retro-worktrees.sh --branch <whole name>`** removes one named branch's tree; `--prefix seat/` also matched other sessions' trees.
+- **Fixed: `read-handoff.sh` runs the receipt check on a host with no `timeout`** (macOS): `timeout`, else `gtimeout`, else a background-and-kill fallback that returns 124 at the limit. **Added: `--brief <file>`** for a row whose brief lives in another repo (a kit row run from the kit tree).
+- **Fixed: `run-all-suites.sh` reds a suite whose log holds "command not found"** (a helper the suite never defined counts nothing, so its checks never ran and the suite looked green); its own summary line says RED.
+- **Fixed: the `KIT_TEST_ONLY` path refusal** (`tests/run.sh` and `run-all-suites.sh`) names the form it wants: the bare file name.
+- **Changed: the READ message for a kit row names `scripts/read-handoff.sh <branch> <sha> <ROW>`** (with `--brief <file>` for a brief in another repo) (one line in the orchestrate skill's READ hand-off step and one in the brief template).
+
 ## 0.25.25 - 2026-12-26
 
 **The third batch of lessons from a project's first weeks, as text.** No code changes.

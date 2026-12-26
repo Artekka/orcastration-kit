@@ -19,8 +19,8 @@
 # The refusal prints only the file, the line number and the kind (ruler, verdict, gate, precheck, tests): a
 # reader never sees the result it was kept from. A result line starts a line, after optional spaces and markdown
 # marks (- * > # |), with RULER, VERDICT:, GATE GREEN/RED, PRECHECK GREEN/RED/INCOMPLETE, Tests N passed or
-# Test Files N passed, in any case. A backtick-led line (a quoted output spec) and a sentence that quotes a verdict
-# pass on purpose. Builder evidence goes in <ROW>.evidence.md, a file this script never prints.
+# Test Files N passed, in any case. A backtick-led line (a quoted output spec), a sentence that quotes a verdict and a format line
+# (a VERDICT line whose whole result words are two or more, joined by "or", "/" or a comma: "Verdict: PASS (...) or DEVIATES (...)") pass on purpose. Builder evidence goes in <ROW>.evidence.md, a file this script never prints.
 # Only --check, --evidence-dir and --verdict exit non-zero (2 on a bad row); the injected modes always exit 0.
 mode=inject
 case "${1:-}" in --read) mode=read; shift ;; --check) mode=check; shift ;; --evidence-dir) mode=evdir; shift ;; --verdict) mode=verdict; shift ;; esac
@@ -120,7 +120,21 @@ kind_hits() {  # <kind> <ERE>: "<line> <kind>" for every line of the contract th
 }
 if [ -n "$src" ]; then
   hits="$( { kind_hits ruler "${P}RULER"
-             kind_hits verdict "${P}VERDICT[*_]*:|${PN}VERDICT[*_]*:[[:space:]*_]*(PASS|DEVIATES|BROKEN|FAIL)"
+             # A format line is passed: TWO OR MORE WHOLE result words (PASS, DEVIATES, BROKEN, FAIL; "passes", "FAILED", "bypassed" are not
+             # words of the set) with ONLY a comma, a space, "or" or "/" between neighbours (a parenthesized remark in between is dropped first) ("Verdict: PASS (...) or DEVIATES (...)",
+             # "PASS/DEVIATES/BROKEN"). One result word, "Verdict: PASS (1 note)" included, or two words with other text between
+             # them ("Verdict: PASS, no part BROKEN"), is a verdict and is refused.
+             printf '%s\n' "$text" | LC_ALL=C grep -niE -e "${P}VERDICT[*_]*:|${PN}VERDICT[*_]*:[[:space:]*_]*(PASS|DEVIATES|BROKEN|FAIL)" |
+               awk '{ n = $0; sub(/:.*/, "", n); u = toupper($0); sub(/^[0-9]+:/, "", u); k = 0; base = 0; rest = u
+                      while (match(rest, /(PASS|DEVIATES|BROKEN|FAIL)/)) {
+                        st = base + RSTART; en = st + RLENGTH - 1; base = en; rest = substr(u, en + 1)
+                        if (substr(u, st - 1, 1) ~ /[A-Z]/ || substr(u, en + 1, 1) ~ /[A-Z]/) continue
+                        k++; ws[k] = st; we[k] = en }
+                      ok = (k >= 2)
+                      for (i = 1; ok && i < k; i++) { g = substr(u, we[i] + 1, ws[i + 1] - we[i] - 1)
+                        while (gsub(/\([^()]*\)/, "", g)) ;   # a parenthesized remark between two words is not part of the join
+                        if (!(g ~ /^[ ,]*((OR|\/)[ ,]*)?$/)) ok = 0 }
+                      if (!ok) print n " verdict" }'
              # "GATE GREEN" is a result as it stands; the colon form "Gate: GREEN" is also an instruction in older briefs ("Gate: RED
              # and mid-row, run ..."), so it refuses only when GREEN or RED ends the line or is followed by ( [ at full on scoped or a sha
              kind_hits gate "${P}(✅|❌)? *(PRECHECK )?GATE +(GREEN|RED)|${P}(✅|❌)? *(PRECHECK )?GATE: +(GREEN|RED)([[:space:]]*($|[(\[])|[[:space:]]+(at|full|on|scoped)([^A-Za-z]|$)|[[:space:]]+[0-9a-f]{7,40}([^0-9a-f]|$))"

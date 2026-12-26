@@ -4,7 +4,7 @@
 # One log a suite (<logdir>/<suite file>.log; the HUD suite is <logdir>/status-hud.log), one `<name> rc=<n> <secs>s` line a suite, the
 # same lines in <logdir>/summary.txt, and a LAST line the caller can wait on:
 #   ALL SUITES GREEN <n> of <n>              exit 0
-#   SUITES RED <k> of <n>: <name>, <name>    exit 1   (a red suite, the HUD suite, or `leftover-processes`)
+#   SUITES RED <k> of <n>: <name>, <name>    exit 1   (a red suite, a suite whose log holds "command not found" though it exited 0, the HUD suite, or `leftover-processes`)
 # Exit 2 = usage, or a selection that runs nothing (as tests/run.sh: a green empty run is never printed).
 # What a full `bash tests/run.sh` covers, this covers: every tests/*.test.sh (each through `KIT_TEST_ONLY=<file> bash tests/run.sh`,
 # so run.sh's own checks and its `env -u TMUX` stay in one place) and the status HUD's own suite, run the way run.sh runs it
@@ -44,7 +44,7 @@ only=" "; skip=" "
 for v in KIT_TEST_ONLY KIT_TEST_SKIP; do
   for n in ${!v:-}; do
     n="${n#./}"
-    case "$n" in */*|*[\*\?\[]*) echo "run-all-suites: $v names a path or a pattern, not a test file name: $n" >&2; exit 2 ;; esac
+    case "$n" in */*|*[\*\?\[]*) echo "run-all-suites: $v names a path or a pattern, not a test file name: $n (give the bare file name, for example recycle-safety.test.sh)" >&2; exit 2 ;; esac
     [ -f "$TESTS/$n" ] || { echo "run-all-suites: $v names no test file: $n" >&2; exit 2; }
     if [ "$v" = KIT_TEST_ONLY ]; then only="$only$n "; else skip="$skip$n "; fi
   done
@@ -105,8 +105,13 @@ run_entry() {
   done
   wait "$cur"; rc=$?
   cur=""; n_run=$((n_run+1))
-  say "$name rc=$rc $((SECONDS - start))s"
-  [ "$rc" -eq 0 ] || reds+=("$name")
+  if [ "$rc" -ne 0 ]; then say "$name rc=$rc $((SECONDS - start))s"; reds+=("$name")
+  elif grep -qF -- 'command not found' "$log" 2>/dev/null; then
+    # a helper the suite never defined prints this and counts nothing, so its checks never ran and the suite still ends green (a vacuous green):
+    # the suite's own summary line says RED, so a reader of the summary alone never sees a plain "rc=0" for it
+    say "$name rc=$rc $((SECONDS - start))s RED: its log holds 'command not found' (a helper the suite never defined counts nothing, so a check never ran): $log"; reds+=("$name")
+  else say "$name rc=$rc $((SECONDS - start))s"
+  fi
 }
 
 say "run-all-suites: ${#suites[@]} suites, logs in $logdir"

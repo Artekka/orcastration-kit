@@ -57,6 +57,13 @@ has "the summary line" "retro-worktrees: removed 1, kept 0" "$out"
 [ ! -d "$a" ] && ok || bad "the tree directory is still there"
 [ -n "$(git -C "$SB/work" branch --list 's5e307/a')" ] && ok || bad "the branch ref was deleted (it must stay)"
 
+# --branch takes the WHOLE branch name: seat/train-1 never matches seat/train-12 (a prefix would), and --prefix with --branch is refused
+sandbox; tree seat/train-1 1; ta="$TREE"; tree seat/train-12 1; tb="$TREE"
+out="$(rw --branch seat/train-1)"; has "--branch removes the named tree" "retro-worktrees: removed 1, kept 0" "$out"
+[ ! -d "$ta" ] && [ -d "$tb" ] && ok || bad "--branch seat/train-1 removed the wrong set"
+out="$(rw --branch seat/train-1 --prefix seat/)"; has "--branch with --prefix is refused" "rc=2" "$out"
+out="$(rw --branch '')"; has "an empty --branch is refused" "rc=2" "$out"
+
 sandbox; tree s5e307/a 1; tree other/b 1
 out="$(rw --prefix s5e307/)"
 hasnt "another prefix is not even mentioned" "other-b" "$out"; [ -d "$TREE" ] && ok || bad "a tree with another prefix was removed"
