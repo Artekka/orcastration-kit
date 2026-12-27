@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 0.25.28 - 2026-12-26
+
+- **Added: `recycle-sibling.sh` prints the form that works when it finds no project folder** (a call from outside the repo). When the team block names a second machine and its project folder, the refusal (still exit 64) adds the `ssh` command that syncs the checkout there and recycles the name with `--here`. It is printed, never run. With no second machine set, the refusal text is unchanged.
+- **Changed: three `recycle-sibling.sh` refusals name their allowed form.** The `--here` refusal for a name that runs on the second machine, the memory-floor refusal for a new session (both exit 73) and the live-shells refusal (exit 3) each add an `Allowed form:` line. Exit codes and the old lines are unchanged.
+- **Added: a clone far behind its origin says so.** `read-handoff.sh` adds one `note:` line on stderr (stdout stays the one OK line) when the checkout is over 20 commits behind its upstream. `kit-init` and the brief template say: build kit changes in a fresh worktree off the kit origin branch; the local kit clone may be far behind.
+
 ## 0.25.27 - 2026-12-26
 
 **The deploy monitor's startup race, the release helper's last line, and the end of a verdict format line.**

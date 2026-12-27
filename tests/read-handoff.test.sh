@@ -164,5 +164,19 @@ SO="$(cd "$TMP" && bash "$RH" -C "$SEAT" b1 "$SHA" S3-1 --log "$LOG" 2>&1)"; RC=
 head -30 "$RH" | grep -q 'receipt check:' && ok || bad "header does not name the receipt check: key"
 head -30 "$RH" | grep -qi 'not replaced' && ok || bad "header does not say the project's own check is not replaced"
 
+# 12. a checkout far behind its upstream: ONE note on stderr (over 20 commits), nothing on stdout, no note at 20 or on a branch with no upstream
+OLD="$TMP/old"; PUSHER="$TMP/pusher"
+git clone -q "$ORIGIN" "$OLD" 2>/dev/null; git clone -q "$ORIGIN" "$PUSHER" 2>/dev/null
+OLDSHA="$(git -C "$OLD" rev-parse HEAD)"
+for i in $(seq 1 20); do git -C "$PUSHER" commit -q --allow-empty -m "n$i"; done
+git -C "$PUSHER" push -q origin main 2>/dev/null; git -C "$OLD" fetch -q origin
+SO="$(bash "$RH" -C "$OLD" main "$OLDSHA" S3-1 2>"$TMP/rh.err")"; RC=$?; SE="$(cat "$TMP/rh.err")"
+hasnt "behind: 20 commits is no note" "commits behind its origin" "$SE"
+git -C "$PUSHER" commit -q --allow-empty -m n21; git -C "$PUSHER" push -q origin main 2>/dev/null; git -C "$OLD" fetch -q origin
+SO="$(bash "$RH" -C "$OLD" main "$OLDSHA" S3-1 2>"$TMP/rh.err")"; RC=$?; SE="$(cat "$TMP/rh.err")"
+has "behind: 21 commits adds the note" "read-handoff: note: this checkout is 21 commits behind its origin; read and build in a fresh worktree off the origin, not here" "$SE"
+hasnt "behind: the note is not on stdout" "commits behind" "$SO"
+rh b1 "$SHA" S3-1 --log "$LOG"; hasnt "no upstream: no note" "commits behind its origin" "$SE"
+
 echo "read-handoff: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

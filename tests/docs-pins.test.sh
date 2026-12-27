@@ -489,5 +489,13 @@ pin "2461 CHANGELOG: a format line ends at its last result word" CHANGELOG.md "r
 pin "2461 brief.sh names the known gap" skills/orient-brief/brief.sh "KNOWN GAP (kept, not fixed): the text INSIDE"
 pin "2461 CHANGELOG: the header names all three subjects" CHANGELOG.md "the release helper's last line, and the end of a verdict format line.**"
 pin "2461 CHANGELOG: one trailing period, colon or semicolon" CHANGELOG.md "One trailing period, colon or semicolon is allowed"
+# Recycle and the launcher: a kit row builds off the kit origin, the local kit clone may be far behind.
+pin "2463 CHANGELOG A: the form that works is printed, never run" CHANGELOG.md "It is printed, never run."
+pin "2463 CHANGELOG A: no second machine, the refusal is unchanged" CHANGELOG.md "With no second machine set, the refusal text is unchanged."
+pin "2463 CHANGELOG C: three refusals name their allowed form" CHANGELOG.md "each add an \`Allowed form:\` line."
+pin "2463 kit-init: the local kit clone may be far behind" skills/kit-init/SKILL.md "A local clone of the kit may be far behind its origin. To change the kit itself, build in a fresh worktree off the kit origin branch, never in that clone."
+pin "2463 brief template: a kit row builds in a fresh worktree off the kit origin" templates/briefs/_TEMPLATE.md "A kit row builds in a fresh worktree off the kit origin branch; the local kit clone may be far behind its origin, so never build in it."
+pin "2463 read-handoff: the behind note is on stderr" scripts/read-handoff.sh "commits behind its origin; read and build in a fresh worktree off the origin, not here\" >&2"
+pin "2463 CHANGELOG F: the behind note, stdout stays one line" CHANGELOG.md "(stdout stays the one OK line) when the checkout is over 20 commits behind its upstream"
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

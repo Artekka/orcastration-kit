@@ -115,7 +115,24 @@ while [ $# -gt 0 ]; do
 done
 if [ -n "$HOST" ] && [ "$HERE_ONLY" = 1 ]; then echo "--host and --here contradict each other: name one machine" >&2; exit 64; fi
 [ "${#args[@]}" -le 2 ] || { echo "too many arguments (<Name> [prompt] only; quote a prompt that has spaces): ${args[*]}" >&2; usage; }
-REPO="$(launch_repo "$REPO")" || exit 64
+# No project folder here (a call from the first machine's home, not its repo): when the team block names a second machine and its
+# project folder, print the command that recycles the name THERE (it is only printed, never run). Nothing is printed when either key is
+# unset, so a one-machine project sees the old refusal byte for byte.
+no_repo_hint() {
+  local w far rrepo n="${args[0]:-}"
+  w="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/where-to-run.sh"
+  case "${RECYCLE_WHERE_SCRIPT:-}" in */where-to-run.sh) w="$RECYCLE_WHERE_SCRIPT" ;; esac
+  [ -f "$w" ] || return 0
+  launch_valid_name "$n" || n="<Name>"
+  far="$(WTR_DRY=1 bash "$w" --second-host 2>/dev/null)" || far=""
+  case "$far" in ''|-*|*[!A-Za-z0-9._@:-]*) return 0 ;; esac
+  rrepo="$(WTR_DRY=1 bash "$w" --second-repo 2>/dev/null)" || rrepo=""
+  [ -n "$rrepo" ] || return 0
+  echo "if ${n} runs on ${far}, recycle it there (this script printed the command and did not run it):" >&2
+  rrepo="${rrepo//\$/\\\$}"   # a pasted line must hand the far shell the literal $HOME: the outer double quotes would expand it here
+  echo "  ssh ${far} \"bash -lc 'cd \\\"${rrepo}\\\" && bash scripts/sync-main-checkout.sh && bash scripts/recycle-sibling.sh --here ${n}'\"" >&2
+}
+REPO="$(launch_repo "$REPO")" || { no_repo_hint; exit 64; }
 if [ "$TERM_OPT" = list ]; then launch_list_backends; exit 0; fi
 [ "${#args[@]}" -ge 1 ] || usage
 name="${args[0]}"
@@ -141,7 +158,8 @@ if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ] && [ -f "$WHERE" ]; then
     runs="$(WTR_DRY="$DRY" bash "$WHERE" --runs-on-second "$name" 2>/dev/null)" || runs=unknown
     case "$runs" in
       yes) if [ "$HERE_ONLY" = 1 ]; then
-             echo "refusing to launch ${name} here: a session named ${name} runs on ${far}. Recycle it there (leave out --here), or retire it there first. Nothing was launched." >&2; exit 73
+             echo "refusing to launch ${name} here: a session named ${name} runs on ${far}. Recycle it there (leave out --here), or retire it there first. Nothing was launched." >&2
+             echo "Allowed form: bash scripts/recycle-sibling.sh ${name} (without --here it goes to ${far} by itself), or add --host ${far}." >&2; exit 73
            fi
            echo "recycle: ${name} runs on ${far}: recycling it there" >&2; HOST="$far" ;;
       no) : ;;
@@ -157,7 +175,8 @@ if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ]; then
     if [ "$HERE_ONLY" = 1 ]; then wline="$(WTR_DRY="$DRY" bash "$WHERE" session --on here)" || wrc=$?
     else wline="$(WTR_DRY="$DRY" bash "$WHERE" session)" || wrc=$?; fi
     case "$wrc" in
-      4) echo "refusing to launch ${name}: ${wline#where-to-run: }. Nothing was launched." >&2; exit 73 ;;
+      4) echo "refusing to launch ${name}: ${wline#where-to-run: }. Nothing was launched." >&2
+         echo "Allowed form: free memory here (end an idle session) and run this again, or name the other machine with --host <ssh target> (that helps only when the other machine is above its own memory floor). A recycle of a session that runs here is never refused for memory." >&2; exit 73 ;;
       0) case "$HERE_ONLY:$wline" in
            0:"where-to-run: second "*)
              HOST="$(WTR_DRY="$DRY" bash "$WHERE" --second-host 2>/dev/null)" || HOST=""
@@ -364,6 +383,7 @@ if [ -n "$live" ] && [ "$FORCE" = 0 ]; then
     echo "refusing to recycle '${name}': its session still has live shells, which a SIGTERM would kill or orphan:"
     printf '%s\n' "$live" | sed 's/^/  pid /'
     echo "Wait for them to finish (or have '${name}' stop them), then run this again. --force recycles anyway."
+    echo "Allowed form: ask '${name}' to stop its own task (a live shell is a task of that session), then run this again."
   } >&2
   exit 3
 fi

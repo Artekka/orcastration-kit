@@ -7,6 +7,8 @@ description: Initialize a project for the multi-session orchestration workflow â
 
 Scaffold a repo for the seat + siblings workflow. Sources: `${CLAUDE_PLUGIN_ROOT}/templates/` and `${CLAUDE_PLUGIN_ROOT}/scripts/`. **Every file is created only if missing** â€” an existing board, overlay, log, status doc or script is live state, never scaffolding.
 
+A local clone of the kit may be far behind its origin. To change the kit itself, build in a fresh worktree off the kit origin branch, never in that clone.
+
 ## Steps
 
 1. **Copy what's missing** (prints CREATE/SKIP per file):

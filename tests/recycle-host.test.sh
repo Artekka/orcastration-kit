@@ -19,7 +19,7 @@ ans() { printf '%s\n' "${1#*|}"; exit "${1%%|*}"; }
 case "$*" in
   --second-host) printf '%s\n' "${STUB_HOST:-}" ;;
   "--runs-on-second "*) printf '%s\n' "${STUB_RUNS:-no}" ;;
-  --second-repo) printf '%s\n' '$HOME/proj' ;;
+  --second-repo) if [ "${STUB_NOREPO:-}" = 1 ]; then echo; else printf '%s\n' '$HOME/proj'; fi ;;
   note\ *) : ;;
   "session --on here") ans "${STUB_ON:-0|where-to-run: here allowed (load a core 0.10)}" ;;
   session) ans "${STUB_PICK:-0|where-to-run: here (the lower load a core: here 0.10, second 0.90)}" ;;
@@ -83,6 +83,8 @@ has "placed here: where-to-run was asked" "session" "$(wlog)"
 reset; recycle "${W[@]}" "STUB_PICK=4|where-to-run: REFUSED: both machines are under the memory floor" -- "$n"
 eq "the memory floor refuses a new session: exit 73" 73 "$RC"
 has "the floor refusal names the reason" "under the memory floor" "$ERR"; has "the floor refusal: nothing launched" "Nothing was launched" "$ERR"
+has "the floor refusal names its allowed form" "Allowed form: free memory here" "$ERR"
+has "the floor refusal: --host helps only above the other floor" "(that helps only when the other machine is above its own memory floor)" "$ERR"
 eq "the floor refusal: no launch" 0 "$(nlaunch)"; absent "the floor refusal: no ssh call" "$SB/ssh.log"
 
 # ---- a session that runs on the SECOND machine is recycled there, never doubled here
@@ -96,6 +98,7 @@ eq "runs on the second machine: the floor here does not refuse its recycle" 0 "$
 reset; recycle "${W[@]}" STUB_HOST=me@tower STUB_RUNS=yes -- --here "$n"
 eq "--here for a name that runs on the second machine: refused, exit 73" 73 "$RC"
 has "--here for a name that runs there: says where it runs" "runs on me@tower" "$ERR"
+has "--here for a name that runs there: names the allowed form" "Allowed form: bash scripts/recycle-sibling.sh $n (without --here it goes to me@tower by itself), or add --host me@tower" "$ERR"
 eq "--here for a name that runs there: no launch" 0 "$(nlaunch)"
 reset; recycle "${W[@]}" STUB_HOST=me@tower STUB_RUNS=unknown -- --dry-run "$n"
 eq "the second machine does not answer: the launch goes on, exit 0" 0 "$RC"
@@ -147,5 +150,37 @@ printf '#!/usr/bin/env bash\ncd "$SB_ELSEWHERE" && HOME="$SB_FARHOME" exec bash 
 chmod +x "$SB/w/run-ssh"
 reset; recycle "${W[@]}" "RECYCLE_SSH=$SB/w/run-ssh" "SB_ELSEWHERE=$SB/elsewhere" "SB_FARHOME=$SB/farhome" -- --host u@box "$n"
 has "far command: the far script ran in the project folder" "FARPWD=$SB/farhome/proj" "$OUT"
+
+# ---- no project folder here (a call from outside the repo): the refusal prints the command that recycles the name on the second
+#      machine, only when the team block names that machine and its folder. It is printed, not run (no ssh call).
+OLD_LINE="no repo dir: run inside the repo, or pass --repo DIR / set REPO_DIR"
+mkdir -p "$SB/elsewhere"; cd "$SB/elsewhere" || exit 1
+reset; run_in_sb "${W[@]}" STUB_HOST=u@box -- bash "$RECYCLE" --dry-run --terminal linux-xterm "$n"
+eq "no repo dir with a second machine: exit stays 64" 64 "$RC"
+has "no repo dir: the old refusal text is still there" "$OLD_LINE" "$ERR"
+has "no repo dir: hint names the ssh target" "ssh u@box" "$ERR"
+has "no repo dir: hint names the project folder on that machine" '$HOME/proj' "$ERR"
+has "no repo dir: hint syncs the checkout first" "bash scripts/sync-main-checkout.sh" "$ERR"
+has "no repo dir: hint recycles with --here" "recycle-sibling.sh --here $n" "$ERR"
+has "no repo dir: hint says it was printed, not run" "printed the command and did not run it" "$ERR"
+# A paste of the printed line must hand the FAR shell the literal $HOME (the local shell's double quotes would expand it).
+hl="$(printf '%s\n' "$ERR" | grep '^  ssh ')"
+paste_ssh() { ( HOME="$SB/pchome"; ssh() { printf '%s\n' "$@" > "$SB/paste.argv"; }; eval "$hl" ); }
+paste_ssh; pa="$(cat "$SB/paste.argv" 2>/dev/null)"
+has "no repo dir: a paste sends the far shell the literal \$HOME" 'cd "$HOME/proj"' "$pa"
+hasnt "no repo dir: a paste does not expand \$HOME on this machine" "$SB/pchome" "$pa"
+reset; run_in_sb "${W[@]}" STUB_HOST=u@box STUB_NOREPO=1 -- bash "$RECYCLE" --dry-run --terminal linux-xterm "$n"
+eq "no repo dir, second repo empty: exit 64" 64 "$RC"
+eq "no repo dir, second repo empty: no hint, the old text only" "$OLD_LINE" "$ERR"
+absent "no repo dir: the hint runs no ssh" "$SB/ssh.log"
+reset; run_in_sb "${W[@]}" STUB_HOST= -- bash "$RECYCLE" --dry-run --terminal linux-xterm "$n"
+eq "no repo dir, no second machine: exit 64" 64 "$RC"
+eq "no repo dir, no second machine: the refusal is the old text, byte for byte" "$OLD_LINE" "$ERR"
+cd "$SB" || exit 1
+# The brief's case: a name that runs on the second machine, called from INSIDE this machine's repo, goes there by ssh (today).
+reset; recycle "${W[@]}" STUB_HOST=u@box STUB_RUNS=yes -- --dry-run "$n"
+eq "a name on the second machine, from inside the repo: exit 0" 0 "$RC"
+has "a name on the second machine, from inside the repo: it recycles there" "would run on u@box" "$OUT"
+hasnt "a name on the second machine, from inside the repo: no repo-dir refusal" "no repo dir" "$ERR"
 
 finish
