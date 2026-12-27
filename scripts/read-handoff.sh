@@ -17,6 +17,7 @@
 #      whose branch and origin the sha is on.
 #   4. a verdict (3): `brief.sh --verdict <ROW> <sha>` finds none = go; a verdict file already there = "ALREADY READ" and the path, exit 3.
 # One line on stdout when it passes ("read-handoff: OK <ROW> <sha10> branch <b> at origin · gate: ... · contract clean · no verdict yet");
+# a checkout over 20 commits behind its upstream adds one `note:` line on stderr (never stdout);
 # a refusal prints "read-handoff: REFUSED <step>: <why>" on stderr and leaves stdout empty. Exit: 0 ok, 3 already read, 64 usage (also a
 # sha that is no commit here), 65 contract, 66 gate evidence, 67 origin mismatch or no branch, 68 origin cannot be asked.
 # READ ONLY: `git ls-remote`, reads of the checkout and of the brief; no fetch into the project, nothing written or deleted (--brief
@@ -41,6 +42,10 @@ if [ "$briefset" = 1 ]; then case "$briefile" in /*) ;; *) briefile="$PWD/$brief
 [ -z "$repo" ] || cd "$repo" 2>/dev/null || { echo "read-handoff: cannot enter $repo" >&2; exit 64; }
 sha="$(git rev-parse -q --verify "$shaarg^{commit}" 2>/dev/null)" || { echo "read-handoff: $shaarg is no commit in this repo" >&2; usage; }
 s10="${sha:0:10}"; s12="${sha:0:12}"
+# A checkout far behind its origin (last fetched, no fetch here) is a reason to read in a fresh worktree: say so on STDERR only. Stdout stays
+# the one OK line; the seat reads both streams and no script parses stderr.
+behind="$(git rev-list --count 'HEAD..@{upstream}' 2>/dev/null)" || behind=0
+if [ "${behind:-0}" -gt 20 ]; then echo "read-handoff: note: this checkout is ${behind} commits behind its origin; read and build in a fresh worktree off the origin, not here" >&2; fi
 refuse() { echo "read-handoff: REFUSED $1: $2" >&2; exit "$3"; }
 # run_limited <seconds> <command...>: the command under a time limit, exit 124 when the limit ended it. GNU `timeout`, else `gtimeout` (macOS
 # with coreutils), else a background-and-kill fallback (macOS has neither by default): the command runs as its own process group, a
