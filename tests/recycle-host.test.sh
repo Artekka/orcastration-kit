@@ -148,4 +148,27 @@ chmod +x "$SB/w/run-ssh"
 reset; recycle "${W[@]}" "RECYCLE_SSH=$SB/w/run-ssh" "SB_ELSEWHERE=$SB/elsewhere" "SB_FARHOME=$SB/farhome" -- --host u@box "$n"
 has "far command: the far script ran in the project folder" "FARPWD=$SB/farhome/proj" "$OUT"
 
+# ---- no project folder here (a call from outside the repo): the refusal prints the command that recycles the name on the second
+#      machine, only when the team block names that machine and its folder. It is printed, not run (no ssh call).
+OLD_LINE="no repo dir: run inside the repo, or pass --repo DIR / set REPO_DIR"
+mkdir -p "$SB/elsewhere"; cd "$SB/elsewhere" || exit 1
+reset; run_in_sb "${W[@]}" STUB_HOST=u@box -- bash "$RECYCLE" --dry-run --terminal linux-xterm "$n"
+eq "no repo dir with a second machine: exit stays 64" 64 "$RC"
+has "no repo dir: the old refusal text is still there" "$OLD_LINE" "$ERR"
+has "no repo dir: hint names the ssh target" "ssh u@box" "$ERR"
+has "no repo dir: hint names the project folder on that machine" '$HOME/proj' "$ERR"
+has "no repo dir: hint syncs the checkout first" "bash scripts/sync-main-checkout.sh" "$ERR"
+has "no repo dir: hint recycles with --here" "recycle-sibling.sh --here $n" "$ERR"
+has "no repo dir: hint says it was printed, not run" "printed the command and did not run it" "$ERR"
+absent "no repo dir: the hint runs no ssh" "$SB/ssh.log"
+reset; run_in_sb "${W[@]}" STUB_HOST= -- bash "$RECYCLE" --dry-run --terminal linux-xterm "$n"
+eq "no repo dir, no second machine: exit 64" 64 "$RC"
+eq "no repo dir, no second machine: the refusal is the old text, byte for byte" "$OLD_LINE" "$ERR"
+cd "$SB" || exit 1
+# The brief's case: a name that runs on the second machine, called from INSIDE this machine's repo, goes there by ssh (today).
+reset; recycle "${W[@]}" STUB_HOST=u@box STUB_RUNS=yes -- --dry-run "$n"
+eq "a name on the second machine, from inside the repo: exit 0" 0 "$RC"
+has "a name on the second machine, from inside the repo: it recycles there" "would run on u@box" "$OUT"
+hasnt "a name on the second machine, from inside the repo: no repo-dir refusal" "no repo dir" "$ERR"
+
 finish

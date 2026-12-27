@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Unreleased
+
+- **Added: `recycle-sibling.sh` prints the form that works when it finds no project folder** (a call from outside the repo). When the team block names a second machine and its project folder, the refusal (still exit 64) adds the `ssh` command that syncs the checkout there and recycles the name with `--here`. It is printed, never run. With no second machine set, the refusal text is unchanged.
+
 ## 0.25.27 - 2026-12-26
 
 **The deploy monitor's startup race, the release helper's last line, and the end of a verdict format line.**
