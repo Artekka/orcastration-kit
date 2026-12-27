@@ -165,10 +165,10 @@ has "no repo dir: hint recycles with --here" "recycle-sibling.sh --here $n" "$ER
 has "no repo dir: hint says it was printed, not run" "printed the command and did not run it" "$ERR"
 # A paste of the printed line must hand the FAR shell the literal $HOME (the local shell's double quotes would expand it).
 hl="$(printf '%s\n' "$ERR" | grep '^  ssh ')"
-paste_ssh() { ( HOME=/home/pcuser; ssh() { printf '%s\n' "$@" > "$SB/paste.argv"; }; eval "$hl" ); }
+paste_ssh() { ( HOME="$SB/pchome"; ssh() { printf '%s\n' "$@" > "$SB/paste.argv"; }; eval "$hl" ); }
 paste_ssh; pa="$(cat "$SB/paste.argv" 2>/dev/null)"
 has "no repo dir: a paste sends the far shell the literal \$HOME" 'cd "$HOME/proj"' "$pa"
-hasnt "no repo dir: a paste does not expand \$HOME on this machine" "/home/pcuser" "$pa"
+hasnt "no repo dir: a paste does not expand \$HOME on this machine" "$SB/pchome" "$pa"
 reset; run_in_sb "${W[@]}" STUB_HOST=u@box STUB_NOREPO=1 -- bash "$RECYCLE" --dry-run --terminal linux-xterm "$n"
 eq "no repo dir, second repo empty: exit 64" 64 "$RC"
 eq "no repo dir, second repo empty: no hint, the old text only" "$OLD_LINE" "$ERR"
