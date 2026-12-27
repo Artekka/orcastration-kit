@@ -19,7 +19,7 @@ ans() { printf '%s\n' "${1#*|}"; exit "${1%%|*}"; }
 case "$*" in
   --second-host) printf '%s\n' "${STUB_HOST:-}" ;;
   "--runs-on-second "*) printf '%s\n' "${STUB_RUNS:-no}" ;;
-  --second-repo) printf '%s\n' '$HOME/proj' ;;
+  --second-repo) if [ "${STUB_NOREPO:-}" = 1 ]; then echo; else printf '%s\n' '$HOME/proj'; fi ;;
   note\ *) : ;;
   "session --on here") ans "${STUB_ON:-0|where-to-run: here allowed (load a core 0.10)}" ;;
   session) ans "${STUB_PICK:-0|where-to-run: here (the lower load a core: here 0.10, second 0.90)}" ;;
@@ -84,6 +84,7 @@ reset; recycle "${W[@]}" "STUB_PICK=4|where-to-run: REFUSED: both machines are u
 eq "the memory floor refuses a new session: exit 73" 73 "$RC"
 has "the floor refusal names the reason" "under the memory floor" "$ERR"; has "the floor refusal: nothing launched" "Nothing was launched" "$ERR"
 has "the floor refusal names its allowed form" "Allowed form: free memory here" "$ERR"
+has "the floor refusal: --host helps only above the other floor" "(that helps only when the other machine is above its own memory floor)" "$ERR"
 eq "the floor refusal: no launch" 0 "$(nlaunch)"; absent "the floor refusal: no ssh call" "$SB/ssh.log"
 
 # ---- a session that runs on the SECOND machine is recycled there, never doubled here
@@ -162,6 +163,15 @@ has "no repo dir: hint names the project folder on that machine" '$HOME/proj' "$
 has "no repo dir: hint syncs the checkout first" "bash scripts/sync-main-checkout.sh" "$ERR"
 has "no repo dir: hint recycles with --here" "recycle-sibling.sh --here $n" "$ERR"
 has "no repo dir: hint says it was printed, not run" "printed the command and did not run it" "$ERR"
+# A paste of the printed line must hand the FAR shell the literal $HOME (the local shell's double quotes would expand it).
+hl="$(printf '%s\n' "$ERR" | grep '^  ssh ')"
+paste_ssh() { ( HOME=/home/pcuser; ssh() { printf '%s\n' "$@" > "$SB/paste.argv"; }; eval "$hl" ); }
+paste_ssh; pa="$(cat "$SB/paste.argv" 2>/dev/null)"
+has "no repo dir: a paste sends the far shell the literal \$HOME" 'cd "$HOME/proj"' "$pa"
+hasnt "no repo dir: a paste does not expand \$HOME on this machine" "/home/pcuser" "$pa"
+reset; run_in_sb "${W[@]}" STUB_HOST=u@box STUB_NOREPO=1 -- bash "$RECYCLE" --dry-run --terminal linux-xterm "$n"
+eq "no repo dir, second repo empty: exit 64" 64 "$RC"
+eq "no repo dir, second repo empty: no hint, the old text only" "$OLD_LINE" "$ERR"
 absent "no repo dir: the hint runs no ssh" "$SB/ssh.log"
 reset; run_in_sb "${W[@]}" STUB_HOST= -- bash "$RECYCLE" --dry-run --terminal linux-xterm "$n"
 eq "no repo dir, no second machine: exit 64" 64 "$RC"

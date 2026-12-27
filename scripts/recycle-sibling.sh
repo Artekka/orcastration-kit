@@ -129,6 +129,7 @@ no_repo_hint() {
   rrepo="$(WTR_DRY=1 bash "$w" --second-repo 2>/dev/null)" || rrepo=""
   [ -n "$rrepo" ] || return 0
   echo "if ${n} runs on ${far}, recycle it there (this script printed the command and did not run it):" >&2
+  rrepo="${rrepo//\$/\\\$}"   # a pasted line must hand the far shell the literal $HOME: the outer double quotes would expand it here
   echo "  ssh ${far} \"bash -lc 'cd \\\"${rrepo}\\\" && bash scripts/sync-main-checkout.sh && bash scripts/recycle-sibling.sh --here ${n}'\"" >&2
 }
 REPO="$(launch_repo "$REPO")" || { no_repo_hint; exit 64; }
@@ -175,7 +176,7 @@ if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ]; then
     else wline="$(WTR_DRY="$DRY" bash "$WHERE" session)" || wrc=$?; fi
     case "$wrc" in
       4) echo "refusing to launch ${name}: ${wline#where-to-run: }. Nothing was launched." >&2
-         echo "Allowed form: free memory here (end an idle session) and run this again, or name the other machine with --host <ssh target>. A recycle of a session that runs here is never refused for memory." >&2; exit 73 ;;
+         echo "Allowed form: free memory here (end an idle session) and run this again, or name the other machine with --host <ssh target> (that helps only when the other machine is above its own memory floor). A recycle of a session that runs here is never refused for memory." >&2; exit 73 ;;
       0) case "$HERE_ONLY:$wline" in
            0:"where-to-run: second "*)
              HOST="$(WTR_DRY="$DRY" bash "$WHERE" --second-host 2>/dev/null)" || HOST=""
