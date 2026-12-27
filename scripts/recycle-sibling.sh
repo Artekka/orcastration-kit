@@ -157,7 +157,8 @@ if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ] && [ -f "$WHERE" ]; then
     runs="$(WTR_DRY="$DRY" bash "$WHERE" --runs-on-second "$name" 2>/dev/null)" || runs=unknown
     case "$runs" in
       yes) if [ "$HERE_ONLY" = 1 ]; then
-             echo "refusing to launch ${name} here: a session named ${name} runs on ${far}. Recycle it there (leave out --here), or retire it there first. Nothing was launched." >&2; exit 73
+             echo "refusing to launch ${name} here: a session named ${name} runs on ${far}. Recycle it there (leave out --here), or retire it there first. Nothing was launched." >&2
+             echo "Allowed form: bash scripts/recycle-sibling.sh ${name} (without --here it goes to ${far} by itself), or add --host ${far}." >&2; exit 73
            fi
            echo "recycle: ${name} runs on ${far}: recycling it there" >&2; HOST="$far" ;;
       no) : ;;
@@ -173,7 +174,8 @@ if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ]; then
     if [ "$HERE_ONLY" = 1 ]; then wline="$(WTR_DRY="$DRY" bash "$WHERE" session --on here)" || wrc=$?
     else wline="$(WTR_DRY="$DRY" bash "$WHERE" session)" || wrc=$?; fi
     case "$wrc" in
-      4) echo "refusing to launch ${name}: ${wline#where-to-run: }. Nothing was launched." >&2; exit 73 ;;
+      4) echo "refusing to launch ${name}: ${wline#where-to-run: }. Nothing was launched." >&2
+         echo "Allowed form: free memory here (end an idle session) and run this again, or name the other machine with --host <ssh target>. A recycle of a session that runs here is never refused for memory." >&2; exit 73 ;;
       0) case "$HERE_ONLY:$wline" in
            0:"where-to-run: second "*)
              HOST="$(WTR_DRY="$DRY" bash "$WHERE" --second-host 2>/dev/null)" || HOST=""
@@ -380,6 +382,7 @@ if [ -n "$live" ] && [ "$FORCE" = 0 ]; then
     echo "refusing to recycle '${name}': its session still has live shells, which a SIGTERM would kill or orphan:"
     printf '%s\n' "$live" | sed 's/^/  pid /'
     echo "Wait for them to finish (or have '${name}' stop them), then run this again. --force recycles anyway."
+    echo "Allowed form: ask '${name}' to stop its own task (a live shell is a task of that session), then run this again."
   } >&2
   exit 3
 fi
