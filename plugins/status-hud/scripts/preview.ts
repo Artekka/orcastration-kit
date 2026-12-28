@@ -16,7 +16,7 @@ const sessions = [
   S('Sib10', 231, 'shell', 2, 'row 6-5 r1 import job'), S('Sib11', 306, 'busy', 2, 'row 7-1 FALSIFY'), S('Sib12', 236, 'idle', 1, 'row 6-4 r3 design'), S('Sib13', 157, 'shell', 1, 'row 6-6 cache r1'),
 ]
 const snap: Snapshot = {
-  now: Date.now(), selfId: 'Orca', sessions, quietMode: false,
+  now: Date.now(), selfId: 'Orca', sessions, quietMode: false, accounts: Array.from({ length: Number(process.argv[6] ?? 3) }, (_, i) => ({ n: i + 1, weekPct: i === 2 ? null : 59 - i })),
   host: {
     at: 0, threads: 28, load: [28.3, 28.0, 27.1], ramUsedGb: 15.6, ramTotalGb: 62, gpu: { util: 9, vramUsedGb: 11.8, vramTotalGb: 32.6, tempC: 44 },
     disks: [{ mount: '/', usedGb: 818, totalGb: 1007 }, { mount: '/data', usedGb: 900, totalGb: 2000 }],

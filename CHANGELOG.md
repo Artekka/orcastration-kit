@@ -2,6 +2,11 @@
 
 Newest first.
 
+## Unreleased
+
+- **Changed: the status HUD shows every account, not two** (`plugins/status-hud`). A session on account 3 or higher was counted as account 1. Now each account that a live session runs on has its own block and color, in the band's title and in a new ACCOUNTS part of the pane. The block of an account with no live session goes, unless the list below names it.
+- **Added: two HUD options, both empty by default.** `accountsCmd` prints one line `<N><TAB><config folder>` for each account, so an account with nobody on it shows too (`×0`). `usageFile` names an account's usage file (`{n}` = its number) and adds the percent of its weekly limit. Only a session that draws the HUD runs the command, once a minute; a failed run keeps the last list.
+
 ## 0.25.28 - 2026-12-26
 
 - **Added: `recycle-sibling.sh` prints the form that works when it finds no project folder** (a call from outside the repo). When the team block names a second machine and its project folder, the refusal (still exit 64) adds the `ssh` command that syncs the checkout there and recycles the name with `--here`. It is printed, never run. With no second machine set, the refusal text is unchanged.

@@ -17,9 +17,13 @@ Switch while running with `/hud band`, `/hud pane` or `/hud off`. The choice is 
 
 ## What it shows
 
-- **Every session**: name, account dot (blue = account 1, purple = account 2), context bar and size, busy/shell/idle glyph, and the last tool or prompt as the activity line.
+- **Every session**: name, account dot (a color for each account, the same one as in the title), context bar and size, busy/shell/idle glyph, and the last tool or prompt as the activity line.
   Colors: green below the amber mark, amber from it, red from the report mark. Every color has a second cue: `~` after the size at amber, `!` at red.
   A session that crosses the report mark **flashes red** for `flashSeconds`.
+- **Accounts**: a block for each Claude account that `accountsCmd` names, and for each one that a live session runs on: its live sessions and the percent of its weekly limit (`usageFile`). A listed account with no live session shows with `×0`. The mod holds no list of its own.
+  A session's own account number is the digits after `acct` at the end of its config folder's name (`.claude-acct3` is 3); a name with no such end is 1. The folder column of `accountsCmd` is not used, so an account must have a folder of that form.
+  Six colors, then they come round again. The number stands in the band's title, in the pane's account rows and in the pane's detail of the selected session; a session row has the dot alone, so from account 7 on two accounts share a dot there. The short form of the band (under 90 columns or 10 rows) has dots and no account block.
+  Order: by number. The band's title gets short when it has too little room (`1×6 59%`), then the last accounts fold into `+N accts`; the pane has a row for each account and folds none.
 - **Host**: CPU load against the thread count (with sparkline), RAM, disks, GPU utilization and temperature, VRAM.
 - **Windows commit limit** (WSL): amber at `commitWarnPct`, red at `commitCritPct`. This is a real failure mode: Windows hits its commit limit and stops the WSL VM while the Linux side looks fine, with nothing logged inside Linux.
 - **Chips**: WORK/QUIET (shown only where the kit's quiet-mode script exists; clickable when both commands are configured; red `failed` for a minute after a failed press), commit warning, sessions over the report mark, load high, session count.
@@ -37,6 +41,7 @@ Every session that runs the mod reports itself and reads everyone else, through 
 - A session is **gone** after `staleSeconds` without a heartbeat and its file is deleted at twice that. A clean exit deletes its own file.
 - **One writer for host metrics.** A session that finds `host.json` stale takes a `mkdir` lock (atomic), runs one shell script for `/proc/loadavg`, `nproc`, `/proc/meminfo`, `df` and `nvidia-smi`, writes the result via tmp file and `mv`, and releases. The others skip. The lock holds an owner token and its start time; only its owner releases it, and a lock older than 60 s (longer than the longest live hold, 25 s) is a dead writer's: one session wins an atomic rename of it and deletes it. Orphaned `.tmp` files are swept after `staleSeconds`.
 - The Windows commit reading runs `commitCmd` (about a second) at most every `commitSeconds`.
+- The accounts: a session that draws runs `accountsCmd` once a minute (a failed run keeps the last list) and reads the usage files of the listed and the live accounts at each refresh. A session that is not in `showForNames` or whose look is `off` does neither. A usage window that has ended shows no percent.
 - **Drawing reads state only.** A timer fills the state from the files; the band and pane never shell out or touch the disk when they draw.
 - A session's name comes from its `--name` argument and its account from `CLAUDE_CONFIG_DIR`, both read off the parent `claude` process once at start. Override with the `sessionName` option or the `CLAUDE_HUD_NAME` env var.
 
@@ -109,6 +114,8 @@ The quiet-mode values above are the defaults: the flag file the kit's `scripts/q
 | `refreshSeconds` | 3 | Heartbeat and redraw interval. |
 | `staleSeconds` | 120 | When a silent session counts as gone. |
 | `cpuRedLoad` | 0 | Load at which CPU turns red. 0 means 90% of the thread count. |
+| `accountsCmd` | (none) | Prints `<N><TAB><config folder>` for each account, e.g. `python3 /path/to/accounts.py list`. It runs from the home directory: name a script by its full path. Empty: only the accounts of live sessions show. |
+| `usageFile` | (none) | An account's usage file, `{n}` = its number, e.g. `~/usage/account-{n}.json`; reads `windows.seven_day` (`used_percentage`, and `resets_at` in epoch seconds). Works without `accountsCmd` too, for the accounts of live sessions. |
 | `quietModeFlagFile` | `~/.orcastration-kit/runtime/quiet-mode` | If this file exists, quiet mode is on (cheap check, preferred). A leading `~` means your home. |
 | `quietModeStatusCmd` | (none) | Alternative, used when the flag file is empty: exit code 0 means on. |
 | `quietModeOnCmd` / `quietModeOffCmd` | `bash scripts/quiet-mode.sh on` / `off` | Run by the Quiet Mode chip and `/hud quiet`. Both are needed for the chip to be clickable. |

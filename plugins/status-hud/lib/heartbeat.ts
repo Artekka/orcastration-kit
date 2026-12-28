@@ -22,7 +22,7 @@ export function parseHeartbeat(text: string): Heartbeat | null {
     id: o.id,
     name: o.name,
     model: typeof o.model === 'string' ? o.model : '',
-    account: o.account === 2 ? 2 : 1,
+    account: Number.isInteger(o.account) && (o.account as number) > 0 ? (o.account as number) : 1,
     tokens: typeof o.tokens === 'number' ? o.tokens : 0,
     window: typeof o.window === 'number' && o.window > 0 ? o.window : 1_000_000,
     state,
@@ -45,7 +45,7 @@ export function liveSessions(all: readonly Heartbeat[], now: number, staleMs: nu
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }) || a.id.localeCompare(b.id))
 }
 
-/** Account from a CLAUDE_CONFIG_DIR value: ~/.claude-acct2 style dirs end in the account number; none = 1. */
+/** Account from a CLAUDE_CONFIG_DIR value: ~/.claude-acct2 style dirs end in the account number; none, or any other name, = 1. */
 export function accountFromConfigDir(dir: string | undefined): number {
   if (dir === undefined || dir === '') return 1
   const m = /acct(\d+)\/?$/.exec(dir)
