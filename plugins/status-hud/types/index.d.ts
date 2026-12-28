@@ -5,7 +5,7 @@ export type Heartbeat = {
   id: string
   name: string
   model: string
-  /** 1 or 2: from CLAUDE_CONFIG_DIR (none = 1). */
+  /** The account's number, from CLAUDE_CONFIG_DIR (none = 1). */
   account: number
   tokens: number
   window: number
@@ -27,6 +27,13 @@ export type Host = {
   hist: { load: number[]; ram: number[]; gpu: number[] }
 }
 
+/** One account that accountsCmd lists or a live session names. */
+export type Account = {
+  n: number
+  /** Percent of the weekly limit in use; null = no reading. */
+  weekPct: number | null
+}
+
 export type Snapshot = {
   now: number
   selfId: string
@@ -38,6 +45,8 @@ export type Snapshot = {
   quietAvail?: boolean
   /** The last failed press, shown as a red chip until `until` (epoch ms). */
   quietErr?: QuietErr | null
+  /** The listed accounts and those of the live sessions, by number; empty in a session that draws nothing. */
+  accounts: Account[]
 }
 
 export type QuietErr = { wanted: boolean; msg: string; until: number }

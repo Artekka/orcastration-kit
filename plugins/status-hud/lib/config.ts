@@ -17,6 +17,10 @@ export type Config = {
   refreshMs: number
   staleMs: number
   cpuRedLoad: number
+  /** Prints one line `<N><TAB><config folder>` for each account; empty = only the accounts of live sessions are known. */
+  accountsCmd: string
+  /** An account's usage file, with {n} for its number; empty = no percent. */
+  usageFile: string
   quietFlagFile: string
   quietStatusCmd: string
   quietOnCmd: string
@@ -49,6 +53,8 @@ export function parseConfig(o: PluginOptions, home: string): Config {
     refreshMs: Math.max(1, num(o.refreshSeconds, 3)) * 1000,
     staleMs: Math.max(10, num(o.staleSeconds, 120)) * 1000,
     cpuRedLoad: num(o.cpuRedLoad, 0),
+    accountsCmd: str(o.accountsCmd).trim(),
+    usageFile: str(o.usageFile).trim().replace(/^~(?=\/|$)/, home),
     quietFlagFile: str(o.quietModeFlagFile).trim().replace(/^~(?=\/|$)/, home),
     quietStatusCmd: str(o.quietModeStatusCmd).trim(),
     quietOnCmd: str(o.quietModeOnCmd).trim(),

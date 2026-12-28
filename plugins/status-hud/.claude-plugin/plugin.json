@@ -102,6 +102,18 @@
       "description": "1-minute load average at which the CPU bar turns red. 0 means 90% of the thread count.",
       "default": 0
     },
+    "accountsCmd": {
+      "type": "string",
+      "title": "Accounts command",
+      "description": "Shell command that prints one line '<N><TAB><config folder>' for each Claude account, e.g. python3 /path/to/accounts.py list. It runs from the home directory, so name a script by its full path; once a minute by a session that draws the HUD. Empty shows only the accounts of live sessions.",
+      "default": ""
+    },
+    "usageFile": {
+      "type": "string",
+      "title": "Usage file",
+      "description": "An account's usage file with {n} for its number, e.g. ~/usage/account-{n}.json; windows.seven_day.used_percentage is shown for each listed account and each account of a live session. Empty shows no percent.",
+      "default": ""
+    },
     "quietModeFlagFile": {
       "type": "string",
       "title": "Quiet mode flag file",

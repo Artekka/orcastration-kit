@@ -5,19 +5,20 @@ import { liveSessions, parseHeartbeat, serializeHeartbeat } from './heartbeat'
 import { refreshHost } from './hostRefresh'
 import { crossedReport } from './thresholds'
 import { quietAvailable, quietModeOn } from './quietmode'
+import { type AccountsState, newAccountsState, refreshAccounts } from './accounts'
 
 export const sessionsDir = (c: Config): string => `${c.statusDir}/sessions`
 const hbPath = (c: Config, id: string): string => `${sessionsDir(c)}/${id.replace(/[^A-Za-z0-9_-]/g, '_')}.json`
 
-export type TickState = { prevTokens: Map<string, number>; flash: Record<string, number>; quietErr: QuietErr | null }
-export const newTickState = (): TickState => ({ prevTokens: new Map(), flash: {}, quietErr: null })
+export type TickState = { prevTokens: Map<string, number>; flash: Record<string, number>; quietErr: QuietErr | null; accounts: AccountsState }
+export const newTickState = (): TickState => ({ prevTokens: new Map(), flash: {}, quietErr: null, accounts: newAccountsState() })
 
 /**
  * One refresh: write own heartbeat, refresh the host if stale (single writer), read every session, find report-mark
- * crossings. Everything the drawing needs ends up in the returned snapshot; drawing never touches disk.
+ * crossings. Only a session that `draws` asks for the accounts. Everything the drawing needs ends up in the returned snapshot; drawing never touches disk.
  */
 export async function tick(
-  io: Io, c: Config, own: Heartbeat, ts: TickState, exists: (p: string) => Promise<boolean>, cwd = '',
+  io: Io, c: Config, own: Heartbeat, ts: TickState, exists: (p: string) => Promise<boolean>, cwd = '', draws = true,
 ): Promise<Snapshot> {
   const now = await io.now()
   await io.writeAtomic(hbPath(c, own.id), serializeHeartbeat({ ...own, at: now }))
@@ -55,5 +56,6 @@ export async function tick(
   }
   const quietMode = await quietModeOn(io, c, exists, cwd)
   if (ts.quietErr && ts.quietErr.until <= now) ts.quietErr = null
-  return { now, selfId: own.id, sessions, host, quietMode, quietAvail: await quietAvailable(c, cwd, exists), quietErr: ts.quietErr }
+  const accounts = draws ? await refreshAccounts(io, c, ts.accounts, sessions.map(s => s.account)) : []
+  return { now, selfId: own.id, sessions, host, quietMode, quietAvail: await quietAvailable(c, cwd, exists), quietErr: ts.quietErr, accounts }
 }

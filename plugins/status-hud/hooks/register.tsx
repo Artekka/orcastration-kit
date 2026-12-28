@@ -61,6 +61,11 @@ function shownByConfig(): boolean {
   return names.length === 0 || names.includes(S.me.name)
 }
 
+/** The look in force: `/hud` or the saved one, else the option. */
+async function lookOf($: Dollar): Promise<string> {
+  return (await read($, variantA)) ?? S.cfg?.variant ?? 'band'
+}
+
 function makeIo($: Dollar, home: string): Io {
   // Every spawn runs from the home directory, never the session's own: a session that removes the worktree it
   // stands in has no current directory until its next `cd`, and a spawn from there fails to start (ENOENT).
@@ -98,7 +103,7 @@ async function doTick($: Dollar): Promise<void> {
       } catch {
         /* no response yet: keep the last reading */
       }
-      const snap = await tick(io, c, S.me, S.ts, exists, S.cwd)
+      const snap = await tick(io, c, S.me, S.ts, exists, S.cwd, shown() && (await lookOf($)) !== 'off')
       S.hasFlash = Object.keys(S.ts.flash).length > 0
       S.anyBusy = snap.sessions.some(x => x.state === 'busy')
       S.last = snap
@@ -252,9 +257,8 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const variant = (await read($, variantA)) ?? S.cfg?.variant ?? 'band'
     const v = await viewOf($)
-    if (variant !== 'band' || e.props.hasSurvey || !v || !shown()) return next(e)
+    if ((await lookOf($)) !== 'band' || e.props.hasSurvey || !v || !shown()) return next(e)
     return paint($, $.ui.resolve(e) as unknown as Table, drawBand(v, e.props.bodyColumns, e.props.maxRows))
   })
 

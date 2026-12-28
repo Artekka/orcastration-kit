@@ -1,6 +1,7 @@
 import type { Heartbeat, Host, Snapshot } from '../types'
 import type { Config } from './config'
 import { C, type Col, type Run, Scr, bar, clamp, graph2, lpad, pad, spark, sprite, trunc } from './cells'
+import { accountsOf } from './accounts'
 import { commitLevel, fillLevel, flashPhase, isFlashing, loadLevel, type Level } from './thresholds'
 import { canToggle, QUIET_EXPLAIN } from './quietmode'
 
@@ -28,6 +29,9 @@ function wrap(text: string, n: number): string[] {
   }
   return cur === '' ? out : [...out, cur]
 }
+/** An account's color. Six, then they come round again: the title's blocks and the pane's account rows say the number; a session row and a compact pill have the dot alone. */
+const ACCT: readonly Col[] = [C.blue, C.purple, C.cyan, C.bone, C.orange, C.steelL]
+export const acctColor = (n: number): Col => ACCT[(n - 1) % ACCT.length] as Col
 export const kfmt = (t: number): string => `${Math.round(t / 1000)}K`
 const gb = (v: number, d = 1): string => v.toFixed(d)
 
@@ -140,7 +144,7 @@ export function sessionRow(v: View, h: Heartbeat, w: number, selected = false): 
   const fg = flashing ? C.white : LV[lv]
   for (let x = 0; x < w; x++) s.put(x, 0, ' ', C.tx, bg)
   const st = h.state === 'busy' ? [spin(v.now), C.green] : h.state === 'shell' ? ['$', C.orange] : ['○', C.dim]
-  s.put(0, 0, '●', h.account === 2 ? C.purple : C.blue, bg)
+  s.put(0, 0, '●', acctColor(h.account), bg)
   s.put(2, 0, pad(trunc(h.name, 7), 7), flashing ? C.white : h.state === 'idle' ? C.dim : C.tx, bg, true)
   let x = 10
   if (w >= 30) {
@@ -162,9 +166,30 @@ export function sessionRow(v: View, h: Heartbeat, w: number, selected = false): 
   return s
 }
 
-const acctSummary = (ss: readonly Heartbeat[]): string => {
-  const a1 = ss.filter(s => s.account !== 2).length
-  return `SESSIONS ${ss.length} · acct 1 ×${a1} · acct 2 ×${ss.length - a1}`
+/**
+ * The band's title: the session count, then a block for each account by number (its live sessions, its week).
+ * Too little room: first every block gets short (`1×6 59%`), then the last ones fold into `+N accts`; the pane shows them all.
+ */
+function bandTitle(v: View, room: number): { text: string; fg: Col }[] {
+  const as = accountsOf(v.snap)
+  const count = { text: `SESSIONS ${v.snap.sessions.length}`, fg: C.gold }
+  const title = (short: boolean, shown: number): { text: string; fg: Col }[] => [
+    count,
+    ...as.slice(0, shown).flatMap(a => [
+      { text: ' · ', fg: C.gold },
+      { text: short ? `${a.n}` : `acct ${a.n}`, fg: acctColor(a.n) },
+      { text: `${short ? '' : ' '}×${a.live}${a.weekPct === null ? '' : ` ${Math.round(a.weekPct)}%`}`, fg: C.gold },
+    ]),
+    ...(shown < as.length ? [{ text: ` · +${as.length - shown} accts`, fg: C.gold }] : []),
+  ]
+  const fits = (t: { text: string }[]): boolean => t.reduce((sum, p) => sum + p.text.length, 0) <= room
+  const full = title(false, as.length)
+  if (fits(full)) return full
+  for (let shown = as.length; shown >= 0; shown--) {
+    const t = title(true, shown)
+    if (fits(t)) return t
+  }
+  return [count]
 }
 
 /** Variant A: the framed band, up to 10 rows at 180 columns; falls back to the 3-row compact form when narrow or short. */
@@ -178,8 +203,11 @@ export function drawBand(v: View, cols: number, maxRows: number): Line[] {
   s.put(0, 0, `┌${'─'.repeat(W - 2)}┐`, dim)
   s.put(LX, 0, '┬', dim)
   s.put(2, 0, ` HOST · ${v.snap.host?.threads ?? '?'} threads `, C.gold, null, true)
-  s.put(LX + 2, 0, ` ${acctSummary(ss)} `, C.gold, null, true)
   const tag = ' STATUS HUD '
+  s.put(LX + 2, 0, ' ')
+  let headEnd = LX + 3
+  for (const p of bandTitle(v, W - 2 - tag.length - headEnd - 1)) headEnd = s.put(headEnd, 0, p.text, p.fg, null, true)
+  s.put(headEnd, 0, ' ')
   s.put(W - 2 - tag.length, 0, tag, dim)
   for (let y = 1; y <= 6; y++) {
     s.put(0, y, '│', dim)
@@ -262,7 +290,7 @@ export function drawCompact(v: View, W: number): Line[] {
     const g = h.state === 'busy' ? spin(v.now) : h.state === 'shell' ? '$' : '○'
     if (x + txt.length + 4 > W) break
     s.put(x, 1, ' ', C.tx, bg)
-    s.put(x + 1, 1, '●', h.account === 2 ? C.purple : C.blue, bg)
+    s.put(x + 1, 1, '●', acctColor(h.account), bg)
     s.put(x + 2, 1, txt, flashing ? C.white : h.state === 'idle' ? C.dim : LV[lv], bg, true)
     s.put(x + 2 + txt.length, 1, g, C.tx, bg, true)
     s.put(x + 3 + txt.length, 1, ' ', C.tx, bg)
@@ -315,7 +343,17 @@ export function drawPane(v: View, cols: number): Line[] {
     graph2(g, 1, 1, host.hist.load, W - 2, 0, Math.max(host.threads, 1), LV[loadLevel(host.load[0], host.threads, v.cfg)])
     for (let y = 0; y < 3; y++) lines.push([seg(g, y)])
   }
-  lines.push(sep(W, acctSummary(ss)))
+  const as = accountsOf(v.snap)
+  lines.push(sep(W, `ACCOUNTS ${as.length}`))
+  for (const a of as) {
+    const r = new Scr(W, 1)
+    r.put(1, 0, '●', acctColor(a.n))
+    const x = r.put(3, 0, `${pad(`acct ${a.n}`, 7)} ×${pad(String(a.live), 3)}`, C.tx, null, true)
+    r.put(x + 1, 0, a.weekPct === null ? 'week ?' : `week ${Math.round(a.weekPct)}%`, a.weekPct === null ? C.dim : C.tx)
+    if (a.weekPct !== null && W >= 44) bar(r, x + 11, 0, 14, a.weekPct / 100, acctColor(a.n))
+    lines.push([seg(r, 0)])
+  }
+  lines.push(sep(W, `SESSIONS ${ss.length}`))
   ss.forEach((h, i) => lines.push([seg(sessionRow(v, h, W - 2, i === v.sel), 0, `sel:${i}`)]))
   const cur = ss[clamp(v.sel, 0, Math.max(0, ss.length - 1))]
   if (cur) {
