@@ -5,7 +5,7 @@ import { SAMPLE_OUT } from './fakeio'
 type On = Parameters<typeof mock.clock>[0]
 
 /** A mocked machine beneath the plugin: files, processes, session facts, env, store, clock. */
-export function world(on: On, o: { name?: string; acct?: string; quietFlag?: string; repo?: string; env?: Record<string, string>; ps?: string } = {}) {
+export function world(on: On, o: { name?: string; acct?: string; quietFlag?: string; accounts?: string; repo?: string; env?: Record<string, string>; ps?: string } = {}) {
   const files = new Map<string, string>()
   const ran: string[][] = []
   /** The directory each spawn was asked to run from (its init.cwd), in order. */
@@ -79,6 +79,7 @@ export function world(on: On, o: { name?: string; acct?: string; quietFlag?: str
       return out('')
     }
     if (script === 'false') return out('', 1)
+    if (script === 'list-accounts') return out(o.accounts ?? '')
     if (failing.has(script)) return { value: { exitCode: 127, stdout: '', stderr: 'bash: g.sh: No such file or directory\nmore', isStdoutTruncated: false, isStderrTruncated: false } }
     if (script.includes('/proc/loadavg')) return out(SAMPLE_OUT)
     if (script.includes('ps -o args=')) return out(`claude --name ${o.name ?? 'Orca'} --model opus::\nCLAUDE_CONFIG_DIR=${o.acct ?? '/home/u/.claude-acct2'}\n::\n4242\n`)

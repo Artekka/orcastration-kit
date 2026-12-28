@@ -262,3 +262,91 @@ test('a busy session\'s mark turns between full refreshes (redrawn every half se
   await $.tool.call({ tool: 'Read', description: 'Read a file' } as never)
   expect(new Set(turns).size).toBeGreaterThan(1)
 })
+
+// The accounts: the list is what accountsCmd prints; only a session that draws runs it.
+const ACCOUNTS = { options: { accountsCmd: 'list-accounts', usageFile: '~/u/{n}.json', showForNames: 'Orca' } }
+const listed = (w: ReturnType<typeof world>): number => w.ran.filter(a => a[2] === 'list-accounts').length
+
+test('accounts: the shown band asks the command and draws a block for each account it names, account 3 with no session too', ACCOUNTS, async ($, on) => {
+  const w = world(on, { accounts: '1\t/h/.claude\n2\t/h/.claude-acct2\n3\t/h/.claude-acct3\n' })
+  w.files.set('/home/u/u/3.json', '{"windows":{"seven_day":{"used_percentage":7,"resets_at":null}}}')
+  await $.session.start(START)
+  await w.clock.advance(500)
+  const band = await $.ui.mount({ plugin: 'status-hud', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const tree = JSON.stringify(await band.drawn())
+  for (const n of [1, 2, 3]) expect(tree).toContain(`acct ${n}`)
+  expect(tree).toContain('×0 7%')
+  await w.clock.advance(9_000)
+  expect(listed(w)).toBe(1)
+})
+
+test('accounts: a session that draws nothing never runs the command', ACCOUNTS, async ($, on) => {
+  const w = world(on, { name: 'Sib3' })
+  await $.session.start(START)
+  await w.clock.advance(9_000)
+  expect(listed(w)).toBe(0)
+})
+
+test('accounts: the shown band runs the command once a minute: three times in 130 seconds', ACCOUNTS, async ($, on) => {
+  const w = world(on, { accounts: '1\t/h/.claude\n' })
+  await $.session.start(START)
+  await w.clock.advance(130_000)
+  expect(listed(w)).toBe(3)
+})
+
+test('accounts: a named session whose look is off in the options draws nothing and never runs the command', { options: { ...ACCOUNTS.options, variant: 'off' } }, async ($, on) => {
+  const w = world(on, { accounts: '1\t/h/.claude\n' })
+  await $.session.start(START)
+  await w.clock.advance(130_000)
+  expect(await drawnBand($)).toContain('ENGINE-DEFAULT')
+  expect(listed(w)).toBe(0)
+})
+
+test('accounts: a saved look of off never runs the command; /hud band starts it and /hud off stops it', ACCOUNTS, async ($, on) => {
+  const w = world(on, { accounts: '1\t/h/.claude\n7\t/h/.claude-acct7\n' })
+  w.stored.variant = 'off'
+  await $.session.start(START)
+  await w.clock.advance(130_000)
+  expect(await drawnBand($)).toContain('ENGINE-DEFAULT')
+  expect(listed(w)).toBe(0)
+  await $.command.run({ command: 'hud', args: 'band' } as never)
+  await w.clock.advance(3_500)
+  expect(await drawnBand($)).toContain('acct 7')
+  expect(listed(w)).toBe(1)
+  await $.command.run({ command: 'hud', args: 'off' } as never)
+  await w.clock.advance(130_000)
+  expect(listed(w)).toBe(1)
+})
+
+for (const accountsCmd of ['list-accounts', '']) {
+  test(`accounts: a live session's account shows its percent ${accountsCmd === '' ? 'with no command set' : 'though the list does not name it'}`, { options: { ...ACCOUNTS.options, accountsCmd } }, async ($, on) => {
+    const w = world(on, { acct: '/home/u/.claude-acct5', accounts: '1\t/h/.claude\n2\t/h/.claude-acct2\n' })
+    w.files.set('/home/u/u/5.json', '{"windows":{"seven_day":{"used_percentage":55,"resets_at":null}}}')
+    await $.session.start(START)
+    await w.clock.advance(500)
+    const tree = await drawnBand($)
+    expect(tree).toContain('acct 5')
+    expect(tree).toContain('×1 55%')
+  })
+}
+
+test('accounts: the pane look runs the command too, and the pane has a row for each account', ACCOUNTS, async ($, on) => {
+  const w = world(on, { accounts: '1\t/h/.claude\n7\t/h/.claude-acct7\n' })
+  w.stored.variant = 'pane'
+  await $.session.start(START)
+  await w.clock.advance(500)
+  const pane = await $.ui.mount({ plugin: 'status-hud', surface: 'terminal', component: 'Pane', requestId: 'status-hud', props: { bodyColumns: 60 } as never })
+  expect(JSON.stringify(await pane.drawn())).toContain('acct 7')
+  expect(listed(w)).toBe(1)
+})
+
+test("accounts: another session's account, outside the list, shows its percent", ACCOUNTS, async ($, on) => {
+  const w = world(on, { accounts: '1\t/h/.claude\n2\t/h/.claude-acct2\n' })
+  w.files.set('/home/u/.claude-status-hud/sessions/peer.json', JSON.stringify({ id: 'peer', name: 'Sib3', account: 5, tokens: 1, at: 5_000_000 }))
+  w.files.set('/home/u/u/5.json', '{"windows":{"seven_day":{"used_percentage":55,"resets_at":null}}}')
+  await $.session.start(START)
+  await w.clock.advance(500)
+  const tree = await drawnBand($)
+  expect(tree).toContain('acct 5')
+  expect(tree).toContain('×1 55%')
+})
