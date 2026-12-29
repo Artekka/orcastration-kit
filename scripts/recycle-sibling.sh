@@ -27,6 +27,7 @@
 #                              [--model M] [--effort E] [--new-tab] [--force|--force-children] [--discard-input]
 #                              [--terminal BACKEND|auto|list] [--repo DIR] [--host TARGET | --here] [--brief-current]
 #                              <Name> [prompt]
+#   scripts/recycle-sibling.sh --close [--force] [--discard-input] <Name>
 #     prompt defaults to /orcastration-kit:orient, or /orcastration-kit:orchestrate for the seat.
 #     mode / terminal default to the team block (ORCHESTRATION.md), else normal / auto-detect.
 #     account: the fresh session INHERITS the old one's Claude Code account (its CLAUDE_CONFIG_DIR);
@@ -42,8 +43,12 @@
 #     machine with the lower CPU busy share takes it. There is no session cap. The memory floor refuses
 #     a NEW session (exit 73, nothing overrides it); a recycle of a session that runs here replaces it,
 #     adds none, and is never moved or refused. A name that runs on the second machine is recycled THERE
-#     (one ssh call asks; --here for such a name is refused, exit 73). A where-to-run.sh that gives no
-#     verdict never blocks.
+#     (one ssh call asks). A where-to-run.sh that gives no verdict never blocks.
+#     Moves close the old copy once the new one is up, so one name never runs twice: --host for a name that runs
+#     here launches it there, waits until that machine reports it (RECYCLE_FAR_WAIT, default 90 s), then SIGTERMs
+#     the copy here; --here for a name that runs on the second machine checks the copy there first (live shells,
+#     unsent input; --force / --discard-input go along), launches here, then closes the copy there.
+#     --close: end the session of that name on this machine after the same checks, launching nothing.
 #     Stale brief: with a prompt of `orient-brief <ROW>`, the fresh session starts from that row's brief
 #     (docs/orchestration/briefs/<ROW>.md). When the old session was started on that SAME row and the brief has
 #     had no commit since then, the brief still holds the steps the old session began with, and the fresh one
@@ -85,7 +90,7 @@ orig_args=("$@")   # the detached copy of a self-recycle re-runs with exactly th
 
 usage() { sed -n '/^# Usage:/,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
-DRY=0; [ -z "${DRY_RUN:-}" ] || DRY=1; FORCE_NEW_TAB=0; FORCE=0; BRIEF_CURRENT=0; DISCARD_INPUT=0; REPO=""; MODE=""; TERM_OPT=""; ACCOUNT=""; MODEL=""; EFFORT=""; MODEL_SET=0; EFFORT_SET=0; HOST=""; HERE_ONLY=0; args=()
+DRY=0; [ -z "${DRY_RUN:-}" ] || DRY=1; FORCE_NEW_TAB=0; FORCE=0; BRIEF_CURRENT=0; DISCARD_INPUT=0; REPO=""; MODE=""; TERM_OPT=""; ACCOUNT=""; MODEL=""; EFFORT=""; MODEL_SET=0; EFFORT_SET=0; HOST=""; HERE_ONLY=0; CLOSE=0; args=()
 # A flag whose value is missing is exit 64 like a bad value (`${1:?}` would exit 1).
 need_value() { [ "$1" -ge 2 ] || { echo "$2 needs a value: $3" >&2; exit 64; }; }
 while [ $# -gt 0 ]; do
@@ -95,6 +100,7 @@ while [ $# -gt 0 ]; do
     --host) need_value $# --host "an ssh target, e.g. you@192.168.1.20"; shift; HOST="$1"
             case "$HOST" in ''|-*|*[!A-Za-z0-9._@:-]*) echo "--host needs a plain ssh target (letters, digits, . _ @ : -), e.g. you@192.168.1.20; got $(printf '%q' "$HOST")" >&2; exit 64 ;; esac ;;
     --here) HERE_ONLY=1 ;;
+    --close) CLOSE=1 ;;
     --force|--force-children) FORCE=1 ;;
     --brief-current) BRIEF_CURRENT=1 ;;
     --discard-input) DISCARD_INPUT=1 ;;
@@ -114,6 +120,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 if [ -n "$HOST" ] && [ "$HERE_ONLY" = 1 ]; then echo "--host and --here contradict each other: name one machine" >&2; exit 64; fi
+if [ -n "$HOST" ] && [ "$CLOSE" = 1 ]; then echo "--close ends the session of that name on THIS machine: run it there, without --host" >&2; exit 64; fi
 [ "${#args[@]}" -le 2 ] || { echo "too many arguments (<Name> [prompt] only; quote a prompt that has spaces): ${args[*]}" >&2; usage; }
 # No project folder here (a call from the first machine's home, not its repo): when the team block names a second machine and its
 # project folder, print the command that recycles the name THERE (it is only printed, never run). Nothing is printed when either key is
@@ -149,6 +156,27 @@ launch_init "$REPO" "${TERM_OPT:-${TEAM_TERMINAL:-}}"
 WHERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/where-to-run.sh"
 case "${RECYCLE_WHERE_SCRIPT:-}" in */where-to-run.sh) WHERE="$RECYCLE_WHERE_SCRIPT" ;; esac   # tests
 where_note() { [ "$DRY" -eq 1 ] || [ ! -f "$WHERE" ] || bash "$WHERE" note session "$1" >/dev/null 2>&1 || true; }
+# A MOVE closes the old copy once the new one is up, in either direction (one name never runs twice):
+#   --host for a name that runs HERE: this machine's checks first (live shells, unsent input, brief), then the far
+#   launch, then a wait until the far machine reports the name (RECYCLE_FAR_WAIT s, default 90), then SIGTERM here.
+#   --here for a name that runs on the SECOND machine: the far copy is checked first (its own live shells and input
+#   box: `--close` with RECYCLE_CLOSE_CHECK=1 there), then the launch here, then `--close` there ends the far copy.
+far_cmd() {  # <env words, each with a leading space> <recycle args>: the command the second machine runs; $rrepo may hold a literal $HOME there
+  # cd first: the far script finds its repo from its working directory (--repo is not forwarded), and a login shell starts in $HOME
+  local pre=""; [ -z "$1" ] || pre="export$1; "
+  printf '%scd "%s" && bash "%s/scripts/recycle-sibling.sh" --here %s' "$pre" "$rrepo" "$rrepo" "$2"
+}
+far_ssh() {  # <ssh target> <command>; keepalive: a machine that drops off ends the call in about 15 s
+  "${RECYCLE_SSH:-ssh}" -n -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$1" "bash -lc $(printf '%q' "$2")"
+}
+far_repo() {  # <ssh target>: sets rrepo
+  rrepo="$(WTR_DRY="$DRY" bash "$WHERE" --second-repo 2>/dev/null)" || rrepo=""
+  [ -n "$rrepo" ] || { echo "recycle: cannot tell where the project is on ${1} (scripts/where-to-run.sh --second-repo); set second_repo in the team block" >&2; exit 70; }
+}
+close_flags() { local f=""; [ "$FORCE" = 0 ] || f="--force "; [ "$DISCARD_INPUT" = 0 ] || f="${f}--discard-input "; printf '%s' "$f"; }
+MOVE_FAR=""; FAR_CLOSE=""; rrepo=""
+[ "$CLOSE" = 0 ] || WHERE=/nonexistent/where-to-run.sh   # --close ends a session here: no machine is chosen
+if [ -n "$HOST" ] && [ -n "$(launch_pids "$name")" ]; then MOVE_FAR=1; FORCE_NEW_TAB=1; fi   # no in-place hand-off here
 if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ] && [ -f "$WHERE" ]; then
   # The name does not run HERE. It may run on the second machine: then the recycle goes there (a launch here would
   # run two sessions of one name). One ssh call, only when a second machine is set.
@@ -158,10 +186,12 @@ if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ] && [ -f "$WHERE" ]; then
     runs="$(WTR_DRY="$DRY" bash "$WHERE" --runs-on-second "$name" 2>/dev/null)" || runs=unknown
     case "$runs" in
       yes) if [ "$HERE_ONLY" = 1 ]; then
-             echo "refusing to launch ${name} here: a session named ${name} runs on ${far}. Recycle it there (leave out --here), or retire it there first. Nothing was launched." >&2
-             echo "Allowed form: bash scripts/recycle-sibling.sh ${name} (without --here it goes to ${far} by itself), or add --host ${far}." >&2; exit 73
-           fi
-           echo "recycle: ${name} runs on ${far}: recycling it there" >&2; HOST="$far" ;;
+             # A move back here: the far copy is checked first and closed once the new one runs here.
+             echo "recycle: ${name} runs on ${far}: moving it here (--here); the copy there is closed once this one is up" >&2
+             FAR_CLOSE="$far"
+           else
+             echo "recycle: ${name} runs on ${far}: recycling it there" >&2; HOST="$far"
+           fi ;;
       no) : ;;
       *) echo "recycle: could not ask ${far} whether ${name} runs there (it did not answer); if it does, this launch makes a second ${name}" >&2 ;;
     esac
@@ -191,8 +221,7 @@ if [ -z "$HOST" ] && [ -z "$(launch_pids "$name")" ]; then
   [ -n "$HOST" ] || where_note here
 fi
 if [ -n "$HOST" ]; then
-  rrepo="$(WTR_DRY="$DRY" bash "$WHERE" --second-repo 2>/dev/null)" || rrepo=""
-  [ -n "$rrepo" ] || { echo "recycle: cannot tell where the project is on ${HOST} (scripts/where-to-run.sh --second-repo); set second_repo in the team block" >&2; exit 70; }
+  far_repo "$HOST"
   # The far side gets every argument except the ones that name THIS machine's choices (--host, --repo, --dry-run),
   # plus --here so it never hops again. $rrepo may hold a literal $HOME for the far shell to expand: double quotes.
   fwd=(); skip=0
@@ -200,12 +229,19 @@ if [ -n "$HOST" ]; then
     if [ "$skip" = 1 ]; then skip=0; continue; fi
     case "$a" in --host|--repo) skip=1 ;; --here|--dry-run) : ;; *) fwd+=("$(printf '%q' "$a")") ;; esac
   done
-  # cd first: the far script finds its repo from its working directory (--repo is not forwarded), and a login shell starts in $HOME
-  rcmd="cd \"${rrepo}\" && bash \"${rrepo}/scripts/recycle-sibling.sh\" --here ${fwd[*]}"
-  if [ "$DRY" -eq 1 ]; then echo "[dry-run] would run on ${HOST}: ${rcmd}"; exit 0; fi
-  where_note second
-  # keepalive: a second machine that drops off mid-recycle ends the call in about 15 s instead of hanging the caller
-  exec "${RECYCLE_SSH:-ssh}" -n -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$HOST" "bash -lc $(printf '%q' "$rcmd")"
+  rcmd="$(far_cmd "" "${fwd[*]}")"
+  if [ "$DRY" -eq 1 ]; then
+    echo "[dry-run] would run on ${HOST}: ${rcmd}"
+    [ -z "$MOVE_FAR" ] || echo "[dry-run] then, once ${name} runs on ${HOST}, SIGTERM the copy here: $(launch_pids "$name" | tr '\n' ' ')"
+    exit 0
+  fi
+  if [ -z "$MOVE_FAR" ]; then where_note second; far_ssh "$HOST" "$rcmd"; exit $?; fi
+fi
+if [ -n "$FAR_CLOSE" ]; then
+  far_repo "$FAR_CLOSE"
+  closecmd="$(far_cmd "" "--close $(close_flags)$(printf '%q' "$name")")"
+  checkcmd="$(far_cmd " RECYCLE_CLOSE_CHECK=1" "--close $(close_flags)$(printf '%q' "$name")")"
+  if [ "$DRY" -eq 1 ]; then echo "[dry-run] after the launch here: on ${FAR_CLOSE}: ${closecmd}"; fi
 fi
 
 manual_help() {
@@ -218,7 +254,8 @@ HELP
 }
 
 old="$(launch_pids "$name")"
-if [ -n "$ACCOUNT" ]; then
+if [ "$CLOSE" = 1 ]; then :
+elif [ -n "$ACCOUNT" ]; then
   launch_set_account "$ACCOUNT"
 elif [ -n "$old" ]; then  # keep the session on the account it was running on
   launch_set_account "$(launch_account_of_pid "$(printf '%s\n' "$old" | head -1)")"
@@ -260,7 +297,7 @@ fi
 # The CLI half of the model guard (a full id the CLI does not know), once the account is final and BEFORE the old
 # session is touched: a refused model must leave the old claude running. A dry run skips it (it would call the CLI).
 launch_require_kit_home || exit 1   # a broken state folder stops here, before any tab, signal or hand-off (a dry run too)
-[ "$DRY" -eq 1 ] || launch_preflight_model
+[ "$DRY" -eq 1 ] || [ "$CLOSE" = 1 ] || launch_preflight_model
 
 # Live work under the old session (see launch_live_shells). The detached copy of a self-recycle skips it:
 # the parent already checked, and the seat's own tool shell, an ancestor then, is no longer one now.
@@ -338,6 +375,9 @@ if [ -n "$brief_launch_row" ] && [ -z "${RECYCLE_DETACHED:-}" ] && git -C "$REPO
   fi
 fi
 
+if [ "$DRY" -eq 1 ] && [ "$CLOSE" = 1 ]; then
+  echo "[dry-run] close: ${old:-no session named ${name} runs here}; live work: ${live:-none}"; exit 0
+fi
 if [ "$DRY" -eq 1 ]; then
   echo "[dry-run] nothing will be launched or killed"
   launch_describe_env
@@ -441,6 +481,38 @@ check_input() {
 }
 check_input
 
+# --close: end the session of this name on THIS machine, after the same checks as a recycle (live shells, unsent input).
+# RECYCLE_CLOSE_CHECK=1 stops after the checks (exit 0 = it may be closed): the other machine asks before a move here.
+if [ "$CLOSE" = 1 ]; then
+  if [ -z "$old" ]; then echo "close: no session named ${name} runs on this machine"; exit 0; fi
+  if [ -n "${RECYCLE_CLOSE_CHECK:-}" ]; then echo "close: ${name} (${old//$'\n'/ }) may be closed"; exit 0; fi
+  # shellcheck disable=SC2086
+  launch_term_old "$name" $old
+  echo "closed ${name}: SIGTERM ${old//$'\n'/ } · $(date '+%H:%M:%S %Z')"; exit 0
+fi
+
+# A move to the second machine (--host for a name that runs here): launch there, wait for it, then end the copy here.
+if [ -n "$MOVE_FAR" ]; then
+  where_note second
+  frc=0; far_ssh "$HOST" "$rcmd" || frc=$?
+  if [ "$frc" != 0 ]; then echo "recycle: the launch on ${HOST} failed (exit ${frc}); ${name} keeps running here" >&2; exit "$frc"; fi
+  end=$((SECONDS + ${RECYCLE_FAR_WAIT:-90}))
+  until [ "$(bash "$WHERE" --runs-on-second "$name" 2>/dev/null)" = yes ]; do
+    if [ "$SECONDS" -ge "$end" ]; then
+      echo "recycle: ${HOST} does not report a running ${name} after ${RECYCLE_FAR_WAIT:-90} s; the copy here is left running: ${old//$'\n'/ }" >&2; exit 1
+    fi
+    sleep "${RECYCLE_POLL_SECS:-2}"
+  done
+  # shellcheck disable=SC2086
+  launch_term_old "$name" $old
+  echo "moved ${name} to ${HOST} · SIGTERM old here: ${old//$'\n'/ } · $(date '+%H:%M:%S %Z')"; exit 0
+fi
+# A move back here: the far copy must be closable before anything starts here.
+if [ -n "$FAR_CLOSE" ]; then
+  ccrc=0; far_ssh "$FAR_CLOSE" "$checkcmd" >&2 || ccrc=$?
+  if [ "$ccrc" != 0 ]; then echo "refusing to move ${name} here: its copy on ${FAR_CLOSE} cannot be closed (exit ${ccrc}, above). Nothing was launched." >&2; exit "$ccrc"; fi
+fi
+
 if [ "$detach" = yes ]; then
   # The copy's stdout/stderr go to a log, because this process (and the seat's tool call that holds it)
   # is gone by the time the copy fails or finishes. Print the path BEFORE detaching so a failure after
@@ -488,5 +560,9 @@ fi
 # shellcheck disable=SC2086  # $old may hold several pids, one per line
 # (In the in-place fallback `old` may already be dead: it was SIGTERMed there.)
 launch_term_old "$name" $old
+if [ -n "$FAR_CLOSE" ]; then
+  crc=0; far_ssh "$FAR_CLOSE" "$closecmd" || crc=$?
+  [ "$crc" = 0 ] || echo "recycle: ${name} now runs here, but closing its copy on ${FAR_CLOSE} failed (exit ${crc}): close it there" >&2
+fi
 echo "fresh ${name}: ${LAUNCH_FRESH} · mode: ${mode}$(launch_account_note) · model ${LAUNCH_MODEL} · SIGTERM old: ${old:-none} · via ${LAUNCH_BACKEND} · $(date '+%H:%M:%S %Z')"
 if [ "$LAUNCH_BACKEND" = tmux-detached ]; then echo "attach with: tmux attach -t $(launch_tmux_session)"; fi

@@ -71,7 +71,7 @@ The seat chooses a session's model at launch; a recycled session **never inherit
 | Copy changes, mechanical sweeps, searches that only locate code | small tier, 200K window — `haiku` (never writes facts, see below) |
 
 - Launch: `bash scripts/recycle-sibling.sh <Name> [prompt] --model <m> [--effort <e>]`; `start-team.sh --model <m>` gives the whole team one model. The default when you pass nothing is the team block's `model:` in `ORCHESTRATION.md`, else `opus[1m]`.
-- **Where a launch goes** (no session cap; load and memory decide): `bash scripts/where-to-run.sh session` names the machine before a launch, and `recycle-sibling.sh` with neither `--host` nor `--here` asks it itself. The memory floor refuses a NEW session (exit 73) and nothing overrides it; a recycle of a running session adds none, so it is never refused or moved. Use the same script with `gate`, `browser` or `suite` before a heavy job.
+- **Where a launch goes** (no session cap; load and memory decide): `bash scripts/where-to-run.sh session` names the machine before a launch, and `recycle-sibling.sh` with neither `--host` nor `--here` asks it itself. The memory floor refuses a NEW session (exit 73) and nothing overrides it; a recycle of a running session adds none, so it is never refused or moved. Use the same script with `gate`, `browser` or `suite` before a heavy job; a move (`--host` for a name that runs here, `--here` for one that runs there) closes the old copy once the new one is up.
 - **The small model never writes facts** — log entries, board entries, verdicts, measured numbers, SHAs. Small models invent them. Give it text to move, not claims to make.
 - Put the model on the row's brief so the builder, the verifier and the next seat can see what the lane was given.
 
