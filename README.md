@@ -216,6 +216,11 @@ available memory decides whether it may start.
   `--host <ssh target>` names the second machine yourself; `--here` keeps the session on this one. A session that
   already runs is recycled where it is: on this machine in place, and a name that runs on the second machine is
   recycled there (the script asks that machine first, so one name never runs twice).
+- **Moves.** A move closes the old copy once the new one is up, in either direction. `--host` for a name that runs
+  here launches it there, waits until that machine reports it, then stops the copy here (a launch there that fails or
+  never shows up leaves the copy here running). `--here` for a name that runs on the second machine checks the copy
+  there first (live shells, unsent input), launches here, then closes it there. `recycle-sibling.sh --close <Name>`
+  ends a session on the machine it runs on, after the same checks.
 - **Setup.** Run `/orcastration-kit:kit-init` again and answer "an additional server", or do it by hand:
   1. On the second machine: `sudo apt install -y openssh-server && sudo systemctl enable --now ssh` (a fresh desktop
      install has no ssh server), then install `tmux`, `python3` and Claude Code, run `claude` once and sign in, and
