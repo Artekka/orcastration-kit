@@ -497,5 +497,12 @@ pin "2463 kit-init: the local kit clone may be far behind" skills/kit-init/SKILL
 pin "2463 brief template: a kit row builds in a fresh worktree off the kit origin" templates/briefs/_TEMPLATE.md "A kit row builds in a fresh worktree off the kit origin branch; the local kit clone may be far behind its origin, so never build in it."
 pin "2463 read-handoff: the behind note is on stderr" scripts/read-handoff.sh "commits behind its origin; read and build in a fresh worktree off the origin, not here\" >&2"
 pin "2463 CHANGELOG F: the behind note, stdout stays one line" CHANGELOG.md "(stdout stays the one OK line) when the checkout is over 20 commits behind its upstream"
+# 0.26.0: a rule needs its check. The start skills print the count, the overlay names the switch, kit-init copies both scripts.
+pin "rule census: orient prints the count" skills/orient/SKILL.md "python3 scripts/rule_census.py count"
+pin "rule census: the seat's take step prints the count" $O "python3 scripts/rule_census.py count"
+pin "rule census: the overlay names the switch" $T "rule_checks:      on"
+pin "rule census: kit-init copies the census script" $K "rule_census.py rule_enforce.py; do SRC="
+pin "rule census: kit-init says the hook is on by default" $K "is on by default there (\`rule_checks: off\` turns it off"
+pin "rule census: the docs page names both tags" docs/RULE-CHECKS.md "\`enforcement row: ABC-12\`"
 echo "docs-pins: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

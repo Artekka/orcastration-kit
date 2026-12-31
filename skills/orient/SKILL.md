@@ -43,11 +43,11 @@ Skip: the status doc, the log, `git log`, the overlay (unless the brief names no
 3. `docs/orchestration/ORCHESTRATION.md` — gate, change classes, deploy, validator, locked items, hazards.
 4. The last two entries of the log (default `docs/timeline/build-log.md`: `tail -120`) — what shipped, what's in flight. Log older than the latest commits ⇒ unlogged work; note it.
 5. The board — every open row's fence is a no-edit zone for you.
-6. `git log --oneline -20` + `git status`. Don't run the full test suite — trust the status doc's counts unless the docs look stale, then run a fast targeted subset only.
+6. `git log --oneline -20` + `git status`. Then, as its own command, the one-line rule count: `python3 scripts/rule_census.py count` (the plugin's copy, `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/rule_census.py" count`, when the project has none): how many rules have no check yet. Put that line in your summary (bullet 5). Don't run the full test suite — trust the status doc's counts unless the docs look stale, then run a fast targeted subset only.
 
 ## Summarize in five bullets
 
-1. Current version + latest shipped chunk. 2. What works today. 3. Top deferred items. 4. Suite health (from the status doc, not a fresh run). 5. In-flight work / stale docs. Then your row prefix + one line confirming the Step-0 rules.
+1. Current version + latest shipped chunk. 2. What works today. 3. Top deferred items. 4. Suite health (from the status doc, not a fresh run). 5. In-flight work / stale docs, and the rule-count line of Step 6. Then your row prefix + one line confirming the Step-0 rules.
 
 ## Step 7 — Roster handshake (banner-aware)
 
