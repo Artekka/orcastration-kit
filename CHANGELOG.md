@@ -2,7 +2,7 @@
 
 Newest first.
 
-## Unreleased
+## 0.26.0 - 2026-12-31
 
 **A rule needs its check.** From now on a project that has the kit marker cannot write a new rule without saying what holds it.
 - **Added: `hooks/rule-needs-check-guard.py`, ON by default.** A Write, Edit or MultiEdit that ADDS an order (must, never, always, only, do not, don't, "no X without") to the project's `CLAUDE.md`, `docs/rules/*.md`, a skill, a handover or take file, or a memory file of kind feedback is refused, with one line saying why, unless the same write holds `enforced by: <path>` (a file that exists under `scripts/`, `tests/`, `hooks/` and the like) or `enforcement row: <id>` (a row on the board or with a brief; a project with no board accepts any id of the right shape, such as `ABC-12` or `#34`). Text with no order passes, so does a case or punctuation fix of an order already there, and so do the owner's own quoted words (`ownerNames`). It runs in every repo with the `.kit-hooks` marker; it needs no `safety_guards: on`. **Turn it off:** `rule_checks: off` in the `team:` block of `docs/orchestration/ORCHESTRATION.md`; **one source off:** `"sourcesOff": ["memory"]` in the optional `docs/orchestration/rule-checks.config.json` (also the place to add a rule source or change an order word). It needs python3 and fails open (a crash allows the write). A write by `Bash` is not seen, and only the `CLAUDE.md` at the project root is judged. The memory source finds the folder that Claude Code's `autoMemoryDirectory` setting names (project, local or user settings), so a session on another account judges the same folder.
