@@ -53,10 +53,12 @@ tx "$T" 299000; empty "1M: 299K is below the warn mark" "$(run "$T" m1)"
 tx "$T" 310000; has "1M: 310K warns" "approaching the 350K self-report mark" "$(run "$T" m2)"
 tx "$T" 405000; has "1M: 405K is past the handover mark" "PAST the 400K handover mark" "$(run "$T" m3)"
 
-# --- marks on a 200K window: Haiku in the transcript, or context_window: 200k in the config
-tx "$T" 125000 claude-haiku-x; has "haiku: 125K crossed the 120K report mark" "crossed the 120K self-report mark" "$(run "$T" h1)"
-tx "$T" 155000 claude-haiku-x; has "haiku: 155K past the 150K handover" "PAST the 150K handover mark" "$(run "$T" h2)"
-tx "$T" 99000 claude-haiku-x; empty "haiku: 99K below the 100K warn" "$(run "$T" h3)"
+# --- marks on a 200K window: Haiku 4.5 or older in the transcript, or context_window: 200k in the config
+tx "$T" 125000 claude-haiku-4-5-20251001; has "haiku: 125K crossed the 120K report mark" "crossed the 120K self-report mark" "$(run "$T" h1)"
+tx "$T" 155000 claude-haiku-4-5-20251001; has "haiku: 155K past the 150K handover" "PAST the 150K handover mark" "$(run "$T" h2)"
+tx "$T" 99000 claude-haiku-4-5-20251001; empty "haiku: 99K below the 100K warn" "$(run "$T" h3)"
+tx "$T" 155000 claude-haiku-5-5; empty "haiku 5.5 has a 1M window: 155K is silent" "$(run "$T" h6)"
+tx "$T" 355000 claude-haiku-5-5; has "haiku 5.5: 355K crossed the 350K report mark" "crossed the 350K self-report mark" "$(run "$T" h7)"
 tx "$T" 125000; empty "opus at 125K on the default 1M window: silent" "$(run "$T" h4)"
 conf "  ctx_guard: on
   context_window: 200k"
@@ -97,7 +99,7 @@ conf "  ctx_guard: on
 tx "$T" 125000; has "context_marks does not touch a 200K window" "crossed the 120K self-report mark" "$(run "$T" p8)"
 conf "  ctx_guard: on
   context_marks: 500k/600k"
-tx "$T" 125000 claude-haiku-x
+tx "$T" 125000 claude-haiku-4-5-20251001
 has "context_marks does not touch a Haiku session (200K marks)" "crossed the 120K self-report mark" "$(run "$T" p9)"
 # a bad key = today's marks, one warning line, no crash (a hook crash blocks the session)
 for bad_val in "banana" "600k/500k" "500k/500k" "500k/1100k" "500k" "20k/600k" "500/600" "-5k/600k"; do

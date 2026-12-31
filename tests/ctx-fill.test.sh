@@ -55,13 +55,14 @@ hasnt "unknown never claims OK past the small mark" "verdict   OK" "$out"
 transcript "$T" claude-opus-5 100000
 has "unknown + under the small mark is OK on either" "OK on either window" "$(cf "$T")"
 
-# 5. Haiku has no 1M variant, so a haiku model string PROVES a 200K window (it can only lower it).
+# 5. Haiku 4.5 and older have no 1M variant, so that model string PROVES a 200K window (it can only lower it).
 transcript "$T" claude-haiku-4-5-20251001 130000
 out="$(cf "$T")"
-has "haiku -> 200K window" "200,000  (model is Haiku" "$out"
+has "haiku -> 200K window" "200,000  (model is Haiku 4.5 or older" "$out"
 has "haiku uses the 200K marks" "prompt 120,000 | handover 150,000  (200,000 window)" "$out"
 has "haiku at 130K -> prompt mark" "AT PROMPT MARK" "$out"
 #    ...but an explicit --window wins over the model name.
+hasnt "haiku 5.5 is never called a 200K window" "(200,000 window)" "$(transcript "$TMP/h55.jsonl" claude-haiku-5-5 130000; cf "$TMP/h55.jsonl")"
 has "--window beats the haiku rule" "(1,000,000 window)" "$(cf "$T" --window 1m)"
 
 # 6. A transcript that already reached more than 200K PROVES a large window (a lower bound).

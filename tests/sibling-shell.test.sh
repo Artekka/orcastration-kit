@@ -167,11 +167,11 @@ fakep="$SB/fakeproc"; mkdir -p "$fakep/501" "$fakep/500"
 printf '500 (bash) S 1 0 0 0\n' > "$fakep/500/stat"; : > "$fakep/500/cmdline"
 printf '501 (claude) S 500 0 0 0\n' > "$fakep/501/stat"; { printf 'claude\0'; cat "$SB/stub/argv.1"; } > "$fakep/501/cmdline"
 eq "W13 the wrapper's argv reads as a 1M window" 1m "$(python3 "$ROOT/scripts/launched_window.py" --proc-root "$fakep" --pid 501 | python3 -c 'import json,sys; print(json.load(sys.stdin)["window"])')"
-sandbox; n=$(nameFor W13b); W "$n" --model claude-sonnet-5-5 go
+sandbox; n=$(nameFor W13b); W "$n" --model claude-sonnet-4-6 go
 fakep="$SB/fakeproc"; mkdir -p "$fakep/501" "$fakep/500"
 printf '500 (bash) S 1 0 0 0\n' > "$fakep/500/stat"; : > "$fakep/500/cmdline"
 printf '501 (claude) S 500 0 0 0\n' > "$fakep/501/stat"; { printf 'claude\0'; cat "$SB/stub/argv.1"; } > "$fakep/501/cmdline"
-eq "W13b a tag without [1m] reads as a 200K window" 200k "$(python3 "$ROOT/scripts/launched_window.py" --proc-root "$fakep" --pid 501 | python3 -c 'import json,sys; print(json.load(sys.stdin)["window"])')"
+eq "W13b a model that needs the suffix, without it, reads as a 200K window" 200k "$(python3 "$ROOT/scripts/launched_window.py" --proc-root "$fakep" --pid 501 | python3 -c 'import json,sys; print(json.load(sys.stdin)["window"])')"
 
 # 14. Only the seat asks the human: with the safety guards on (the .kit-hooks marker + safety_guards: on) every name but the team
 #     block's seat starts without the AskUserQuestion tool (one `=` token: the flag is variadic and would eat the prompt).

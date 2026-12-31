@@ -27,16 +27,27 @@ win() { python3 "$LW" --proc-root "$PR" --pid "$1" | python3 -c 'import json,sys
 proc 100 1 bash bash
 proc 101 100 claude claude --model "claude-opus-5-5[1m]"; proc 102 101 bash bash; proc 103 102 python3 python3 x.py
 proc 110 1 bash bash
-proc 111 110 claude claude --model claude-sonnet-5-5; proc 112 111 bash bash
+proc 111 110 claude claude --model claude-sonnet-4-6; proc 112 111 bash bash
 proc 120 1 bash bash; proc 121 120 claude claude; proc 122 121 bash bash
-proc 130 1 bash bash; proc 131 130 claude claude "--model=claude-haiku-5-5[1m]"; proc 132 131 bash bash
+proc 130 1 bash bash; proc 131 130 claude claude "--model=claude-haiku-4-5[1m]"; proc 132 131 bash bash
 proc 140 1 bash bash; proc 141 140 claude claude --model claude-opus-5-5 --model "claude-opus-5-5[1m]"; proc 142 141 bash bash
 proc 150 1 bash bash; proc 151 150 claude claude --model "claude-opus-5-5[1m]"; proc 152 151 claude claude; proc 153 152 bash bash
 proc 160 1 bash bash; proc 161 160 bash bash
 [ "$(win 103)" = 1m ] && ok || bad "a [1m] tag is 1m (got $(win 103))"
-[ "$(win 112)" = 200k ] && ok || bad "any other explicit tag is 200k (got $(win 112))"
+[ "$(win 112)" = 200k ] && ok || bad "a model that needs the suffix, without it, is 200k (got $(win 112))"
 [ "$(win 122)" = None ] && ok || bad "no --model is unknown, not a guess (got $(win 122))"
-[ "$(win 132)" = 200k ] && ok || bad "Haiku has no 1M variant: [1m] on it is still 200k, --model=tag form (got $(win 132))"
+[ "$(win 132)" = 200k ] && ok || bad "Haiku 4.5 has no 1M variant: [1m] on it is still 200k, --model=tag form (got $(win 132))"
+# models that run at 1M by default need no suffix; older ones do; a name nobody knows stays 200k
+n=300
+tagwin() { n=$((n+10)); proc "$n" 1 bash bash; proc $((n+1)) "$n" claude claude --model "$1"; proc $((n+2)) $((n+1)) bash bash; win $((n+2)); }
+for m in opus sonnet haiku fable claude-opus-5-6 claude-opus-4-7 claude-sonnet-5 claude-sonnet-5-6 claude-haiku-5-5 claude-fable-5-2 us.anthropic.claude-opus-5-6 "claude-haiku-5-5[1m]" "claude-opus-4-6[1m]"; do
+  got="$(tagwin "$m")"; [ "$got" = 1m ] && ok || bad "$m is a 1M window (got $got)"
+done
+for m in claude-opus-4-6 claude-opus-4-20250514 claude-sonnet-4-6 claude-haiku-4-5-20251001 claude-3-5-haiku-20241022 somebody-elses-model; do
+  got="$(tagwin "$m")"; [ "$got" = 200k ] && ok || bad "$m is a 200K window (got $got)"
+done
+proc 900 1 bash bash; proc 901 900 claude claude --model opus; printf 'CLAUDE_CODE_DISABLE_1M_CONTEXT=1\0' > "$PR/901/environ"; proc 902 901 bash bash
+[ "$(win 902)" = 200k ] && ok || bad "CLAUDE_CODE_DISABLE_1M_CONTEXT=1 in the session makes it 200k (got $(win 902))"
 [ "$(win 142)" = 1m ] && ok || bad "the LAST --model wins (got $(win 142))"
 [ "$(win 153)" = None ] && ok || bad "the FIRST claude ancestor answers even with no flag; a nested claude never reads its grandparent (got $(win 153))"
 [ "$(win 161)" = None ] && ok || bad "no claude ancestor is unknown (got $(win 161))"
