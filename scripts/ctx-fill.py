@@ -26,7 +26,7 @@ Usage:
                                                    # the seat's check: MATCH / STALE / MISMATCH, exit 0 / 3 (2 = not a line)
     python3 scripts/ctx-fill.py --host <ssh-target> <uuid> ...
                                                    # run it on that host (KIT_REMOTE_REPO = its checkout)
-    ... --window 1m|200k|<tokens>                  # state the window (from YOUR env block)
+    ... --window 1m|200k|<tokens>                  # state the window (only when it prints UNKNOWN)
 
 Marks: self-report at the PROMPT mark, hand the terminal over by the HANDOVER mark.
     1M window (>= 500K)       -> 350,000 / 400,000 (absolute); a project moves them with `context_marks: 500k/600k` in its
@@ -39,7 +39,7 @@ handover, so a 160K handover leaves too little margin for the retro itself.
 
 Which window? Never the transcript's model string for Opus or Sonnet: both come in 200K and 1M and
 record the same string. The one safe model rule only ever LOWERS the window: Haiku has no 1M
-variant, so a `haiku` model string means 200K. --window (what your env block says) beats everything;
+variant, so a `haiku` model string means 200K. --window (only when the launch line is unknown) beats everything;
 with none of those the window is UNKNOWN and BOTH sets of marks are printed.
 Transcripts live at ~/.claude/projects/<slug>/<uuid>.jsonl, where <slug> is the session's
 working directory with every non-alphanumeric character replaced by '-'.
@@ -103,7 +103,7 @@ def parse_window(text):
     return int(t) if t.isdigit() and int(t) > 0 else None
 
 
-STATED_HOW = "STATED by you with --window (from your env block, not the transcript)"
+STATED_HOW = "STATED by you with --window (the launch line was unknown)"
 LAUNCHED = None   # the window this session was launched with (its claude --model argument); weaker than evidence, see below
 
 
@@ -175,9 +175,9 @@ def verdict_of(window, peak, final, too_long, recovered, wall_at):
     if too_long:
         return "RECOVERED", f"~  RECOVERED from a wall at {wall_at:,}; judge it on `current`"
     if window is None and final >= small_handover:
-        return "UNKNOWN-PAST-200K-HANDOVER", f"?  PAST the 200K handover mark ({small_handover:,}) IF this is a 200K window -- read your env block NOW"
+        return "UNKNOWN-PAST-200K-HANDOVER", f"?  PAST the 200K handover mark ({small_handover:,}) IF this is a 200K window -- ask the seat for your launch line NOW"
     if window is None and final >= small_prompt:
-        return "UNKNOWN-AT-200K-PROMPT", f"?  AT the 200K prompt mark ({small_prompt:,}) IF this is a 200K window -- read your env block NOW"
+        return "UNKNOWN-AT-200K-PROMPT", f"?  AT the 200K prompt mark ({small_prompt:,}) IF this is a 200K window -- ask the seat for your launch line NOW"
     if window is None:
         return "UNKNOWN-OK", f"OK on either window -- {small_prompt - final:,} to the 200K prompt mark"
     if final >= handover_mark:
