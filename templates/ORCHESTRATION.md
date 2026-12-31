@@ -174,6 +174,7 @@ gate call, an edit and its commit joined by `;` or a newline, a status read afte
 haiku writer of the log, the board or the status doc), `ask-seat-only` (an `AskUserQuestion` dialog from any session but the seat, or an unnamed
 session the human started by hand; siblings and subagents send the question to the seat; it fails CLOSED) and `recycle-after-write-guard` (one command that writes a file and then calls `recycle-sibling.sh`: a failed write would be lost with the session). An eighth, `clock-time-guard`, blocks a seat reply that states a clock time with no `date` run in the turn (the seat is the `seat:` key). A ninth, `launch-load-guard`, asks `scripts/where-to-run.sh` before a `recycle-sibling.sh --here` or `--host` launch and refuses one that names the busier machine unless the command states `WHERE_REASON="<why>"`, and one that names a machine under its memory floor (a `--here` recycle of a session that runs here passes). They need python3 and
 fail open on anything they cannot read. A human can still run those commands in their own terminal.
+`rule_checks` is `on` or `off` (default `on`, no key needed). With the `.kit-hooks` marker, the kit's `rule-needs-check-guard` (PreToolUse on Write, Edit and MultiEdit) refuses a write that ADDS an order (must, never, always, only, do not, no X without) to a rule source (CLAUDE.md, `docs/rules/*.md`, a skill, a handover or take file, a feedback memory) unless the same write holds `enforced by: <a hook, test or script file that exists>` or `enforcement row: <a row id>` (the board, or the id pattern when the project has no board). `python3 scripts/rule_census.py check` is the matching gate command and `count` prints the number of rules with no check. Turn the hook off with `rule_checks: off`, one source off with `"sourcesOff": ["memory"]` in `docs/orchestration/rule-checks.config.json`; `docs/RULE-CHECKS.md` has the rest. Needs python3; fails open.
 `interface` is `cli` or `station` (default `cli`). `station` means you chose the optional Orcastration Station window (the README section of that name); nothing in the kit's scripts reads it, and `cli` changes nothing. `kit-init` sets it with `scripts/station-interface.sh`.
 `second_host` (a `<placeholder>` or no key = one machine): the ssh target of a second machine that may take
 sessions, for example `you@192.168.1.20`. There is no session cap: `scripts/where-to-run.sh` sends a new session
@@ -204,6 +205,7 @@ team:
   git_guard:        off
   ctx_guard:        off
   safety_guards:    off
+  rule_checks:      on              # on | off: a rule written into a rule source needs its check (default on)
   # work_layout:    enforced   # optional: the project's own work in one ignored folder, .work/ (see `work_layout` above; default off)
   # work_root:      .work       # optional: that folder (default .work in the main checkout)
   context_window:   1m
