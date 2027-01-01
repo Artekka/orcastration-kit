@@ -142,7 +142,7 @@ want("automem: a linked worktree follows the main checkout's settings", mwrite(o
 R6 = repo("automem-broken"); put(os.path.join(R6, ".claude", "settings.local.json"), "{ not json")
 want("automem: a broken settings file is skipped and the derived folder still judges", mwrite(R6, os.path.join(cfgdir, "projects", re.sub(r"[^A-Za-z0-9]", "-", R6), "memory")), 2)
 put(os.path.join(R6, ".claude", "settings.local.json"), json.dumps({"autoMemoryDirectory": "relative/dir"}))
-want("automem: a relative path in a setting is ignored (no folder under the cwd)", mwrite(R6, os.path.join(R6, "relative", "dir")), 0)
+want("automem: a relative path in a setting is ignored (no folder under the hook's cwd)", mwrite(R6, os.path.join(os.getcwd(), "relative", "dir")), 0)
 
 # ---- 4. the switch: ON by default with the kit marker, off with `rule_checks: off`, silent without the marker
 R4 = repo("gate"); C4 = put(os.path.join(R4, "CLAUDE.md"), "# P\n")

@@ -59,10 +59,10 @@ sed -i 's/^\(R009\tCLAUDE.md\t[^\t]*\t[^\t]*\t\)full\tscripts\/check.sh\t\t\t/\1
 out="$(cen "$B" check)"; has "a drop row says why" "R009: a drop row says why in its note" "$out"
 sed -i 's/^\(R009\tCLAUDE.md\t[^\t]*\t[^\t]*\ttext\t-\t\)\tdrop/\1the rule is retired\tdrop/' "$B/$TSV"; eq "a drop row with a reason: green, never waits" 0 "$(rc_of "$B" check)"
 # an anchor that is also the start of a second line: R009's anchor "Never ship a bad build." sits inside the new line; the exact line wins
-printf 'Never ship a bad build, ever.\n' >> "$B/CLAUDE.md"
+printf 'Never ship a bad build. Never retry it.\n' >> "$B/CLAUDE.md"
 out="$(cen "$B" check)"; rc=$?; eq "an anchor inside a longer new line: only the new line lacks a row" 1 "$rc"
 has "the new line has no row" "CLAUDE.md holds an order with no census row" "$out"
-has "and the line named is the new one" "): Never ship a bad build, ever." "$out"
+has "and the line named is the new one" "): Never ship a bad build. Never retry it." "$out"
 eq "no row's anchor matches two lines (the exact line wins)" 0 "$(printf '%s' "$out" | grep -c 'matches 2 order lines')"
 out="$(cen "$B" add --row ABC-14)"; has "add gives the longer line its row" "added 1 text row(s) naming ABC-14" "$out"
 eq "both lines now have a row: green" 0 "$(rc_of "$B" check)"
