@@ -16,11 +16,12 @@ The rule sources (default):
 | `skills` | `.claude/skills/*/SKILL.md` | every added order line |
 | `handover` | `handover*`, `HANDOVER*`, `take-*` (`.md`, `.txt`) in the repo | a line that starts `RULE:`, `RULES:`, `RULES THAT WIN` or `SEAT RULING` |
 | `take` | the same names under `$KIT_SCRATCH` (default `~/.orcastration-kit/scratch`) | the same lines |
-| `memory` | `feedback_*.md` in Claude Code's memory folder for the project, and any memory file whose frontmatter says `type: feedback` | every added order line |
+| `memory` | `feedback_*.md` in the project's memory folder, and any memory file there whose frontmatter says `type: feedback`. The folders are Claude Code's own (`<config dir>/projects/<project path>/memory`), the one the `autoMemoryDirectory` setting names (project or local settings, or the user settings; `~` works), `$MEMORY_DIR` and the config's `memoryDir` | every added order line |
 
 Not judged: headings, fenced code, a leading frontmatter block, a line that was already in the file, and a reword of an order that
 changes only case, punctuation or spacing. The owner's own words in quotes after their name (`ownerNames` in the config) are not
-an order of ours. A write by `Bash` (`cat >>`, `sed -i`) is not seen. The hook fails open on any crash.
+an order of ours. A write by `Bash` (`cat >>`, `sed -i`) is not seen. Only the `CLAUDE.md` at the project root is judged: a `CLAUDE.md`
+below the root (`packages/x/CLAUDE.md`) is not, unless the config adds it as a source. The hook fails open on any crash.
 
 ## The two ways to pass
 
