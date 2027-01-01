@@ -22,11 +22,11 @@ def repo(name, board=False):
     if board:
         put(os.path.join(r, "docs", "orchestration", "AGENT_BOARD.md"), "| S2E10-3 | open | a row |\n")
     return r
-def run(payload, env_extra=None, check_only=True):
+def run(payload, env_extra=None, check_only=True, proc_cwd=None):
     env = {"PATH": os.environ["PATH"], "HOME": root, "KIT_SCRATCH": scratch, "MEMORY_DIR": mem, "CLAUDE_CONFIG_DIR": cfgdir}
     if check_only: env["KIT_HOOKS_CHECK_ONLY"] = "1"
     env.update(env_extra or {})
-    return subprocess.run(["python3", "-I", H], input=payload if isinstance(payload, str) else json.dumps(payload), capture_output=True, text=True, env=env, timeout=30)
+    return subprocess.run(["python3", "-I", H], input=payload if isinstance(payload, str) else json.dumps(payload), capture_output=True, text=True, env=env, timeout=30, cwd=proc_cwd)
 def edit(r, f, old, new): return run({"tool_name": "Edit", "tool_input": {"file_path": f, "old_string": old, "new_string": new}, "cwd": r})
 def write(r, f, content): return run({"tool_name": "Write", "tool_input": {"file_path": f, "content": content}, "cwd": r})
 def want(label, res, rc, text=None):
@@ -142,7 +142,9 @@ want("automem: a linked worktree follows the main checkout's settings", mwrite(o
 R6 = repo("automem-broken"); put(os.path.join(R6, ".claude", "settings.local.json"), "{ not json")
 want("automem: a broken settings file is skipped and the derived folder still judges", mwrite(R6, os.path.join(cfgdir, "projects", re.sub(r"[^A-Za-z0-9]", "-", R6), "memory")), 2)
 put(os.path.join(R6, ".claude", "settings.local.json"), json.dumps({"autoMemoryDirectory": "relative/dir"}))
-want("automem: a relative path in a setting is ignored (no folder under the hook's cwd)", mwrite(R6, os.path.join(os.getcwd(), "relative", "dir")), 0)
+# the hook's own process cwd is a plain folder outside any repo: a relative setting would resolve to <plain>/relative/dir
+plain = os.path.join(root, "plain"); os.makedirs(plain)
+want("automem: a relative path in a setting is ignored (no folder under the hook's cwd)", run({"tool_name": "Write", "tool_input": {"file_path": os.path.join(plain, "relative", "dir", "feedback_a.md"), "content": mbody}, "cwd": R6}, {"MEMORY_DIR": ""}, proc_cwd=plain), 0)
 
 # ---- 4. the switch: ON by default with the kit marker, off with `rule_checks: off`, silent without the marker
 R4 = repo("gate"); C4 = put(os.path.join(R4, "CLAUDE.md"), "# P\n")
