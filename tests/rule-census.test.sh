@@ -58,8 +58,14 @@ sed -i 's#scripts/gone.sh#scripts/check.sh#' "$B/$TSV"; eq "a full row with an e
 sed -i 's/^\(R009\tCLAUDE.md\t[^\t]*\t[^\t]*\t\)full\tscripts\/check.sh\t\t\t/\1text\t-\t\tdrop\t/' "$B/$TSV"
 out="$(cen "$B" check)"; has "a drop row says why" "R009: a drop row says why in its note" "$out"
 sed -i 's/^\(R009\tCLAUDE.md\t[^\t]*\t[^\t]*\ttext\t-\t\)\tdrop/\1the rule is retired\tdrop/' "$B/$TSV"; eq "a drop row with a reason: green, never waits" 0 "$(rc_of "$B" check)"
-eq "an anchor shared by two rules: the exact line wins" 0 "$(printf 'Never ship a bad build.\n' > /dev/null; rc_of "$B" check)"
-printf 'Never ship a bad build.\nNever ship a bad build, ever.\n' > "$B/CLAUDE.md.tmp"; rm "$B/CLAUDE.md.tmp"
+# an anchor that is also the start of a second line: R009's anchor "Never ship a bad build." sits inside the new line; the exact line wins
+printf 'Never ship a bad build, ever.\n' >> "$B/CLAUDE.md"
+out="$(cen "$B" check)"; rc=$?; eq "an anchor inside a longer new line: only the new line lacks a row" 1 "$rc"
+has "the new line has no row" "CLAUDE.md holds an order with no census row" "$out"
+has "and the line named is the new one" "): Never ship a bad build, ever." "$out"
+eq "no row's anchor matches two lines (the exact line wins)" 0 "$(printf '%s' "$out" | grep -c 'matches 2 order lines')"
+out="$(cen "$B" add --row ABC-14)"; has "add gives the longer line its row" "added 1 text row(s) naming ABC-14" "$out"
+eq "both lines now have a row: green" 0 "$(rc_of "$B" check)"
 
 # an anchor that is the whole of one rule line and a piece of another matches the whole line only
 S="$(mk exact)"; printf 'Never ship it today\nNever ship it today, always.\n' > "$S/CLAUDE.md"; cen "$S" >/dev/null
@@ -87,7 +93,13 @@ out="$(cen "$E")"; rc=$?; eq "no rule: exit 0" 0 "$rc"; has "says there is nothi
 eq "no census file is written" "no" "$([ -e "$E/$TSV" ] && echo yes || echo no)"
 has "count says no rule yet" "no rule source of this project holds an order yet" "$(cen "$E" count)"
 # --root names the project from anywhere
-has "--root names the project" "2 rules are not fully enforced" "$(cd "$TMP" && python3 -I "$C" count --root "$B" 2>&1 | sed 's/^rule census: 3 rules/rule census: 2 rules/')"
+# the census of $B now: R001 and R002 (text, waiting), ABC-12 and ABC-14 rows (text, rowed), R009 (dropped): 4 not fully enforced, 2 wait
+has "--root names the project" "rule census: 4 rules are not fully enforced (part 0, text 4, 1 dropped excluded); 2 of them wait for an enforcement row" "$(cd "$TMP" && python3 -I "$C" count --root "$B" 2>&1)"
+# no git at all: the cwd is the project; the first run writes the census and count reads it
+N="$TMP/nogit"; mkdir -p "$N"; printf '# P\n\nNever push to main.\n' > "$N/CLAUDE.md"
+out="$(cen "$N")"; rc=$?; eq "no git: the first run exits 0" 0 "$rc"; has "no git: the first run writes the census in the cwd" "first run: wrote docs/orchestration/RULE_CHECKS.tsv with 1 rules from 1 rule sources" "$out"
+has "no git: count reads it" "rule census: 1 rules are not fully enforced (part 0, text 1, 0 dropped excluded); 1 of them wait for an enforcement row" "$(cen "$N" count)"
+eq "no git: the census file is in the cwd" "yes" "$([ -e "$N/$TSV" ] && echo yes || echo no)"
 # a project copy of the scripts runs on its own copy of the logic
 P="$(mk copy)"; printf 'Never x.\n' > "$P/CLAUDE.md"; cp "$ROOT/scripts/rule_census.py" "$ROOT/scripts/rule_enforce.py" "$P/scripts/"
 out="$(cd "$P" && env -u CLAUDE_PLUGIN_ROOT python3 -I scripts/rule_census.py 2>&1)"; has "a copy in scripts/ finds its sibling logic" "first run: wrote" "$out"

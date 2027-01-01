@@ -175,10 +175,34 @@ def project_slug(path):
     return re.sub(r"[^A-Za-z0-9]", "-", path)
 
 
+def auto_memory_dirs(repo, cfgdir):
+    """The `autoMemoryDirectory` of Claude Code's settings: the project's .claude/settings.local.json and settings.json (repo root
+    and main checkout) and the user settings in the config dir. `~` is expanded; a path that is still relative after that is
+    ignored (it would mean a folder under whatever the cwd is). A missing or broken file is skipped."""
+    files = []
+    for r in (repo, main_root(repo) if repo else None):
+        if r:
+            files += [os.path.join(r, ".claude", "settings.local.json"), os.path.join(r, ".claude", "settings.json")]
+    files.append(os.path.join(cfgdir, "settings.json"))
+    out = []
+    for p in files:
+        try:
+            with open(p, encoding="utf8") as f:
+                val = json.load(f).get("autoMemoryDirectory")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(val, str) and val:
+            d = os.path.expanduser(val)
+            if os.path.isabs(d):
+                out.append(d)
+    return out
+
+
 def memory_dirs(repo, cfg):
     """The memory folders of this project (realpath): $MEMORY_DIR (path separator between several), the config's memoryDir (a path
-    or a list), and Claude Code's own folder <config dir>/projects/<slug of the project path>/memory for the repo root and the
-    main checkout. The folders need not exist yet."""
+    or a list), Claude Code's `autoMemoryDirectory` setting (auto_memory_dirs), and Claude Code's own folder
+    <config dir>/projects/<slug of the project path>/memory for the repo root and the main checkout. The folders need not exist
+    yet."""
     vals = []
     env = os.environ.get("MEMORY_DIR")
     if env:
@@ -186,6 +210,7 @@ def memory_dirs(repo, cfg):
     conf = cfg.get("memoryDir")
     vals += [conf] if isinstance(conf, str) and conf else [v for v in (conf or []) if isinstance(v, str) and v]
     cfgdir = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    vals += auto_memory_dirs(repo, cfgdir)
     for r in (repo, main_root(repo) if repo else None):
         if r:
             vals.append(os.path.join(cfgdir, "projects", project_slug(os.path.realpath(r)), "memory"))

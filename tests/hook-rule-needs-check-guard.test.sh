@@ -60,6 +60,9 @@ want("bare: a case fix of an order passes", edit(R1, OLD, "Never do the old thin
 want("bare: a one-letter typo fix needs its tag", edit(R1, OLD, "Never do the old thing.", "Never do the olde thing."), 2)
 want("bare: a flipped order is refused", edit(R1, OLD, "Never do the old thing.", "Always do the old thing."), 2)
 want("bare: a swapped number is refused", edit(R1, put(os.path.join(R1, "docs", "rules", "N.md"), "The limit must stay at 400.\n"), "400", "900"), 2)
+PACK = put(os.path.join(R1, "docs", "rules", "PACK.md"), "Never do a, always do b.\n")
+want("bare: a period that splits one packed line into two orders is refused", edit(R1, PACK, "Never do a, always do b.", "Never do a. Always do b."), 2)
+want("bare: a case fix of a packed line passes", edit(R1, PACK, "Never do a, always do b.", "NEVER do a, always do b."), 0)
 want("bare: a new order beside a reword is refused", edit(R1, OLD, "Never do the old thing.", "NEVER do the old thing.\nAlways add a second order."), 2)
 
 # ---- 2. a project with a rules folder, skills, a board and a brief folder
@@ -120,6 +123,26 @@ want("memory: sourcesOff memory turns the memory source off", write(R3, FB, mbod
 os.remove(os.path.join(R3, "docs", "orchestration", "rule-checks.config.json"))
 put(os.path.join(R3, "docs", "orchestration", "rule-checks.config.json"), json.dumps({"memoryDir": os.path.join(root, "mem2")}))
 want("memory: the config's memoryDir names another folder", write(R3, os.path.join(root, "mem2", "feedback_z.md"), mbody), 2)
+
+# ---- 3b. Claude Code's own autoMemoryDirectory setting (project settings, local settings, user settings; ~ expanded) names a memory folder
+R5 = repo("automem")
+put(os.path.join(R5, ".claude", "settings.local.json"), json.dumps({"autoMemoryDirectory": "~/automem-local"}))
+def mwrite(r, folder, content=mbody): return run({"tool_name": "Write", "tool_input": {"file_path": os.path.join(folder, "feedback_a.md"), "content": content}, "cwd": r}, {"MEMORY_DIR": ""})
+want("automem: settings.local.json autoMemoryDirectory (with ~) is a memory folder", mwrite(R5, os.path.join(root, "automem-local")), 2, REFUSED)
+want("automem: with the tag it passes", mwrite(R5, os.path.join(root, "automem-local"), mbody + "enforced by: scripts/check.sh\n"), 0)
+want("automem: a folder the setting does not name is not judged", mwrite(R5, os.path.join(root, "automem-other")), 0)
+put(os.path.join(R5, ".claude", "settings.json"), json.dumps({"autoMemoryDirectory": os.path.join(root, "automem-proj")}))
+want("automem: settings.json autoMemoryDirectory is a memory folder too", mwrite(R5, os.path.join(root, "automem-proj")), 2)
+put(os.path.join(cfgdir, "settings.json"), json.dumps({"autoMemoryDirectory": os.path.join(root, "automem-user")}))
+want("automem: the user settings (CLAUDE_CONFIG_DIR/settings.json) name a memory folder", mwrite(R5, os.path.join(root, "automem-user")), 2)
+os.remove(os.path.join(cfgdir, "settings.json"))
+subprocess.run(["git", "-C", R5, "-c", "user.email=t@example.com", "-c", "user.name=T", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "i"], check=True)
+subprocess.run(["git", "-C", R5, "worktree", "add", "-q", "-b", "wt5", os.path.join(root, "automem-wt")], check=True)
+want("automem: a linked worktree follows the main checkout's settings", mwrite(os.path.join(root, "automem-wt"), os.path.join(root, "automem-local")), 2)
+R6 = repo("automem-broken"); put(os.path.join(R6, ".claude", "settings.local.json"), "{ not json")
+want("automem: a broken settings file is skipped and the derived folder still judges", mwrite(R6, os.path.join(cfgdir, "projects", re.sub(r"[^A-Za-z0-9]", "-", R6), "memory")), 2)
+put(os.path.join(R6, ".claude", "settings.local.json"), json.dumps({"autoMemoryDirectory": "relative/dir"}))
+want("automem: a relative path in a setting is ignored (no folder under the cwd)", mwrite(R6, os.path.join(R6, "relative", "dir")), 0)
 
 # ---- 4. the switch: ON by default with the kit marker, off with `rule_checks: off`, silent without the marker
 R4 = repo("gate"); C4 = put(os.path.join(R4, "CLAUDE.md"), "# P\n")
